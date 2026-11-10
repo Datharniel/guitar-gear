@@ -68,11 +68,11 @@ juce::String MidiEvent::describe(bool programNumbersStartAtOne) const
     switch (type)
     {
         case Type::noteOn:
-            return "Note On   " + juce::MidiMessage::getMidiNoteName(number, true, true, 3)
+            return "Note On   " + juce::MidiMessage::getMidiNoteName(number, true, true, 4)
                    + " (" + juce::String(number) + ")  vel " + juce::String(value) + channelText;
 
         case Type::noteOff:
-            return "Note Off  " + juce::MidiMessage::getMidiNoteName(number, true, true, 3)
+            return "Note Off  " + juce::MidiMessage::getMidiNoteName(number, true, true, 4)
                    + " (" + juce::String(number) + ")  vel " + juce::String(value) + channelText;
 
         case Type::controlChange:

@@ -42,6 +42,9 @@ inline constexpr const char* cabLevel = "cab_level";
 // Output
 inline constexpr const char* outputVolume = "out_volume";
 
+// Scenes
+inline constexpr const char* scene = "scene"; // active scene, 1..8 (automatable, works with REAPER's Learn)
+
 // Tuner
 inline constexpr const char* tunerOn = "tuner_on";
 inline constexpr const char* tunerMute = "tuner_mute";
@@ -63,6 +66,30 @@ enum class InputChannel
 };
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+/** Number of scenes in a preset. */
+inline constexpr int numScenes = 8;
+
+/**
+    Where a parameter's value lives:
+    - rig: belongs to the setup (input channel, calibration, tuner); never changed by presets or scenes;
+    - preset: one value for the whole preset;
+    - scene: one value per scene (gate, amp, cab and, from milestone 4, the pedals).
+*/
+enum class Scope
+{
+    rig,
+    preset,
+    scene
+};
+
+Scope scopeOf(const juce::String& parameterId);
+
+/** IDs of every scene-scope parameter, in a fixed order. */
+const juce::StringArray& sceneParameterIds();
+
+/** IDs of every preset-scope parameter, in a fixed order. */
+const juce::StringArray& presetParameterIds();
 
 /** Slot letters shown for amp_slot and cab_slot. */
 inline const juce::StringArray slotNames { "A", "B", "C", "D" };

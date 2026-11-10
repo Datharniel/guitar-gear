@@ -60,7 +60,9 @@ target_sources(dsg_shared INTERFACE
     src/dsp/Tuner.cpp
     src/engine/AmpStage.cpp
     src/engine/Engine.cpp
+    src/engine/MidiMapping.cpp
     src/engine/MidiMonitor.cpp
+    src/engine/Preset.cpp
     src/engine/SlotLoader.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
@@ -194,6 +196,7 @@ if(DSG_BUILD_TESTS)
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
+        tests/PresetMidiTests.cpp
         tests/ProcessorTests.cpp)
 
     target_link_libraries(dsg_tests PRIVATE

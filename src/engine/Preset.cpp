@@ -1,0 +1,311 @@
+#include "engine/Preset.h"
+
+#include "plugin/Parameters.h"
+
+namespace dsg
+{
+
+namespace
+{
+juce::var valuesToVar(const std::map<juce::String, float>& values)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+
+    for (const auto& [id, value] : values)
+        object->setProperty(id, (double) value);
+
+    return juce::var(object.release());
+}
+
+std::map<juce::String, float> valuesFromVar(const juce::var& v, juce::StringArray& warnings, const juce::String& where)
+{
+    std::map<juce::String, float> values;
+
+    if (auto* object = v.getDynamicObject())
+    {
+        for (const auto& property : object->getProperties())
+        {
+            if (property.value.isDouble() || property.value.isInt() || property.value.isInt64() || property.value.isBool())
+                values[property.name.toString()] = (float) (double) property.value;
+            else
+                warnings.add(where + ": ignored a non-numeric value for " + property.name.toString());
+        }
+    }
+
+    return values;
+}
+
+juce::var slotToVar(const SlotFile& slot)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty("path", slot.path);
+
+    if (slot.toneId.isNotEmpty())
+        object->setProperty("toneId", slot.toneId);
+
+    if (slot.modelId.isNotEmpty())
+        object->setProperty("modelId", slot.modelId);
+
+    return juce::var(object.release());
+}
+
+SlotFile slotFromVar(const juce::var& v)
+{
+    return { v.getProperty("path", {}).toString(), v.getProperty("toneId", {}).toString(),
+             v.getProperty("modelId", {}).toString() };
+}
+
+std::map<juce::String, float> sceneValues(float gate, float threshold, float amp, float bass, float middle,
+                                          float treble, float highPass, float lowPass)
+{
+    namespace id = params::id;
+    return {
+        { id::gateOn, gate }, { id::gateThreshold, threshold }, { id::gateRelease, 60.0f }, { id::gateHysteresis, 6.0f },
+        { id::ampSlot, amp }, { id::ampGain, 0.0f }, { id::ampBass, bass }, { id::ampMiddle, middle }, { id::ampTreble, treble },
+        { id::ampLevel, 0.0f }, { id::cabSlot, 0.0f }, { id::cabOn, 1.0f }, { id::cabHighPass, highPass }, { id::cabLowPass, lowPass },
+        { id::cabLevel, 0.0f },
+    };
+}
+} // namespace
+
+//==============================================================================
+juce::String Preset::toJson() const
+{
+    auto root = std::make_unique<juce::DynamicObject>();
+    root->setProperty("format", "DsGuitarGear preset");
+    root->setProperty("formatVersion", formatVersion);
+    root->setProperty("name", name);
+    root->setProperty("number", number);
+    root->setProperty("tempoBpm", tempoBpm);
+    root->setProperty("values", valuesToVar(values));
+
+    juce::Array<juce::var> sceneArray;
+
+    for (const auto& scene : scenes)
+    {
+        auto object = std::make_unique<juce::DynamicObject>();
+        object->setProperty("name", scene.name);
+        object->setProperty("values", valuesToVar(scene.values));
+        sceneArray.add(juce::var(object.release()));
+    }
+
+    root->setProperty("scenes", sceneArray);
+
+    juce::Array<juce::var> ampArray, cabArray;
+
+    for (const auto& slot : amps)
+        ampArray.add(slotToVar(slot));
+
+    for (const auto& slot : cabs)
+        cabArray.add(slotToVar(slot));
+
+    root->setProperty("amps", ampArray);
+    root->setProperty("cabs", cabArray);
+    root->setProperty("pedalboard", pedalboard.isVoid() ? juce::var(juce::Array<juce::var>()) : pedalboard);
+
+    return juce::JSON::toString(juce::var(root.release()), false);
+}
+
+PresetParseResult Preset::fromJson(const juce::String& json)
+{
+    PresetParseResult result;
+    juce::var root;
+    const auto parsed = juce::JSON::parse(json, root);
+
+    if (parsed.failed() || ! root.isObject())
+    {
+        result.error = "Not a preset file (" + (parsed.failed() ? parsed.getErrorMessage() : juce::String("not a JSON object")) + ").";
+        return result;
+    }
+
+    if (root.getProperty("format", {}).toString() != "DsGuitarGear preset")
+    {
+        result.error = "Not a D's Guitar Gear preset.";
+        return result;
+    }
+
+    Preset preset;
+    const int version = root.getProperty("formatVersion", 1);
+
+    if (version > formatVersion)
+        result.warnings.add("This preset was saved by a newer version of the plugin; some settings may be missing.");
+
+    preset.name = root.getProperty("name", preset.name).toString();
+    preset.number = root.getProperty("number", -1);
+    preset.tempoBpm = juce::jlimit(20.0, 300.0, (double) root.getProperty("tempoBpm", 120.0));
+    preset.values = valuesFromVar(root.getProperty("values", {}), result.warnings, "Preset");
+    preset.pedalboard = root.getProperty("pedalboard", juce::var(juce::Array<juce::var>()));
+
+    if (const auto* sceneArray = root.getProperty("scenes", {}).getArray())
+    {
+        for (int i = 0; i < std::min(sceneArray->size(), numScenes); ++i)
+        {
+            const auto& v = sceneArray->getReference(i);
+            preset.scenes[(size_t) i].name = v.getProperty("name", "Scene " + juce::String(i + 1)).toString();
+            preset.scenes[(size_t) i].values = valuesFromVar(v.getProperty("values", {}), result.warnings,
+                                                             "Scene " + juce::String(i + 1));
+        }
+
+        for (int i = sceneArray->size(); i < numScenes; ++i)
+            preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[0].values };
+    }
+
+    const auto readSlots = [](const juce::var& v, std::array<SlotFile, numSlots>& slots)
+    {
+        if (const auto* array = v.getArray())
+            for (int i = 0; i < std::min(array->size(), numSlots); ++i)
+                slots[(size_t) i] = slotFromVar(array->getReference(i));
+    };
+
+    readSlots(root.getProperty("amps", {}), preset.amps);
+    readSlots(root.getProperty("cabs", {}), preset.cabs);
+
+    result.preset = std::move(preset);
+    return result;
+}
+
+Preset Preset::starterRig()
+{
+    Preset preset;
+    preset.name = "Starter Rig";
+    preset.number = 0;
+    preset.values = { { params::id::inputGain, 0.0f }, { params::id::outputVolume, 0.0f }, { params::id::ampNormalise, 1.0f } };
+
+    // Distortion: amp A, gate on and fairly tight, slight low cut for a tight low end.
+    preset.scenes[0] = { "Distortion", sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f) };
+    // Clean: amp B, gate off, cab filters off.
+    preset.scenes[1] = { "Clean", sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f) };
+    // Ambient Clean: the same clean amp; chorus, delay and long reverb arrive with the pedals.
+    preset.scenes[2] = { "Ambient Clean", sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f) };
+
+    for (int i = 3; i < numScenes; ++i)
+        preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values };
+
+    preset.pedalboard = juce::var(juce::Array<juce::var>());
+    return preset;
+}
+
+//==============================================================================
+PresetLibrary::PresetLibrary(juce::File folderToUse)
+    : folder(std::move(folderToUse))
+{
+}
+
+juce::File PresetLibrary::defaultFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Application Support")
+        .getChildFile("DsGuitarGear")
+        .getChildFile("Presets");
+}
+
+void PresetLibrary::rescan()
+{
+    entries.clear();
+
+    for (const auto& entry : juce::RangedDirectoryIterator(folder, false, juce::String("*") + Preset::fileExtension))
+    {
+        const auto file = entry.getFile();
+        const auto parsed = Preset::fromJson(file.loadFileAsString());
+
+        if (parsed.preset)
+            entries.push_back({ file, parsed.preset->name, parsed.preset->number });
+    }
+
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b)
+    {
+        // Numbered presets first, by number; then the rest by name.
+        if ((a.number < 0) != (b.number < 0))
+            return a.number >= 0;
+
+        if (a.number != b.number)
+            return a.number < b.number;
+
+        return a.name.compareNatural(b.name) < 0;
+    });
+}
+
+int PresetLibrary::indexOfNumber(int number) const
+{
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].number == number)
+            return (int) i;
+
+    return -1;
+}
+
+int PresetLibrary::indexOfFile(const juce::File& file) const
+{
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].file == file)
+            return (int) i;
+
+    return -1;
+}
+
+PresetParseResult PresetLibrary::load(const juce::File& file) const
+{
+    if (! file.existsAsFile())
+    {
+        PresetParseResult result;
+        result.error = "Preset not found: " + file.getFullPathName();
+        return result;
+    }
+
+    return Preset::fromJson(file.loadFileAsString());
+}
+
+bool PresetLibrary::save(const Preset& preset, const juce::File& file, juce::String& error) const
+{
+    if (! file.getParentDirectory().createDirectory())
+    {
+        error = "Could not create the folder " + file.getParentDirectory().getFullPathName();
+        return false;
+    }
+
+    // Write to a temporary file first, so a crash never leaves a half-written preset.
+    juce::TemporaryFile temporary(file);
+
+    if (! temporary.getFile().replaceWithText(preset.toJson()) || ! temporary.overwriteTargetFileWithTemporary())
+    {
+        error = "Could not write " + file.getFullPathName();
+        return false;
+    }
+
+    return true;
+}
+
+juce::File PresetLibrary::fileForNewPreset(const juce::String& presetName) const
+{
+    auto base = juce::File::createLegalFileName(presetName).trim();
+
+    if (base.isEmpty())
+        base = "Preset";
+
+    return folder.getNonexistentChildFile(base, Preset::fileExtension, false);
+}
+
+int PresetLibrary::nextNumber() const
+{
+    int highest = -1;
+
+    for (const auto& entry : entries)
+        highest = std::max(highest, entry.number);
+
+    return highest + 1;
+}
+
+void PresetLibrary::ensureStarterRig()
+{
+    folder.createDirectory();
+    rescan();
+
+    if (! entries.empty())
+        return;
+
+    juce::String error;
+    save(Preset::starterRig(), fileForNewPreset("Starter Rig"), error);
+    rescan();
+}
+
+} // namespace dsg

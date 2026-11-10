@@ -1,0 +1,249 @@
+#include "engine/MidiMapping.h"
+#include "engine/Preset.h"
+#include "plugin/Parameters.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <vector>
+
+using dsg::MidiEvent;
+using dsg::MidiRouter;
+using Action = MidiRouter::Action;
+
+namespace
+{
+
+MidiEvent programChange(int number, int channel = 1)
+{
+    return MidiEvent::fromMessage(juce::MidiMessage::programChange(channel, number), 0);
+}
+
+MidiEvent controlChange(int number, int value, int channel = 1)
+{
+    return MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(channel, number, value), 0);
+}
+
+std::vector<Action> run(MidiRouter& router, const MidiEvent& event, double timeMs)
+{
+    std::vector<Action> actions;
+    router.process(event, timeMs, [&](const Action& a) { actions.push_back(a); });
+    return actions;
+}
+
+MidiRouter::Table compile(const dsg::MidiSettings& settings)
+{
+    return MidiRouter::compile(settings,
+                               [](const juce::String& id) { return id == "amp_gain" ? 5 : id == "gate_on" ? 2 : -1; },
+                               [](const juce::String& id) { return id == "gate_on"; });
+}
+
+} // namespace
+
+//==============================================================================
+TEST_CASE("Program Change 0-7 selects scenes 1-8 by default, on any channel", "[midi][router]")
+{
+    MidiRouter router;
+    router.setTable(compile({}));
+
+    auto actions = run(router, programChange(2, 9), 0.0);
+    REQUIRE(actions.size() == 1);
+    REQUIRE(actions[0].type == Action::Type::selectScene);
+    REQUIRE(actions[0].index == 2);
+
+    REQUIRE(run(router, programChange(8), 1000.0).empty()); // there is no ninth scene
+}
+
+TEST_CASE("Program Change can select presets instead", "[midi][router]")
+{
+    dsg::MidiSettings settings;
+    settings.programChangeSelectsPresets = true;
+    MidiRouter router;
+    router.setTable(compile(settings));
+
+    auto actions = run(router, programChange(12), 0.0);
+    REQUIRE(actions.size() == 1);
+    REQUIRE(actions[0].type == Action::Type::selectPreset);
+    REQUIRE(actions[0].index == 12);
+}
+
+TEST_CASE("Repeated identical messages within 100 ms count once", "[midi][router]")
+{
+    MidiRouter router;
+    router.setTable(compile({}));
+
+    REQUIRE(run(router, programChange(1), 0.0).size() == 1);
+    REQUIRE(run(router, programChange(1), 40.0).empty());   // the controller sent it twice
+    REQUIRE(run(router, programChange(1), 250.0).size() == 1); // a real second press
+}
+
+TEST_CASE("Learned CC with value 0 selects a scene (controllers that send only CC n = 0)", "[midi][router]")
+{
+    dsg::MidiSettings settings;
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 24 }, { dsg::MidiTarget::Kind::scene, 1, {} },
+                                  dsg::SwitchMode::anyMessage });
+    MidiRouter router;
+    router.setTable(compile(settings));
+
+    auto actions = run(router, controlChange(24, 0), 0.0);
+    REQUIRE(actions.size() == 1);
+    REQUIRE(actions[0].type == Action::Type::selectScene);
+    REQUIRE(actions[0].index == 1);
+
+    // A second press 300 ms later also arrives as CC 24 = 0 and must work again.
+    REQUIRE(run(router, controlChange(24, 0), 300.0).size() == 1);
+}
+
+TEST_CASE("Switch modes for a toggle parameter", "[midi][router]")
+{
+    const auto routerFor = [](dsg::SwitchMode mode)
+    {
+        dsg::MidiSettings settings;
+        settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 20 },
+                                      { dsg::MidiTarget::Kind::parameter, 0, "gate_on" }, mode });
+        MidiRouter router;
+        router.setTable(compile(settings));
+        return router;
+    };
+
+    SECTION("Toggle on press ignores the release (127 then 0)")
+    {
+        auto router = routerFor(dsg::SwitchMode::togglePress);
+        REQUIRE(run(router, controlChange(20, 127), 0.0).size() == 1);
+        REQUIRE(run(router, controlChange(20, 0), 50.0).empty());
+        auto again = run(router, controlChange(20, 127), 400.0);
+        REQUIRE(again.size() == 1);
+        REQUIRE(again[0].type == Action::Type::toggleParameter);
+        REQUIRE(again[0].index == 2);
+    }
+
+    SECTION("Toggle on every message")
+    {
+        auto router = routerFor(dsg::SwitchMode::toggleEvery);
+        REQUIRE(run(router, controlChange(20, 127), 0.0).size() == 1);
+        REQUIRE(run(router, controlChange(20, 0), 50.0).size() == 1);
+    }
+
+    SECTION("Above 0 is on, 0 is off")
+    {
+        auto router = routerFor(dsg::SwitchMode::onOff);
+        auto on = run(router, controlChange(20, 64), 0.0);
+        auto off = run(router, controlChange(20, 0), 50.0);
+        REQUIRE(on[0].type == Action::Type::setParameter);
+        REQUIRE(on[0].value == 1.0f);
+        REQUIRE(off[0].value == 0.0f);
+    }
+}
+
+TEST_CASE("Continuous parameters follow the CC with range and inversion", "[midi][router]")
+{
+    dsg::MidiSettings settings;
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 2, 11 }, { dsg::MidiTarget::Kind::parameter, 0, "amp_gain" },
+                                  dsg::SwitchMode::anyMessage, 0.2f, 0.6f, true });
+    MidiRouter router;
+    router.setTable(compile(settings));
+
+    REQUIRE(run(router, controlChange(11, 127, 1), 0.0).empty()); // wrong channel
+
+    auto top = run(router, controlChange(11, 127, 2), 0.0);
+    REQUIRE(top.size() == 1);
+    REQUIRE(top[0].type == Action::Type::setParameter);
+    REQUIRE(top[0].index == 5);
+    REQUIRE(top[0].value == 0.2f); // inverted: pedal fully down -> minimum
+
+    auto bottom = run(router, controlChange(11, 0, 2), 10.0);
+    REQUIRE(bottom[0].value == 0.6f);
+}
+
+TEST_CASE("Mappings to removed parameters are dropped when compiling", "[midi][router]")
+{
+    dsg::MidiSettings settings;
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 1 }, { dsg::MidiTarget::Kind::parameter, 0, "gone" } });
+    REQUIRE(compile(settings).size == 0);
+}
+
+TEST_CASE("MIDI settings survive a JSON round trip", "[midi]")
+{
+    dsg::MidiSettings settings;
+    settings.programNumbersStartAtOne = true;
+    settings.mappings.push_back({ { dsg::MidiSource::Type::note, 10, 36 }, { dsg::MidiTarget::Kind::tuner, 0, {} },
+                                  dsg::SwitchMode::togglePress });
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 7 }, { dsg::MidiTarget::Kind::parameter, 0, "amp_level" },
+                                  dsg::SwitchMode::anyMessage, 0.1f, 0.9f, true });
+
+    const auto text = juce::JSON::toString(settings.toVar());
+    REQUIRE(dsg::MidiSettings::fromVar(juce::JSON::parse(text)) == settings);
+    REQUIRE(settings.mappings[0].source.describe(false) == "Note C2, channel 10");
+}
+
+//==============================================================================
+TEST_CASE("Presets survive a JSON round trip", "[preset]")
+{
+    auto preset = dsg::Preset::starterRig();
+    preset.amps[0] = { "/captures/high gain.nam", "123", "456" };
+    preset.cabs[2] = { "/irs/4x12.wav", {}, {} };
+    preset.scenes[3].name = "Lead";
+    preset.scenes[3].values[dsg::params::id::ampGain] = 6.5f;
+
+    const auto parsed = dsg::Preset::fromJson(preset.toJson());
+    REQUIRE(parsed.error.isEmpty());
+    REQUIRE(parsed.warnings.isEmpty());
+    REQUIRE(parsed.preset.has_value());
+    REQUIRE(*parsed.preset == preset);
+}
+
+TEST_CASE("The starter rig has the three planned scenes", "[preset]")
+{
+    const auto preset = dsg::Preset::starterRig();
+    REQUIRE(preset.scenes[0].name == "Distortion");
+    REQUIRE(preset.scenes[1].name == "Clean");
+    REQUIRE(preset.scenes[2].name == "Ambient Clean");
+    REQUIRE(preset.scenes[0].values.at(dsg::params::id::gateOn) == 1.0f);
+    REQUIRE(preset.scenes[0].values.at(dsg::params::id::ampSlot) == 0.0f);
+    REQUIRE(preset.scenes[1].values.at(dsg::params::id::ampSlot) == 1.0f);
+
+    // Every scene stores every scene-scope parameter.
+    for (const auto& scene : preset.scenes)
+        for (const auto& id : dsg::params::sceneParameterIds())
+            REQUIRE(scene.values.count(id) == 1);
+}
+
+TEST_CASE("Damaged, foreign and newer presets", "[preset]")
+{
+    REQUIRE_FALSE(dsg::Preset::fromJson("not json").preset.has_value());
+    REQUIRE_FALSE(dsg::Preset::fromJson(R"({"format":"something else"})").preset.has_value());
+
+    // Missing fields keep defaults; a newer version loads with a warning.
+    const auto newer = dsg::Preset::fromJson(R"({"format":"DsGuitarGear preset","formatVersion":99,"name":"Future",
+                                               "scenes":[{"name":"One","values":{"amp_gain":3}}],"futureField":true})");
+    REQUIRE(newer.preset.has_value());
+    REQUIRE(newer.warnings.size() == 1);
+    REQUIRE(newer.preset->name == "Future");
+    REQUIRE(newer.preset->scenes[0].values.at("amp_gain") == 3.0f);
+    REQUIRE(newer.preset->scenes[5].name == "Scene 6");
+}
+
+TEST_CASE("Preset library lists, numbers and saves presets", "[preset]")
+{
+    const auto folder = juce::File::createTempFile("dsg-presets");
+    dsg::PresetLibrary library(folder);
+    library.ensureStarterRig();
+    REQUIRE(library.size() == 1);
+    REQUIRE(library.nameAt(0) == "Starter Rig");
+    REQUIRE(library.numberAt(0) == 0);
+
+    auto second = dsg::Preset::starterRig();
+    second.name = "Djent";
+    second.number = library.nextNumber();
+    juce::String error;
+    const auto file = library.fileForNewPreset(second.name);
+    REQUIRE(library.save(second, file, error));
+    library.rescan();
+
+    REQUIRE(library.size() == 2);
+    REQUIRE(library.indexOfNumber(1) == 1);
+    REQUIRE(library.nameAt(1) == "Djent");
+    REQUIRE(library.load(library.fileAt(1)).preset->name == "Djent");
+    REQUIRE(library.fileForNewPreset("Djent") != file); // never overwrites
+
+    folder.deleteRecursively();
+}

@@ -94,6 +94,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     // Output
     layout.add(decibels(id::outputVolume, "Output Volume", -60.0f, 12.0f, 0.0f));
 
+    // Scenes
+    layout.add(std::make_unique<juce::AudioParameterInt>(pid(id::scene), "Scene", 1, numScenes, 1,
+                                                         juce::AudioParameterIntAttributes().withLabel("scene")));
+
     // Tuner
     layout.add(toggle(id::tunerOn, "Tuner", false));
     layout.add(toggle(id::tunerMute, "Tuner Mute", true));
@@ -102,6 +106,33 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                        FloatAttributes().withLabel("Hz")));
 
     return layout;
+}
+
+Scope scopeOf(const juce::String& parameterId)
+{
+    if (sceneParameterIds().contains(parameterId))
+        return Scope::scene;
+
+    if (presetParameterIds().contains(parameterId))
+        return Scope::preset;
+
+    return Scope::rig;
+}
+
+const juce::StringArray& sceneParameterIds()
+{
+    static const juce::StringArray ids {
+        id::gateOn, id::gateThreshold, id::gateRelease, id::gateHysteresis,
+        id::ampSlot, id::ampGain, id::ampBass, id::ampMiddle, id::ampTreble, id::ampLevel,
+        id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
+    };
+    return ids;
+}
+
+const juce::StringArray& presetParameterIds()
+{
+    static const juce::StringArray ids { id::inputGain, id::outputVolume, id::ampNormalise };
+    return ids;
 }
 
 } // namespace dsg::params

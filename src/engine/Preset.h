@@ -1,0 +1,122 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <array>
+#include <map>
+#include <optional>
+
+namespace dsg
+{
+
+/** One file in an amp or cab slot of a preset. */
+struct SlotFile
+{
+    juce::String path;
+    juce::String toneId, modelId; // TONE3000 identifiers (milestone 5), empty for files from disk
+
+    bool isEmpty() const { return path.isEmpty(); }
+    bool operator==(const SlotFile&) const = default;
+};
+
+/** One scene: a name and a value for every scene-scope parameter. */
+struct Scene
+{
+    juce::String name;
+    std::map<juce::String, float> values; // parameter ID -> plain (denormalised) value
+
+    bool operator==(const Scene&) const = default;
+};
+
+struct PresetParseResult;
+
+/**
+    A preset: a complete rig. Saved as readable JSON with a format version.
+
+    Loading is forgiving: unknown fields are ignored, missing ones keep their
+    defaults, and a file from a newer version loads what it can with a warning.
+*/
+struct Preset
+{
+    static constexpr int formatVersion = 1;
+    static constexpr int numSlots = 4;
+    static constexpr int numScenes = 8;
+    static constexpr const char* fileExtension = ".dsgpreset";
+
+    juce::String name { "New Preset" };
+    int number = -1; // position in the list, used by Program Change; -1 = not numbered yet
+    std::map<juce::String, float> values; // preset-scope parameters
+    std::array<Scene, numScenes> scenes;
+    std::array<SlotFile, numSlots> amps, cabs;
+    double tempoBpm = 120.0;
+    juce::var pedalboard; // pedal structure: which pedals, in which zone and order (milestone 4)
+
+    juce::String toJson() const;
+
+    static PresetParseResult fromJson(const juce::String& json);
+
+    /** The first preset: three scenes (Distortion, Clean, Ambient Clean) and empty slots. */
+    static Preset starterRig();
+
+    bool operator==(const Preset&) const = default;
+};
+
+struct PresetParseResult
+{
+    std::optional<Preset> preset; // empty when the text is not a preset at all
+    juce::StringArray warnings;   // problems that did not stop the load
+    juce::String error;
+};
+
+/**
+    The preset folder on disk. Message thread only.
+
+    Default location: ~/Library/Application Support/DsGuitarGear/Presets, a
+    folder macOS does not protect, so REAPER never asks for permission.
+*/
+class PresetLibrary
+{
+public:
+    explicit PresetLibrary(juce::File folder = defaultFolder());
+
+    static juce::File defaultFolder();
+
+    const juce::File& getFolder() const noexcept { return folder; }
+
+    /** Reads the folder again. Presets are ordered by number, then by name. */
+    void rescan();
+
+    int size() const noexcept { return (int) entries.size(); }
+    const juce::File& fileAt(int index) const { return entries[(size_t) index].file; }
+    const juce::String& nameAt(int index) const { return entries[(size_t) index].name; }
+    int numberAt(int index) const { return entries[(size_t) index].number; }
+
+    /** Index of the preset with this number (for Program Change), or -1. */
+    int indexOfNumber(int number) const;
+    int indexOfFile(const juce::File& file) const;
+
+    PresetParseResult load(const juce::File& file) const;
+    bool save(const Preset& preset, const juce::File& file, juce::String& error) const;
+
+    /** A file name in the folder for a new preset, never overwriting an existing one. */
+    juce::File fileForNewPreset(const juce::String& presetName) const;
+
+    /** The next free number. */
+    int nextNumber() const;
+
+    /** Creates the folder and, if it has no presets, writes the starter rig. */
+    void ensureStarterRig();
+
+private:
+    struct Entry
+    {
+        juce::File file;
+        juce::String name;
+        int number = -1;
+    };
+
+    juce::File folder;
+    std::vector<Entry> entries;
+};
+
+} // namespace dsg

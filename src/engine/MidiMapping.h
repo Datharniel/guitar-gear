@@ -1,0 +1,310 @@
+#pragma once
+
+#include "engine/MidiMonitor.h"
+
+#include <juce_core/juce_core.h>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace dsg
+{
+
+/** Which incoming messages a mapping listens to. */
+struct MidiSource
+{
+    enum class Type : std::uint8_t
+    {
+        programChange,
+        controlChange,
+        note
+    };
+
+    Type type = Type::programChange;
+    std::uint8_t channel = 0; // 1..16, or 0 = any channel
+    std::uint8_t number = 0;  // program, CC number or note number
+
+    bool matches(const MidiEvent& event) const noexcept;
+
+    /** The source a received message would create when learning (any channel by default). */
+    static std::optional<MidiSource> fromEvent(const MidiEvent& event, bool anyChannel = true);
+
+    juce::String describe(bool programNumbersStartAtOne) const;
+    bool operator==(const MidiSource&) const = default;
+};
+
+/** What a mapping controls. */
+struct MidiTarget
+{
+    enum class Kind : std::uint8_t
+    {
+        scene,          // select scene `index`
+        nextScene,
+        previousScene,
+        nextPreset,
+        previousPreset,
+        parameter,      // any plugin parameter, by ID
+        expression,     // the parameter the active scene assigns to the expression pedal
+        tuner
+    };
+
+    Kind kind = Kind::scene;
+    int index = 0;            // scene index for Kind::scene
+    juce::String parameterId; // for Kind::parameter
+
+    juce::String describe() const;
+    bool operator==(const MidiTarget&) const = default;
+};
+
+/** How a message drives an on/off or one-shot target. */
+enum class SwitchMode : std::uint8_t
+{
+    anyMessage,  // every message triggers (scenes, presets)
+    onOff,       // value above 0 = on, 0 = off
+    toggleEvery, // every message toggles
+    togglePress  // toggles only on values above 0 (for pedals that send 127 on press and 0 on release)
+};
+
+struct MidiMapping
+{
+    MidiSource source;
+    MidiTarget target;
+    SwitchMode mode = SwitchMode::anyMessage;
+    float minimum = 0.0f; // for continuous targets, normalised 0..1
+    float maximum = 1.0f;
+    bool invert = false;
+
+    bool operator==(const MidiMapping&) const = default;
+};
+
+/** The mapping list and MIDI options. Global (not in presets); saved as JSON. */
+struct MidiSettings
+{
+    std::vector<MidiMapping> mappings;
+    bool programChangeSelectsPresets = false; // default: Program Change 0-7 selects scenes 1-8
+    bool programNumbersStartAtOne = false;    // only changes how numbers are shown
+
+    juce::var toVar() const;
+    static MidiSettings fromVar(const juce::var& v);
+    bool operator==(const MidiSettings&) const = default;
+};
+
+//==============================================================================
+/**
+    Audio-thread side of MIDI control. The message thread compiles MidiSettings
+    into this fixed table (parameter IDs become indices), then hands it over
+    lock-free; process() never allocates.
+*/
+class MidiRouter
+{
+public:
+    static constexpr int maxEntries = 128;
+    static constexpr double duplicateWindowMs = 100.0;
+
+    struct Entry
+    {
+        MidiSource source;
+        MidiTarget::Kind kind = MidiTarget::Kind::scene;
+        int index = 0;          // scene index, or parameter index for Kind::parameter
+        bool parameterIsSwitch = false; // bool/choice parameter: use the switch mode
+        SwitchMode mode = SwitchMode::anyMessage;
+        float minimum = 0.0f, maximum = 1.0f;
+        bool invert = false;
+    };
+
+    /** What a message asks the processor to do. */
+    struct Action
+    {
+        enum class Type : std::uint8_t
+        {
+            selectScene,
+            nextScene,
+            previousScene,
+            nextPreset,
+            previousPreset,
+            selectPreset,     // Program Change when it selects presets
+            setParameter,     // index = parameter index, value = normalised
+            toggleParameter,  // index = parameter index
+            setExpression,    // value = normalised pedal position (after min/max/invert)
+            toggleTuner,
+            setTuner          // value 0 or 1
+        };
+
+        Type type = Type::selectScene;
+        int index = 0;
+        float value = 0.0f;
+    };
+
+    struct Table
+    {
+        std::array<Entry, maxEntries> entries {};
+        int size = 0;
+        bool programChangeSelectsPresets = false;
+    };
+
+    /**
+        Message thread: builds a table. `parameterIndex` maps an ID to the processor's
+        parameter index (or -1); `isSwitch` tells whether it is a bool/choice parameter.
+    */
+    template <typename IndexOf, typename IsSwitch>
+    static Table compile(const MidiSettings& settings, IndexOf parameterIndex, IsSwitch isSwitch);
+
+    /** Audio thread. */
+    void setTable(const Table& newTable) noexcept { table = newTable; }
+
+    /**
+        Audio thread. Turns one message into actions (calls `act` for each).
+        `timeMs` is a monotonic time used by the duplicate filter.
+    */
+    template <typename Act>
+    void process(const MidiEvent& event, double timeMs, Act&& act) noexcept;
+
+private:
+    bool isDuplicate(const MidiEvent& event, double timeMs) noexcept;
+
+    struct Recent
+    {
+        MidiEvent event;
+        double timeMs = -1.0e9;
+    };
+
+    Table table;
+    std::array<Recent, 16> recent {};
+    int recentWrite = 0;
+};
+
+//==============================================================================
+template <typename IndexOf, typename IsSwitch>
+MidiRouter::Table MidiRouter::compile(const MidiSettings& settings, IndexOf parameterIndex, IsSwitch isSwitch)
+{
+    Table result;
+    result.programChangeSelectsPresets = settings.programChangeSelectsPresets;
+
+    for (const auto& mapping : settings.mappings)
+    {
+        if (result.size >= maxEntries)
+            break;
+
+        Entry entry;
+        entry.source = mapping.source;
+        entry.kind = mapping.target.kind;
+        entry.index = mapping.target.index;
+        entry.mode = mapping.mode;
+        entry.minimum = mapping.minimum;
+        entry.maximum = mapping.maximum;
+        entry.invert = mapping.invert;
+
+        if (entry.kind == MidiTarget::Kind::parameter)
+        {
+            entry.index = parameterIndex(mapping.target.parameterId);
+
+            if (entry.index < 0)
+                continue; // the parameter no longer exists
+
+            entry.parameterIsSwitch = isSwitch(mapping.target.parameterId);
+        }
+
+        result.entries[(size_t) result.size++] = entry;
+    }
+
+    return result;
+}
+
+template <typename Act>
+void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexcept
+{
+    if (isDuplicate(event, timeMs))
+        return;
+
+    const bool isNoteOrCc = event.type == MidiEvent::Type::controlChange || event.type == MidiEvent::Type::noteOn
+                         || event.type == MidiEvent::Type::noteOff;
+    // Notes: on = its velocity (> 0), off = 0. CC: its value. Program Change: no value (treated as a press).
+    const int value = event.type == MidiEvent::Type::noteOff ? 0 : event.type == MidiEvent::Type::programChange ? 127 : event.value;
+    const bool pressed = value > 0;
+    bool learnedProgramChange = false;
+
+    for (int i = 0; i < table.size; ++i)
+    {
+        const auto& entry = table.entries[(size_t) i];
+
+        if (! entry.source.matches(event))
+            continue;
+
+        if (event.type == MidiEvent::Type::programChange)
+            learnedProgramChange = true;
+
+        // One-shot targets: anyMessage fires on everything; other modes fire on presses only.
+        const bool fire = entry.mode == SwitchMode::anyMessage || pressed;
+
+        switch (entry.kind)
+        {
+            case MidiTarget::Kind::scene:
+                if (fire) act(Action { Action::Type::selectScene, entry.index, 0.0f });
+                break;
+            case MidiTarget::Kind::nextScene:
+                if (fire) act(Action { Action::Type::nextScene, 0, 0.0f });
+                break;
+            case MidiTarget::Kind::previousScene:
+                if (fire) act(Action { Action::Type::previousScene, 0, 0.0f });
+                break;
+            case MidiTarget::Kind::nextPreset:
+                if (fire) act(Action { Action::Type::nextPreset, 0, 0.0f });
+                break;
+            case MidiTarget::Kind::previousPreset:
+                if (fire) act(Action { Action::Type::previousPreset, 0, 0.0f });
+                break;
+
+            case MidiTarget::Kind::tuner:
+                if (entry.mode == SwitchMode::onOff)
+                    act(Action { Action::Type::setTuner, 0, pressed ? 1.0f : 0.0f });
+                else if (entry.mode == SwitchMode::toggleEvery || (entry.mode == SwitchMode::togglePress && pressed)
+                         || entry.mode == SwitchMode::anyMessage)
+                    act(Action { Action::Type::toggleTuner, 0, 0.0f });
+                break;
+
+            case MidiTarget::Kind::parameter:
+            case MidiTarget::Kind::expression:
+            {
+                const bool continuous = isNoteOrCc && event.type == MidiEvent::Type::controlChange && ! entry.parameterIsSwitch;
+
+                if (continuous || entry.kind == MidiTarget::Kind::expression)
+                {
+                    float position = (float) value / 127.0f;
+
+                    if (entry.invert)
+                        position = 1.0f - position;
+
+                    const float mapped = entry.minimum + position * (entry.maximum - entry.minimum);
+
+                    if (entry.kind == MidiTarget::Kind::expression)
+                        act(Action { Action::Type::setExpression, 0, mapped });
+                    else
+                        act(Action { Action::Type::setParameter, entry.index, mapped });
+                }
+                else if (entry.mode == SwitchMode::onOff)
+                {
+                    act(Action { Action::Type::setParameter, entry.index, pressed ? entry.maximum : entry.minimum });
+                }
+                else if (entry.mode == SwitchMode::toggleEvery || entry.mode == SwitchMode::anyMessage
+                         || (entry.mode == SwitchMode::togglePress && pressed))
+                {
+                    act(Action { Action::Type::toggleParameter, entry.index, 0.0f });
+                }
+                break;
+            }
+        }
+    }
+
+    // Default: Program Change 0-7 selects scenes 1-8 (or presets), unless a learned mapping uses it.
+    if (event.type == MidiEvent::Type::programChange && ! learnedProgramChange)
+    {
+        if (table.programChangeSelectsPresets)
+            act(Action { Action::Type::selectPreset, event.number, 0.0f });
+        else if (event.number < 8)
+            act(Action { Action::Type::selectScene, event.number, 0.0f });
+    }
+}
+
+} // namespace dsg
