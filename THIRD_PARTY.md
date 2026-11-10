@@ -9,15 +9,16 @@ D's Guitar Gear is a personal, non-distributed project. This file keeps the lice
 | JUCE | 9.0.5 | AGPLv3, or the commercial JUCE 9 licence | https://github.com/juce-framework/JUCE |
 | VST3 SDK (inside JUCE) | 3.8.0 | MIT | https://github.com/steinbergmedia/vst3sdk |
 | AudioUnitSDK (inside JUCE) | as shipped with JUCE 9.0.5 | Apache-2.0 | https://github.com/apple/AudioUnitSDK |
+| NeuralAmpModelerCore | v0.6.0 | MIT, © 2023 Steven Atkinson | https://github.com/sdatkinson/NeuralAmpModelerCore |
+| Eigen | 5.0.1 | MPL-2.0 (some files BSD, Apache-2.0, MINPACK). File-level copyleft: on distribution, say where the source is (gitlab.com/libeigen/eigen) and publish changes to Eigen files | inside NAM Core |
+| nlohmann/json | 3.12.0 | MIT, © 2013-2025 Niels Lohmann | inside NAM Core |
+| AudioDSPTools (ResamplingContainer, LanczosResampler) | v0.1.1 | MIT, © 2023 Steven Atkinson; iPlug2 zlib-style notice in the headers (altered versions must be marked; we include them unmodified); the Lanczos code derives from Surge's sst-basic-blocks (GPL-3.0-or-later) with an explicit file-only exception allowing MIT/BSD use, quoted in `LanczosResampler.h` | inside NAM Core |
+| WDL heapbuf/ptrlist (used by AudioDSPTools) | as shipped | zlib-style, © Cockos | inside AudioDSPTools |
 
 Coming in later milestones, with their notices added here when they enter the build:
 
 | Component | Licence | Notes |
 |---|---|---|
-| NeuralAmpModelerCore v0.6.0 | MIT, © 2023 Steven Atkinson | Milestone 2 |
-| Eigen 5.0.1 | MPL-2.0 (some files BSD, Apache-2.0, MINPACK) | File-level copyleft: on distribution, say where the source is and publish changes to Eigen files |
-| nlohmann/json 3.12.0 | MIT, © 2013-2025 Niels Lohmann | Vendored in NAM Core |
-| AudioDSPTools v0.1.1 (ResamplingContainer) | MIT, © 2023 Steven Atkinson; iPlug2 zlib-style notice; Lanczos code derived from Surge (GPL-3.0-or-later) with an explicit file-only MIT/BSD exception | Quote the exception when it enters the build |
 | TONE3000 JUCE example (t3k-api) | MIT | Milestone 5, code adapted from `juce/Source/T3K/` |
 | Signalsmith Stretch 1.4.0 and Signalsmith Linear | MIT | Milestone 7, only if it meets the latency target |
 
@@ -34,4 +35,4 @@ Every tone from TONE3000 has its own author and licence. Tones are never stored 
 
 ## Licence texts
 
-The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`).
+The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`).

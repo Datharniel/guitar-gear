@@ -40,9 +40,13 @@ step "Running unit tests"
 ctest --test-dir "$BUILD_DIR" --output-on-failure
 
 if [[ $QUICK -eq 1 ]]; then
-    step "Quick check passed (pluginval and auval skipped)"
+    step "Quick check passed (performance, pluginval and auval skipped)"
     exit 0
 fi
+
+step "Performance: reference chain at 48 kHz / 128 samples (target: under 40% of real time)"
+# A1 standard WaveNet is the heaviest common capture size.
+"$BUILD_DIR/dsg_bench" external/NeuralAmpModelerCore/example_models/wavenet_a1_standard.nam 10 40
 
 VST3_PATH="$HOME/Library/Audio/Plug-Ins/VST3/$PRODUCT_NAME.vst3"
 AU_PATH="$HOME/Library/Audio/Plug-Ins/Components/$PRODUCT_NAME.component"

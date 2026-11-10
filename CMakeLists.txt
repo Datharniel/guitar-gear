@@ -155,6 +155,29 @@ target_link_libraries(dsg_snapshot PRIVATE
     juce::juce_recommended_warning_flags)
 target_compile_definitions(dsg_snapshot PRIVATE DSG_NAM_EXAMPLES_DIR="${NAM_ROOT}/example_models")
 
+add_executable(dsg_render tools/render/RenderMain.cpp)  # offline render: clean WAV -> amp + cab -> WAV
+add_executable(dsg_bench tools/bench/BenchMain.cpp)     # CPU of the reference chain at 48 kHz / 128
+
+foreach(tool dsg_render dsg_bench)
+    target_link_libraries(${tool} PRIVATE
+        dsg_shared
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+endforeach()
+
+# Hosts other plugins (VST3 and AU) to read the latency they report.
+add_executable(dsg_latency_probe tools/latency/LatencyProbeMain.cpp)
+target_link_libraries(dsg_latency_probe PRIVATE
+    juce::juce_audio_processors
+    "-framework CoreAudioKit"   # AU hosting (AUGenericView)
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+target_compile_definitions(dsg_latency_probe PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_AU=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
 # ------------------------------------------------------------------------------
 # Tests
 # ------------------------------------------------------------------------------

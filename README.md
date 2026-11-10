@@ -2,7 +2,7 @@
 
 A personal guitar amp-sim plugin for macOS. It plays NAM amp captures and cabinet IRs from TONE3000, through a pedalboard of its own, with scenes switched from a MIDI foot controller. It builds as VST3 (for REAPER), AU and a Standalone app.
 
-**Status:** milestone 1, a clean pass-through with a MIDI monitor. See [notes/PROGRESSO.md](notes/PROGRESSO.md).
+**Status:** milestone 2: amp captures and cab IRs in four slots each, input gate, tuner, meters and safety limiter, with a provisional interface. See [notes/PROGRESSO.md](notes/PROGRESSO.md).
 
 ## Build
 
