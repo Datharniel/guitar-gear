@@ -64,7 +64,9 @@ target_sources(dsg_shared INTERFACE
     src/engine/SlotLoader.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
-    src/plugin/PluginEditor.cpp)
+    src/plugin/PluginEditor.cpp
+    src/ui/DesignSheet.cpp
+    src/ui/Painters.cpp)
 
 target_include_directories(dsg_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"

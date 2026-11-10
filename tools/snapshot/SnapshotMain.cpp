@@ -3,8 +3,12 @@
 //
 //   dsg_snapshot editor <output.png> [scale]
 //       The editor with the NAM example captures loaded in amp slots A and B.
+//
+//   dsg_snapshot design <output-folder> [scale]
+//       design-sheet-dark.png and design-sheet-light.png.
 
 #include "plugin/PluginProcessor.h"
+#include "ui/DesignSheet.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -69,6 +73,26 @@ int renderEditor(const juce::File& output, float scale)
     return 0;
 }
 
+int renderDesignSheets(const juce::File& folder, float scale)
+{
+    for (const auto& theme : { dsg::ui::Theme::dark(), dsg::ui::Theme::light() })
+    {
+        dsg::ui::DesignSheet sheet(theme);
+        const auto image = sheet.createComponentSnapshot(sheet.getLocalBounds(), true, scale);
+        const auto file = folder.getChildFile("design-sheet-" + theme.name.toLowerCase() + ".png");
+
+        if (! writePng(image, file))
+        {
+            std::cerr << "Could not write " << file.getFullPathName() << std::endl;
+            return 1;
+        }
+
+        std::cout << "Wrote " << file.getFullPathName() << std::endl;
+    }
+
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -81,6 +105,10 @@ int main(int argc, char** argv)
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
 
-    std::cerr << "Usage: dsg_snapshot editor <output.png> [scale]" << std::endl;
+    if (args.size() >= 2 && args[0] == "design")
+        return renderDesignSheets(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
+                                  args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
+
+    std::cerr << "Usage: dsg_snapshot editor <output.png> [scale] | design <folder> [scale]" << std::endl;
     return 2;
 }
