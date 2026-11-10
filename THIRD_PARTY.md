@@ -14,6 +14,7 @@ D's Guitar Gear is a personal, non-distributed project. This file keeps the lice
 | nlohmann/json | 3.12.0 | MIT, © 2013-2025 Niels Lohmann | inside NAM Core |
 | AudioDSPTools (ResamplingContainer, LanczosResampler) | v0.1.1 | MIT, © 2023 Steven Atkinson; iPlug2 zlib-style notice in the headers (altered versions must be marked; we include them unmodified); the Lanczos code derives from Surge's sst-basic-blocks (GPL-3.0-or-later) with an explicit file-only exception allowing MIT/BSD use, quoted in `LanczosResampler.h` | inside NAM Core |
 | WDL heapbuf/ptrlist (used by AudioDSPTools) | as shipped | zlib-style, © Cockos | inside AudioDSPTools |
+| Inter (Regular, Medium, SemiBold, Bold; static instances from Google Fonts) | 4.x | SIL Open Font License 1.1, © 2020 The Inter Project Authors. Licence text in `assets/fonts/OFL-Inter.txt` | https://github.com/rsms/inter |
 | TONE3000 API Integration Guide, JUCE example (`tone-3000/t3k-api`, commit `cc37a11`) | — | MIT, © 2026 TONE3000. `src/t3k/` adapts its OAuth, loopback, HTTP, client and Keychain code | https://github.com/tone-3000/t3k-api |
 
 Coming in later milestones, with their notices added here when they enter the build:

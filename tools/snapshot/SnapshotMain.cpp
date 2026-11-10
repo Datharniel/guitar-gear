@@ -16,6 +16,7 @@
 #include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "FontSheet.h"
 #include "ui/DesignSheet.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -112,6 +113,44 @@ int renderDesignSheets(const juce::File& folder, float scale)
     return 0;
 }
 
+int renderFontSheet(const juce::File& folder, const juce::File& output)
+{
+    std::vector<FontSheet::Family> families;
+
+    for (const auto& [file, name] : { std::pair { "Barlow", "Barlow" }, std::pair { "Inter", "Inter" }, std::pair { "SpaceGrotesk", "Space Grotesk" } })
+    {
+        FontSheet::Family f;
+        f.name = name;
+        f.licence = "SIL OFL 1.1";
+        f.regular = FontSheet::load(folder.getChildFile(juce::String(file) + "-Regular.ttf"));
+        f.medium = FontSheet::load(folder.getChildFile(juce::String(file) + "-Medium.ttf"));
+        f.semibold = FontSheet::load(folder.getChildFile(juce::String(file) + "-SemiBold.ttf"));
+        f.bold = FontSheet::load(folder.getChildFile(juce::String(file) + "-Bold.ttf"));
+
+        if (f.regular == nullptr || f.medium == nullptr || f.semibold == nullptr || f.bold == nullptr)
+        {
+            std::cerr << "Missing a weight of " << name << " in " << folder.getFullPathName() << std::endl;
+            return 1;
+        }
+
+        families.push_back(f);
+    }
+
+    for (const auto& theme : { dsg::ui::Theme::dark(), dsg::ui::Theme::light() })
+    {
+        FontSheet sheet(families, theme);
+        const auto image = sheet.createComponentSnapshot(sheet.getLocalBounds(), true, 1.0f);
+        const auto file = output.getSiblingFile(output.getFileNameWithoutExtension() + "-" + theme.name.toLowerCase() + ".png");
+
+        if (! writePng(image, file))
+            return 1;
+
+        std::cout << "Wrote " << file.getFullPathName() << std::endl;
+    }
+
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -128,6 +167,10 @@ int main(int argc, char** argv)
         return renderDesignSheets(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                                   args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
 
-    std::cerr << "Usage: dsg_snapshot editor|pedals|tone3000 <output.png> [scale] | design <folder> [scale]" << std::endl;
+    if (args.size() >= 3 && args[0] == "fonts")
+        return renderFontSheet(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
+                               juce::File::getCurrentWorkingDirectory().getChildFile(args[2]));
+
+    std::cerr << "Usage: dsg_snapshot fonts <folder-of-ttf> <output.png> |  editor|pedals|tone3000 <output.png> [scale] | design <folder> [scale]" << std::endl;
     return 2;
 }
