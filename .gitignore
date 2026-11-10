@@ -1,0 +1,18 @@
+# Build output
+build/
+build-*/
+
+# Local secrets (TONE3000 publishable key)
+.env
+
+# Downloaded tones and user library (each tone has its own author and licence)
+library/
+*.nam
+*.wav
+!tests/data/**/*.nam
+!tests/data/**/*.wav
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
