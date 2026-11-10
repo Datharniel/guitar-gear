@@ -12,14 +12,17 @@ juce::Font font(float height, int style = juce::Font::plain)
     return juce::Font(juce::FontOptions(height, style));
 }
 
-const char* const leopardNames[] = { "A  Rosettes", "B  Bold", "C  Fine" };
-const char* const leopardNotes[] = { "Classic broken rings with tinted centres",
-                                     "Bigger, heavier rosettes, fewer of them",
-                                     "Small dense spots; best for thin bands" };
-const char* const knobNames[] = { "1  Ring", "2  Ticks", "3  Glow" };
-const char* const knobNotes[] = { "Solid knob, pink value ring, pointer line",
-                                  "Skirted knob, ticks light up to the value",
-                                  "No body, glowing arc, value in the middle" };
+const char* const leopardNames[] = { "A  Classic", "B  Dense", "C  Large" };
+const char* const leopardNotes[] = { "Medium rosettes, mostly open, small spots between",
+                                     "Smaller rosettes packed tighter, more small spots",
+                                     "Big chunky rosettes, fewer of them" };
+
+void clipRounded(juce::Graphics& g, juce::Rectangle<float> area, float corner)
+{
+    juce::Path clip;
+    clip.addRoundedRectangle(area, corner);
+    g.reduceClipRegion(clip);
+}
 } // namespace
 
 DesignSheet::DesignSheet(Theme themeToShow)
@@ -38,35 +41,33 @@ void DesignSheet::sectionTitle(juce::Graphics& g, juce::Rectangle<float>& area, 
 void DesignSheet::paint(juce::Graphics& g)
 {
     g.fillAll(theme.background);
-
     auto area = getLocalBounds().toFloat().reduced(48.0f, 0.0f);
 
-    // A thin leopard band on top, as it could be used in the plugin's header.
-    drawLeopard(g, getLocalBounds().toFloat().removeFromTop(14.0f), LeopardVariant::fine, theme, 3);
-    area.removeFromTop(34.0f);
+    drawLeopard(g, getLocalBounds().toFloat().removeFromTop(16.0f), LeopardVariant::dense, theme, 3, 0.7f);
+    area.removeFromTop(32.0f);
 
     g.setColour(theme.accentText);
     g.setFont(font(34.0f, juce::Font::bold));
-    g.drawText(juce::String(juce::CharPointer_UTF8(identity::pluginName)) + "  design sheet", area.removeFromTop(44.0f),
-               juce::Justification::centredLeft);
+    g.drawText(juce::String(juce::CharPointer_UTF8(identity::pluginName)) + "  design sheet, version 2",
+               area.removeFromTop(44.0f), juce::Justification::centredLeft);
     g.setColour(theme.text);
     g.setFont(font(18.0f));
-    g.drawText(theme.name + " theme.  Pick one leopard (A, B, C), one knob (1, 2, 3), one footswitch (1, 2) and one LED (1, 2, 3).",
+    g.drawText(theme.name + " theme.  New leopard to choose (A, B, C). Knob, footswitch and LED are your picks, refined: say what to change.",
                area.removeFromTop(28.0f), juce::Justification::centredLeft);
-    area.removeFromTop(18.0f);
+    area.removeFromTop(16.0f);
 
-    paintPalette(g, area.removeFromTop(120.0f));
-    area.removeFromTop(16.0f);
-    paintLeopards(g, area.removeFromTop(430.0f));
-    area.removeFromTop(16.0f);
-    paintKnobs(g, area.removeFromTop(250.0f));
-    area.removeFromTop(16.0f);
-    paintSwitches(g, area.removeFromTop(210.0f));
+    paintLeopards(g, area.removeFromTop(440.0f));
+    area.removeFromTop(18.0f);
+    paintKnobs(g, area.removeFromTop(330.0f));
+    area.removeFromTop(18.0f);
+    paintSwitches(g, area.removeFromTop(300.0f));
+    area.removeFromTop(18.0f);
+    paintPalette(g, area.removeFromTop(110.0f));
 }
 
 void DesignSheet::paintPalette(juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    sectionTitle(g, area, "Palette");
+    sectionTitle(g, area, "Palette (contrast on background / surface)");
 
     struct Swatch
     {
@@ -75,7 +76,7 @@ void DesignSheet::paintPalette(juce::Graphics& g, juce::Rectangle<float> area) c
     };
 
     const Swatch swatches[] = { { "Background", theme.background }, { "Surface", theme.surface },
-                                { "Accent", theme.accent },         { "Pink text", theme.accentText },
+                                { "Accent (fills)", theme.accent }, { "Pink text", theme.accentText },
                                 { "Text", theme.text },             { "Dim text", theme.dimText } };
 
     const float width = area.getWidth() / 6.0f;
@@ -98,18 +99,15 @@ void DesignSheet::paintPalette(juce::Graphics& g, juce::Rectangle<float> area) c
         g.drawText("#" + swatch.colour.toDisplayString(false), cell.removeFromTop(18.0f), juce::Justification::centredLeft);
 
         if (swatch.colour != theme.background && swatch.colour != theme.surface)
-        {
-            const float onBackground = contrastRatio(swatch.colour, theme.background);
-            const float onSurface = contrastRatio(swatch.colour, theme.surface);
-            g.drawText(juce::String(onBackground, 1) + ":1 / " + juce::String(onSurface, 1) + ":1",
+            g.drawText(juce::String(contrastRatio(swatch.colour, theme.background), 1) + ":1 / "
+                           + juce::String(contrastRatio(swatch.colour, theme.surface), 1) + ":1",
                        cell.removeFromTop(18.0f), juce::Justification::centredLeft);
-        }
     }
 }
 
 void DesignSheet::paintLeopards(juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    sectionTitle(g, area, "Leopard (generated by code, no images)");
+    sectionTitle(g, area, "Leopard, redone (generated by code, no images)");
     const float width = (area.getWidth() - 2.0f * 32.0f) / 3.0f;
 
     for (int i = 0; i < 3; ++i)
@@ -126,13 +124,10 @@ void DesignSheet::paintLeopards(juce::Graphics& g, juce::Rectangle<float> area) 
         g.drawText(leopardNotes[i], column.removeFromTop(20.0f), juce::Justification::centredLeft);
         column.removeFromTop(8.0f);
 
-        // Large swatch.
-        auto tile = column.removeFromTop(190.0f);
+        auto tile = column.removeFromTop(210.0f);
         {
             const juce::Graphics::ScopedSaveState saved(g);
-            juce::Path clip;
-            clip.addRoundedRectangle(tile, 10.0f);
-            g.reduceClipRegion(clip);
+            clipRounded(g, tile, 10.0f);
             drawLeopard(g, tile, variant, theme, (juce::uint32) (11 + i));
         }
 
@@ -144,139 +139,150 @@ void DesignSheet::paintLeopards(juce::Graphics& g, juce::Rectangle<float> area) 
         g.fillRoundedRectangle(header, 8.0f);
         {
             const juce::Graphics::ScopedSaveState saved(g);
-            juce::Path clip;
-            clip.addRoundedRectangle(header, 8.0f);
-            g.reduceClipRegion(clip);
-            drawLeopard(g, header.withHeight(16.0f), variant, theme, (juce::uint32) (21 + i), 0.6f);
+            clipRounded(g, header, 8.0f);
+            drawLeopard(g, header.withHeight(18.0f), variant, theme, (juce::uint32) (21 + i), 0.6f);
         }
         g.setColour(theme.accentText);
         g.setFont(font(20.0f, juce::Font::bold));
-        g.drawText(juce::CharPointer_UTF8(identity::pluginName), header.withTrimmedTop(16.0f).reduced(14.0f, 0.0f),
+        g.drawText(juce::CharPointer_UTF8(identity::pluginName), header.withTrimmedTop(18.0f).reduced(14.0f, 0.0f),
                    juce::Justification::centredLeft);
         g.setColour(theme.dimText);
         g.setFont(font(14.0f));
-        g.drawText("Distortion  |  Clean  |  Ambient", header.withTrimmedTop(16.0f).reduced(14.0f, 0.0f),
+        g.drawText("Distortion  |  Clean  |  Ambient", header.withTrimmedTop(18.0f).reduced(14.0f, 0.0f),
                    juce::Justification::centredRight);
 
         column.removeFromTop(14.0f);
 
-        // In use: a pedal frame.
-        auto frame = column.removeFromTop(64.0f);
+        // In use: a frame.
+        auto frame = column.removeFromTop(66.0f);
         {
             const juce::Graphics::ScopedSaveState saved(g);
-            juce::Path clip;
-            clip.addRoundedRectangle(frame, 10.0f);
-            g.reduceClipRegion(clip);
+            clipRounded(g, frame, 10.0f);
             drawLeopard(g, frame, variant, theme, (juce::uint32) (31 + i), 0.5f);
         }
         g.setColour(theme.surface);
-        g.fillRoundedRectangle(frame.reduced(8.0f), 6.0f);
+        g.fillRoundedRectangle(frame.reduced(9.0f), 6.0f);
         g.setColour(theme.text);
         g.setFont(font(16.0f, juce::Font::bold));
-        g.drawText("Leopard as a frame", frame.reduced(8.0f), juce::Justification::centred);
+        g.drawText("Leopard as a frame", frame.reduced(9.0f), juce::Justification::centred);
     }
 }
 
 void DesignSheet::paintKnobs(juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    sectionTitle(g, area, "Knobs (shown at 20%, 55% and 90%, large and small)");
-    const float width = (area.getWidth() - 2.0f * 32.0f) / 3.0f;
+    sectionTitle(g, area, "Knob: ticks + glow, with amp detail (fluted skirt, metal cap, 0-10 scale)");
 
-    for (int i = 0; i < 3; ++i)
+    // Close-up.
+    auto closeUp = area.removeFromLeft(300.0f);
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(closeUp, 12.0f);
+    drawKnob(g, closeUp.reduced(20.0f).withSizeKeepingCentre(250.0f, 250.0f), 0.65f, theme);
+
+    area.removeFromLeft(28.0f);
+
+    // An amp panel: leopard frame, five knobs with labels.
+    auto panel = area.removeFromTop(200.0f);
     {
-        auto column = area.removeFromLeft(width);
-        area.removeFromLeft(32.0f);
-        const auto style = (KnobStyle) i;
+        const juce::Graphics::ScopedSaveState saved(g);
+        clipRounded(g, panel, 12.0f);
+        drawLeopard(g, panel, LeopardVariant::classic, theme, 51, 0.55f);
+    }
+    auto face = panel.reduced(12.0f);
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(face, 8.0f);
 
-        g.setColour(theme.surface);
-        g.fillRoundedRectangle(column, 10.0f);
-        column.reduce(16.0f, 10.0f);
+    const char* labels[] = { "GAIN", "BASS", "MIDDLE", "TREBLE", "LEVEL" };
+    const float values[] = { 0.8f, 0.5f, 0.35f, 0.6f, 0.45f };
+    auto knobs = face.reduced(16.0f, 8.0f);
+    const float cell = knobs.getWidth() / 5.0f;
 
+    for (int i = 0; i < 5; ++i)
+    {
+        auto slot = knobs.removeFromLeft(cell);
         g.setColour(theme.text);
-        g.setFont(font(18.0f, juce::Font::bold));
-        g.drawText(knobNames[i], column.removeFromTop(24.0f), juce::Justification::centredLeft);
-        g.setColour(theme.dimText);
-        g.setFont(font(14.0f));
-        g.drawText(knobNotes[i], column.removeFromTop(20.0f), juce::Justification::centredLeft);
-        column.removeFromTop(10.0f);
+        g.setFont(font(15.0f, juce::Font::bold));
+        g.drawText(labels[i], slot.removeFromTop(22.0f), juce::Justification::centred);
+        drawKnob(g, slot.withSizeKeepingCentre(150.0f, 150.0f), values[i], theme);
+    }
 
-        auto large = column.removeFromTop(104.0f);
-        const float values[] = { 0.2f, 0.55f, 0.9f };
+    area.removeFromTop(16.0f);
 
-        const float cellWidth = large.getWidth() / 3.0f;
+    // Pedal sizes: no numbers when small.
+    auto small = area;
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(small, 12.0f);
+    small.reduce(16.0f, 8.0f);
+    g.setColour(theme.dimText);
+    g.setFont(font(14.0f));
+    g.drawText("Pedal sizes (no numbers below 80 px):", small.removeFromLeft(260.0f), juce::Justification::centredLeft);
 
-        for (float value : values)
-            drawKnob(g, large.removeFromLeft(cellWidth).withSizeKeepingCentre(96.0f, 96.0f), value, style, theme);
-
-        column.removeFromTop(6.0f);
-        auto small = column.removeFromTop(60.0f);
-        const char* labels[] = { "Gain", "Tone", "Level", "Mix", "Rate" };
-
-        for (int k = 0; k < 5; ++k)
-        {
-            auto cell = small.removeFromLeft(small.getWidth() / (float) (5 - k));
-            drawKnob(g, cell.removeFromTop(44.0f).withSizeKeepingCentre(44.0f, 44.0f), 0.15f + 0.18f * (float) k, style, theme);
-            g.setColour(theme.dimText);
-            g.setFont(font(12.0f));
-            g.drawText(labels[k], cell, juce::Justification::centredTop);
-        }
+    for (int i = 0; i < 6; ++i)
+    {
+        const float sizePx = i < 3 ? 70.0f : 50.0f;
+        drawKnob(g, small.removeFromLeft(100.0f).withSizeKeepingCentre(sizePx, sizePx), 0.15f + 0.14f * (float) i, theme);
     }
 }
 
 void DesignSheet::paintSwitches(juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    sectionTitle(g, area, "Footswitches and LEDs (off and on)");
+    sectionTitle(g, area, "Footswitch (metal stomp, refined) and LED (dot in a chrome bezel)");
 
-    auto switches = area.removeFromLeft(area.getWidth() * 0.5f - 16.0f);
-    area.removeFromLeft(32.0f);
-    auto leds = area;
-
-    const char* switchNames[] = { "1  Metal stomp", "2  Rubber pad" };
-    const float switchWidth = switches.getWidth() / 2.0f;
-
-    for (int i = 0; i < 2; ++i)
+    // Two pedals: off and on.
+    for (bool on : { false, true })
     {
-        auto column = switches.removeFromLeft(switchWidth).reduced(8.0f, 0.0f);
-        g.setColour(theme.surface);
-        g.fillRoundedRectangle(column, 10.0f);
-        column.reduce(14.0f, 8.0f);
-        g.setColour(theme.text);
-        g.setFont(font(17.0f, juce::Font::bold));
-        g.drawText(switchNames[i], column.removeFromTop(24.0f), juce::Justification::centredLeft);
+        auto pedal = area.removeFromLeft(220.0f);
+        area.removeFromLeft(24.0f);
 
-        for (bool engaged : { false, true })
         {
-            auto cell = column.removeFromLeft(column.getWidth() / (engaged ? 1.0f : 2.0f));
-            drawLed(g, cell.removeFromTop(30.0f).withSizeKeepingCentre(30.0f, 30.0f), engaged, LedStyle::dot, theme);
-            drawFootswitch(g, cell.removeFromTop(96.0f).withSizeKeepingCentre(90.0f, 90.0f), engaged, (FootswitchStyle) i, theme);
-            g.setColour(theme.dimText);
-            g.setFont(font(13.0f));
-            g.drawText(engaged ? "On" : "Off", cell.removeFromTop(18.0f), juce::Justification::centred);
+            const juce::Graphics::ScopedSaveState saved(g);
+            clipRounded(g, pedal, 14.0f);
+            drawLeopard(g, pedal, LeopardVariant::classic, theme, on ? 61u : 62u, 0.45f);
         }
+
+        auto body = pedal.reduced(8.0f);
+        g.setGradientFill(juce::ColourGradient(theme.raised, body.getX(), body.getY(), theme.surface,
+                                               body.getX(), body.getBottom(), false));
+        g.fillRoundedRectangle(body, 10.0f);
+
+        drawLed(g, body.removeFromTop(38.0f).withSizeKeepingCentre(32.0f, 32.0f), on, theme);
+        auto knobRow = body.removeFromTop(70.0f).reduced(6.0f, 0.0f);
+
+        for (const float v : { 0.6f, 0.4f, 0.7f })
+            drawKnob(g, knobRow.removeFromLeft(knobRow.getWidth() / (v > 0.65f ? 1.0f : v > 0.5f ? 3.0f : 2.0f))
+                            .withSizeKeepingCentre(62.0f, 62.0f), v, theme);
+
+        g.setColour(theme.accentText);
+        g.setFont(font(17.0f, juce::Font::bold));
+        g.drawText("OVERDRIVE", body.removeFromTop(26.0f), juce::Justification::centred);
+        drawFootswitch(g, body.removeFromTop(90.0f).withSizeKeepingCentre(80.0f, 80.0f), on, theme);
+        g.setColour(theme.dimText);
+        g.setFont(font(13.0f));
+        g.drawText(on ? "On" : "Off", body, juce::Justification::centred);
     }
 
-    const char* ledNames[] = { "1  Dot", "2  Ring", "3  Bar" };
-    const float ledWidth = leds.getWidth() / 3.0f;
+    // Close-ups.
+    auto closeUps = area;
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(closeUps, 12.0f);
+    closeUps.reduce(20.0f, 16.0f);
+    const float cell = closeUps.getWidth() / 4.0f;
 
-    for (int i = 0; i < 3; ++i)
+    for (bool on : { false, true })
     {
-        auto column = leds.removeFromLeft(ledWidth).reduced(8.0f, 0.0f);
-        g.setColour(theme.surface);
-        g.fillRoundedRectangle(column, 10.0f);
-        column.reduce(14.0f, 8.0f);
-        g.setColour(theme.text);
-        g.setFont(font(17.0f, juce::Font::bold));
-        g.drawText(ledNames[i], column.removeFromTop(24.0f), juce::Justification::centredLeft);
-        column.removeFromTop(20.0f);
+        auto c = closeUps.removeFromLeft(cell);
+        drawFootswitch(g, c.removeFromTop(200.0f).withSizeKeepingCentre(180.0f, 180.0f), on, theme);
+        g.setColour(theme.dimText);
+        g.setFont(font(14.0f));
+        g.drawText(on ? "Footswitch pressed" : "Footswitch", c, juce::Justification::centredTop);
+    }
 
-        for (bool on : { false, true })
-        {
-            auto cell = column.removeFromLeft(column.getWidth() / (on ? 1.0f : 2.0f));
-            drawLed(g, cell.removeFromTop(70.0f).withSizeKeepingCentre(56.0f, 56.0f), on, (LedStyle) i, theme);
-            g.setColour(theme.dimText);
-            g.setFont(font(13.0f));
-            g.drawText(on ? "On" : "Off", cell.removeFromTop(18.0f), juce::Justification::centred);
-        }
+    for (bool on : { false, true })
+    {
+        auto c = closeUps.removeFromLeft(cell);
+        drawLed(g, c.removeFromTop(200.0f).withSizeKeepingCentre(110.0f, 110.0f), on, theme);
+        g.setColour(theme.dimText);
+        g.setFont(font(14.0f));
+        g.drawText(on ? "LED on" : "LED off", c, juce::Justification::centredTop);
     }
 }
 

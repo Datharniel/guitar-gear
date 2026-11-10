@@ -9,16 +9,16 @@ namespace dsg::ui
 {
 
 /**
-    The design sheet the player picks from (PLANO.md, "Processo de design"):
-    three leopard variants, three knob styles, two footswitches and three LEDs,
-    for one theme, plus the palette with its contrast ratios.
+    The design sheet the player picks from (PLANO.md, "Processo de design").
+    Version 2: three leopard variants to choose from, and the knob, footswitch
+    and LED he picked from version 1, refined; plus the palette with contrast ratios.
     Rendered to PNG by tools/snapshot.
 */
 class DesignSheet final : public juce::Component
 {
 public:
     static constexpr int sheetWidth = 1600;
-    static constexpr int sheetHeight = 1240;
+    static constexpr int sheetHeight = 1420;
 
     explicit DesignSheet(Theme themeToShow);
     void paint(juce::Graphics& g) override;

@@ -7,44 +7,33 @@
 namespace dsg::ui
 {
 
-/** Procedural leopard print: no images, so no copyright questions and any size stays sharp. */
+/**
+    Procedural leopard print: no images (no copyright questions, sharp at any size).
+    Rosettes are irregular, often open "C" shapes of 3-6 dark spots around a
+    darker centre, packed with natural spacing, with small solid spots between.
+*/
 enum class LeopardVariant
 {
-    rosettes, // A: classic broken rings with tinted centres
-    bold,     // B: larger, heavier rosettes, fewer of them
-    fine      // C: small dense spots, for thin bands and frames
+    classic, // A: medium rosettes, mostly open
+    dense,   // B: smaller rosettes packed tighter, more small spots
+    large    // C: big chunky rosettes, fewer of them
 };
 
 void drawLeopard(juce::Graphics& g, juce::Rectangle<float> area, LeopardVariant variant, const Theme& theme,
                  juce::uint32 seed = 17, float scale = 1.0f);
 
-/** Knob styles. `value` is 0..1. All vector, no images. */
-enum class KnobStyle
-{
-    ring,  // 1: solid body, pink value ring around it, pointer line
-    ticks, // 2: skirted body, pink pointer dot, ticks that light up to the value
-    glow   // 3: no body, thick glowing arc, value in the middle
-};
+/**
+    The chosen knob (design sheet 1, style 2 + glow from style 3): fluted amp knob
+    with a brushed metal cap and pointer, a 0-10 scale whose ticks light up in
+    pink with a glow, and a thin glowing value arc. `value` is 0..1.
+    Numbers are drawn when `showScale` is true and the knob is large enough.
+*/
+void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, const Theme& theme, bool showScale = true);
 
-void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, KnobStyle style, const Theme& theme,
-              const juce::String& centreText = {});
+/** Metal stomp switch on a faceted hex nut (design sheet 1, style 1, refined). */
+void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme& theme);
 
-enum class FootswitchStyle
-{
-    stomp, // 1: metal stomp switch on a hex nut
-    pad    // 2: soft rubber pad
-};
-
-void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, FootswitchStyle style,
-                    const Theme& theme);
-
-enum class LedStyle
-{
-    dot,  // 1: round LED with glow
-    ring, // 2: lit ring
-    bar   // 3: short pill
-};
-
-void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, LedStyle style, const Theme& theme);
+/** Round LED in a chrome bezel, glowing pink when on (design sheet 1, style 1). */
+void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Theme& theme);
 
 } // namespace dsg::ui

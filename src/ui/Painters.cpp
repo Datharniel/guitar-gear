@@ -1,7 +1,9 @@
 #include "ui/Painters.h"
 
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 namespace dsg::ui
 {
@@ -9,21 +11,24 @@ namespace dsg::ui
 namespace
 {
 constexpr float pi = std::numbers::pi_v<float>;
+constexpr float twoPi = 2.0f * pi;
 constexpr float knobStart = -0.75f * pi; // JUCE arcs: 0 = 12 o'clock, clockwise
 constexpr float knobEnd = 0.75f * pi;
+constexpr float lightAngle = -0.25f * pi; // light from the top left
 
-/** A smooth irregular blob: points on a jittered circle joined by quadratic curves. */
-juce::Path makeBlob(float radius, juce::Random& random, int points = 8, float jitter = 0.25f)
+juce::Point<float> polar(juce::Point<float> centre, float radius, float angle)
 {
-    std::vector<juce::Point<float>> p;
+    return { centre.x + radius * std::sin(angle), centre.y - radius * std::cos(angle) };
+}
 
-    for (int i = 0; i < points; ++i)
-    {
-        const float angle = 2.0f * pi * ((float) i + random.nextFloat() * 0.4f) / (float) points;
-        const float r = radius * (1.0f + jitter * (random.nextFloat() * 2.0f - 1.0f));
-        p.emplace_back(r * std::sin(angle), -r * std::cos(angle));
-    }
+juce::Rectangle<float> circle(juce::Point<float> centre, float radius)
+{
+    return { centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f };
+}
 
+/** Joins points into a smooth closed outline (quadratic curves through the midpoints). */
+juce::Path smoothClosed(const std::vector<juce::Point<float>>& p)
+{
     juce::Path path;
     const auto mid = [&](size_t i) { return (p[i % p.size()] + p[(i + 1) % p.size()]) * 0.5f; };
     path.startNewSubPath(mid(0));
@@ -35,86 +40,135 @@ juce::Path makeBlob(float radius, juce::Random& random, int points = 8, float ji
     return path;
 }
 
-/** One broken piece of a rosette ring, thick in the middle and tapered at the ends. */
-juce::Path makeRingSegment(float radius, float thickness, float from, float to, juce::Random& random)
+/**
+    Outline of an organic shape: a superellipse (fuller than an ellipse, with
+    rounded ends) whose radius wobbles with a few random low harmonics.
+*/
+std::vector<juce::Point<float>> organicOutline(float rx, float ry, juce::Random& random, float irregularity, int points = 28)
 {
-    constexpr int steps = 16;
-    std::vector<juce::Point<float>> outer, inner;
-    const float wobble = 0.35f;
+    constexpr float exponent = 2.0f / 2.8f; // superellipse n = 2.8
+    float amplitude[3], phase[3];
 
-    for (int i = 0; i <= steps; ++i)
+    for (int k = 0; k < 3; ++k)
     {
-        const float t = (float) i / steps;
-        const float angle = from + (to - from) * t;
-        const float taper = std::max(0.18f, std::pow(std::sin(pi * t), 0.55f));
-        const float half = 0.5f * thickness * taper * (1.0f + wobble * (random.nextFloat() - 0.5f));
-        const float s = std::sin(angle), c = -std::cos(angle);
-        outer.emplace_back((radius + half) * s, (radius + half) * c);
-        inner.emplace_back((radius - half * 0.8f) * s, (radius - half * 0.8f) * c);
+        amplitude[k] = irregularity * (0.3f + 0.7f * random.nextFloat()) / (float) (k + 1);
+        phase[k] = random.nextFloat() * twoPi;
     }
 
-    juce::Path path;
-    path.startNewSubPath(outer.front());
+    std::vector<juce::Point<float>> p;
 
-    for (size_t i = 1; i < outer.size(); ++i)
-        path.lineTo(outer[i]);
+    for (int i = 0; i < points; ++i)
+    {
+        const float theta = twoPi * (float) i / (float) points;
+        float m = 1.0f;
 
-    for (auto it = inner.rbegin(); it != inner.rend(); ++it)
-        path.lineTo(*it);
+        for (int k = 0; k < 3; ++k)
+            m += amplitude[k] * std::sin((float) (k + 2) * theta + phase[k]);
 
-    path.closeSubPath();
-    return path.createPathWithRoundedCorners(thickness * 0.3f);
+        const float c = std::cos(theta), s = std::sin(theta);
+        p.emplace_back(rx * m * std::copysign(std::pow(std::abs(c), exponent), c),
+                       ry * m * std::copysign(std::pow(std::abs(s), exponent), s));
+    }
+
+    return p;
 }
 
-void fillAt(juce::Graphics& g, juce::Path path, juce::Point<float> centre, float aspect, float rotation)
+juce::Path organicBlob(float rx, float ry, juce::Random& random, float irregularity, int points = 28)
 {
-    path.applyTransform(juce::AffineTransform::scale(1.0f, aspect).rotated(rotation).translated(centre));
+    return smoothClosed(organicOutline(rx, ry, random, irregularity, points));
+}
+
+/** A rosette spot: an organic shape bent along the ring, so it curves like a kidney. */
+juce::Path ringSpot(float ringRadius, float centreAngle, float halfLength, float halfThickness, juce::Random& random)
+{
+    auto points = organicOutline(halfLength, halfThickness, random, 0.18f, 24);
+
+    for (auto& point : points)
+        point = polar({}, ringRadius + point.y, centreAngle + point.x / ringRadius);
+
+    return smoothClosed(points);
+}
+
+void fill(juce::Graphics& g, juce::Path path, const juce::AffineTransform& transform)
+{
+    path.applyTransform(transform);
     g.fillPath(path);
-}
-
-void drawRosette(juce::Graphics& g, juce::Point<float> centre, float radius, float thickness, int minSegments,
-                 int maxSegments, const Theme& theme, juce::Random& random)
-{
-    const float aspect = 0.65f + random.nextFloat() * 0.5f;
-    const float rotation = random.nextFloat() * 2.0f * pi;
-
-    g.setColour(theme.leopardCentre);
-    fillAt(g, makeBlob(radius * 0.62f, random, 7, 0.3f), centre, aspect, rotation);
-
-    g.setColour(theme.leopardSpot);
-    const int segments = minSegments + random.nextInt(maxSegments - minSegments + 1);
-    const float slice = 2.0f * pi / (float) segments;
-    const float offset = random.nextFloat() * slice;
-
-    for (int i = 0; i < segments; ++i)
-    {
-        const float gap = slice * (0.1f + random.nextFloat() * 0.3f);
-        const float from = offset + slice * (float) i + gap * 0.5f;
-        const float to = offset + slice * (float) (i + 1) - gap * 0.5f;
-        fillAt(g, makeRingSegment(radius, thickness * (0.8f + random.nextFloat() * 0.4f), from, to, random),
-               centre, aspect, rotation);
-    }
-}
-
-juce::Path arc(juce::Point<float> centre, float radius, float from, float to)
-{
-    juce::Path path;
-    path.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, from, to, true);
-    return path;
-}
-
-juce::Point<float> polar(juce::Point<float> centre, float radius, float angle)
-{
-    return { centre.x + radius * std::sin(angle), centre.y - radius * std::cos(angle) };
 }
 
 void glow(juce::Graphics& g, const juce::Path& path, juce::Colour colour, float thickness)
 {
-    for (const auto [widen, alpha] : { std::pair { 3.2f, 0.06f }, std::pair { 2.2f, 0.10f }, std::pair { 1.5f, 0.16f } })
+    for (const auto [widen, alpha] : { std::pair { 4.0f, 0.05f }, std::pair { 2.6f, 0.09f }, std::pair { 1.7f, 0.16f } })
     {
         g.setColour(colour.withAlpha(alpha));
         g.strokePath(path, juce::PathStrokeType(thickness * widen, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+}
+
+//==============================================================================
+struct LeopardParameters
+{
+    float radius;         // rosette ring radius
+    int minSpots, maxSpots;
+    float openChance;     // share of "C"-shaped open rosettes
+    float spotThickness;  // relative to radius
+    float spacing;        // > 1 leaves more base colour between rosettes
+    float smallSpots;     // relative number of small solid spots
+};
+
+LeopardParameters parametersFor(LeopardVariant variant, float scale)
+{
+    switch (variant)
+    {
+        case LeopardVariant::dense: return { 15.0f * scale, 3, 5, 0.6f, 0.6f, 1.0f, 1.6f };
+        case LeopardVariant::large: return { 34.0f * scale, 4, 6, 0.5f, 0.55f, 1.08f, 0.8f };
+        case LeopardVariant::classic: break;
+    }
+
+    return { 23.0f * scale, 3, 5, 0.65f, 0.62f, 1.05f, 1.0f };
+}
+
+void drawRosette(juce::Graphics& g, juce::Point<float> centre, float radius, const LeopardParameters& p,
+                 const Theme& theme, juce::Random& random)
+{
+    const auto shape = juce::AffineTransform::scale(1.0f, 0.75f + 0.45f * random.nextFloat())
+                           .rotated(random.nextFloat() * twoPi)
+                           .translated(centre);
+
+    // Centre: a little darker than the base, like a real leopard.
+    g.setColour(theme.leopardCentre);
+    fill(g, organicBlob(radius * 0.9f, radius * 0.85f, random, 0.12f), shape);
+
+    // Ring: 3-6 irregular spots around it, often leaving one side open ("C" shape).
+    g.setColour(theme.leopardSpot);
+    const bool open = random.nextFloat() < p.openChance;
+    const float coverage = twoPi * (open ? 0.6f + 0.22f * random.nextFloat() : 0.88f + 0.1f * random.nextFloat());
+    const int count = p.minSpots + random.nextInt(p.maxSpots - p.minSpots + 1);
+
+    std::vector<float> weights((size_t) count);
+    float total = 0.0f;
+
+    for (auto& w : weights)
+        total += (w = 0.6f + random.nextFloat());
+
+    float angle = random.nextFloat() * twoPi;
+
+    for (const float w : weights)
+    {
+        const float span = coverage * w / total;
+        const float at = angle + span * 0.5f;
+        angle += span;
+
+        const float ringRadius = radius * (0.95f + 0.12f * random.nextFloat());
+        const float length = span * ringRadius * (0.62f + 0.25f * random.nextFloat());
+        const float thickness = radius * p.spotThickness * (0.8f + 0.4f * random.nextFloat());
+
+        fill(g, ringSpot(ringRadius, at, length * 0.5f, thickness * 0.5f, random), shape);
+    }
+
+    // Now and then a small dot inside the centre.
+    if (random.nextFloat() < 0.12f)
+        fill(g, organicBlob(radius * 0.14f, radius * 0.12f, random, 0.2f, 12),
+             juce::AffineTransform::translation(radius * 0.2f * (random.nextFloat() - 0.5f), 0.0f).followedBy(shape));
 }
 } // namespace
 
@@ -127,256 +181,327 @@ void drawLeopard(juce::Graphics& g, juce::Rectangle<float> area, LeopardVariant 
     g.setColour(theme.leopardBase);
     g.fillRect(area);
 
+    const auto p = parametersFor(variant, scale);
     juce::Random random((juce::int64) seed);
 
-    const float cell = scale * (variant == LeopardVariant::bold ? 80.0f : variant == LeopardVariant::fine ? 24.0f : 52.0f);
-    const int rows = (int) std::ceil(area.getHeight() / (cell * 0.86f)) + 2;
-    const int columns = (int) std::ceil(area.getWidth() / cell) + 2;
-
-    for (int row = -1; row < rows; ++row)
+    struct Item
     {
-        for (int column = -1; column < columns; ++column)
-        {
-            const float x = area.getX() + ((float) column + (row % 2 != 0 ? 0.5f : 0.0f)) * cell
-                          + (random.nextFloat() - 0.5f) * cell * 0.45f;
-            const float y = area.getY() + (float) row * cell * 0.86f + (random.nextFloat() - 0.5f) * cell * 0.45f;
-            const juce::Point<float> centre { x, y };
-            const float size = 0.8f + random.nextFloat() * 0.4f;
-            const float roll = random.nextFloat();
-
-            switch (variant)
-            {
-                case LeopardVariant::rosettes:
-                    if (roll < 0.78f)
-                        drawRosette(g, centre, cell * 0.3f * size, cell * 0.12f * size, 3, 5, theme, random);
-                    else
-                    {
-                        g.setColour(theme.leopardSpot);
-                        fillAt(g, makeBlob(cell * 0.12f * size, random), centre, 0.8f, random.nextFloat() * pi);
-                    }
-                    break;
-
-                case LeopardVariant::bold:
-                    drawRosette(g, centre, cell * 0.32f * size, cell * 0.16f * size, 2, 4, theme, random);
-                    break;
-
-                case LeopardVariant::fine:
-                    g.setColour(theme.leopardSpot);
-
-                    if (roll < 0.55f)
-                        fillAt(g, makeBlob(cell * 0.2f * size, random, 6, 0.3f), centre, 0.75f, random.nextFloat() * pi);
-                    else
-                        drawRosette(g, centre, cell * 0.28f * size, cell * 0.14f * size, 2, 3, theme, random);
-                    break;
-            }
-        }
-    }
-}
-
-//==============================================================================
-void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, KnobStyle style, const Theme& theme,
-              const juce::String& centreText)
-{
-    value = juce::jlimit(0.0f, 1.0f, value);
-    const auto square = bounds.withSizeKeepingCentre(std::min(bounds.getWidth(), bounds.getHeight()),
-                                                     std::min(bounds.getWidth(), bounds.getHeight()));
-    const auto centre = square.getCentre();
-    const float r = square.getWidth() * 0.5f;
-    const float angle = knobStart + value * (knobEnd - knobStart);
-
-    const auto body = [&](float radius)
-    {
-        // Soft shadow, then a vertically lit body and a thin edge.
-        g.setColour(juce::Colours::black.withAlpha(theme.name == "Dark" ? 0.5f : 0.12f));
-        g.fillEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre.translated(0.0f, r * 0.05f)));
-        g.setGradientFill(juce::ColourGradient(theme.knobBodyTop, centre.x, centre.y - radius, theme.knobBodyBottom,
-                                               centre.x, centre.y + radius, false));
-        g.fillEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre));
-        g.setColour(theme.knobEdge);
-        g.drawEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre), std::max(1.0f, r * 0.02f));
+        juce::Point<float> centre;
+        float extent; // radius including the ring spots
+        float radius;
+        bool rosette;
     };
 
-    switch (style)
+    std::vector<Item> items;
+    const auto zone = area.expanded(p.radius * 1.5f);
+
+    const auto fits = [&](juce::Point<float> c, float extent, float spacing)
     {
-        case KnobStyle::ring:
-        {
-            const float ringRadius = r * 0.86f;
-            const float thickness = r * 0.12f;
-            const juce::PathStrokeType stroke(thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-            g.setColour(theme.knobTrack);
-            g.strokePath(arc(centre, ringRadius, knobStart, knobEnd), stroke);
-            g.setColour(theme.accent);
-            g.strokePath(arc(centre, ringRadius, knobStart, angle), stroke);
+        for (const auto& item : items)
+            if (item.centre.getDistanceFrom(c) < (item.extent + extent) * spacing)
+                return false;
 
-            body(r * 0.64f);
-            g.setColour(theme.knobPointer);
-            juce::Path pointer;
-            pointer.startNewSubPath(polar(centre, r * 0.22f, angle));
-            pointer.lineTo(polar(centre, r * 0.56f, angle));
-            g.strokePath(pointer, juce::PathStrokeType(r * 0.07f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            break;
+        return true;
+    };
+
+    // Rosettes, by dart throwing: natural spacing without a visible grid.
+    const int attempts = (int) (zone.getWidth() * zone.getHeight() / (p.radius * p.radius) * 6.0f);
+
+    for (int i = 0; i < attempts; ++i)
+    {
+        const float radius = p.radius * (0.65f + 0.7f * random.nextFloat());
+        const juce::Point<float> c { zone.getX() + random.nextFloat() * zone.getWidth(),
+                                     zone.getY() + random.nextFloat() * zone.getHeight() };
+
+        if (fits(c, radius * 1.25f, p.spacing))
+            items.push_back({ c, radius * 1.25f, radius, true });
+    }
+
+    // Small solid spots in the gaps.
+    const int spotAttempts = (int) ((float) attempts * 2.0f * p.smallSpots);
+
+    for (int i = 0; i < spotAttempts; ++i)
+    {
+        const float radius = p.radius * (0.12f + 0.2f * random.nextFloat());
+        const juce::Point<float> c { zone.getX() + random.nextFloat() * zone.getWidth(),
+                                     zone.getY() + random.nextFloat() * zone.getHeight() };
+
+        if (fits(c, radius, 1.4f))
+            items.push_back({ c, radius, radius, false });
+    }
+
+    for (const auto& item : items)
+    {
+        if (item.rosette)
+        {
+            drawRosette(g, item.centre, item.radius, p, theme, random);
         }
-
-        case KnobStyle::ticks:
+        else
         {
-            constexpr int numTicks = 21;
-
-            for (int i = 0; i < numTicks; ++i)
-            {
-                const float t = (float) i / (numTicks - 1);
-                const float a = knobStart + t * (knobEnd - knobStart);
-                const bool lit = t <= value + 1.0e-4f;
-                const bool major = i % 5 == 0;
-                g.setColour(lit ? theme.accent : theme.knobTrack);
-                juce::Path tick;
-                tick.startNewSubPath(polar(centre, r * (major ? 0.82f : 0.86f), a));
-                tick.lineTo(polar(centre, r * 0.97f, a));
-                g.strokePath(tick, juce::PathStrokeType(r * (major ? 0.06f : 0.04f), juce::PathStrokeType::curved,
-                                                        juce::PathStrokeType::rounded));
-            }
-
-            body(r * 0.74f);                                 // skirt
-            g.setGradientFill(juce::ColourGradient(theme.knobBodyTop.brighter(0.08f), centre.x, centre.y - r * 0.5f,
-                                                   theme.knobBodyBottom, centre.x, centre.y + r * 0.5f, false));
-            g.fillEllipse(juce::Rectangle<float>(r * 1.04f, r * 1.04f).withCentre(centre)); // cap
-            g.setColour(theme.accent);
-            g.fillEllipse(juce::Rectangle<float>(r * 0.16f, r * 0.16f).withCentre(polar(centre, r * 0.6f, angle)));
-            break;
-        }
-
-        case KnobStyle::glow:
-        {
-            const float ringRadius = r * 0.74f;
-            const float thickness = r * 0.2f;
-            const juce::PathStrokeType stroke(thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-            g.setColour(theme.knobTrack);
-            g.strokePath(arc(centre, ringRadius, knobStart, knobEnd), stroke);
-
-            const auto valueArc = arc(centre, ringRadius, knobStart, angle);
-            glow(g, valueArc, theme.accent, thickness);
-            g.setGradientFill(juce::ColourGradient(theme.accent.darker(0.35f), square.getX(), square.getBottom(),
-                                                   theme.accent.brighter(0.15f), square.getRight(), square.getY(), false));
-            g.strokePath(valueArc, stroke);
-
-            g.setColour(theme.text);
-            g.setFont(juce::Font(juce::FontOptions(r * 0.42f, juce::Font::bold)));
-            g.drawText(centreText.isNotEmpty() ? centreText : juce::String(value * 10.0f, 1),
-                       square.withSizeKeepingCentre(r * 1.2f, r * 0.6f), juce::Justification::centred);
-            break;
+            g.setColour(theme.leopardSpot);
+            fill(g, organicBlob(item.radius, item.radius * (0.65f + 0.3f * random.nextFloat()), random, 0.25f, 16),
+                 juce::AffineTransform::rotation(random.nextFloat() * pi).translated(item.centre));
         }
     }
 }
 
 //==============================================================================
-void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, FootswitchStyle style,
-                    const Theme& theme)
+void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, const Theme& theme, bool showScale)
 {
-    const auto square = bounds.withSizeKeepingCentre(std::min(bounds.getWidth(), bounds.getHeight()),
-                                                     std::min(bounds.getWidth(), bounds.getHeight()));
-    const auto centre = square.getCentre();
-    const float r = square.getWidth() * 0.5f;
+    value = juce::jlimit(0.0f, 1.0f, value);
+    const float size = std::min(bounds.getWidth(), bounds.getHeight());
+    const auto centre = bounds.getCentre();
+    const float r = size * 0.5f;
+    const float angle = knobStart + value * (knobEnd - knobStart);
+    const bool numbers = showScale && r >= 40.0f;
+    const bool dark = theme.name == "Dark";
 
-    if (style == FootswitchStyle::stomp)
+    const float tickOuter = numbers ? 0.79f * r : 0.98f * r;
+    const float tickMajor = numbers ? 0.69f * r : 0.85f * r;
+    const float tickMinor = numbers ? 0.73f * r : 0.89f * r;
+    const float arcRadius = numbers ? 0.655f * r : 0.80f * r;
+    const float skirt = numbers ? 0.60f * r : 0.735f * r;
+    const float cap = skirt * 0.64f;
+
+    // 1. Scale: 0-10 with half steps; lit ticks glow pink up to the value.
+    juce::Path lit, unlit;
+
+    for (int i = 0; i <= 20; ++i)
     {
-        // Hex nut
-        juce::Path hex;
-        hex.addPolygon(centre, 6, r * 0.98f, pi / 6.0f);
-        g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x, centre.y - r, theme.metalDark,
-                                               centre.x, centre.y + r, false));
-        g.fillPath(hex);
-        g.setColour(theme.metalDark.darker(0.4f));
-        g.strokePath(hex, juce::PathStrokeType(std::max(1.0f, r * 0.03f)));
-
-        // Button: slightly lower and darker when engaged
-        const float buttonRadius = r * (engaged ? 0.58f : 0.62f);
-        const auto button = juce::Rectangle<float>(buttonRadius * 2.0f, buttonRadius * 2.0f).withCentre(centre);
-        g.setGradientFill(juce::ColourGradient(engaged ? theme.metalLight.darker(0.15f) : juce::Colours::white,
-                                               button.getX(), button.getY(), theme.metalDark, button.getRight(),
-                                               button.getBottom(), false));
-        g.fillEllipse(button);
-        g.setColour(theme.metalDark.darker(0.3f));
-        g.drawEllipse(button, std::max(1.0f, r * 0.025f));
-
-        g.setColour(juce::Colours::white.withAlpha(0.55f));
-        g.fillEllipse(button.reduced(buttonRadius * 0.55f).translated(-buttonRadius * 0.22f, -buttonRadius * 0.22f));
-        return;
+        const float t = (float) i / 20.0f;
+        const float a = knobStart + t * (knobEnd - knobStart);
+        auto& path = t <= value + 1.0e-4f ? lit : unlit;
+        path.startNewSubPath(polar(centre, i % 2 == 0 ? tickMajor : tickMinor, a));
+        path.lineTo(polar(centre, tickOuter, a));
     }
 
-    // Soft pad
-    const auto pad = square.reduced(r * 0.06f);
-    g.setColour(juce::Colours::black.withAlpha(theme.name == "Dark" ? 0.45f : 0.12f));
-    g.fillRoundedRectangle(pad.translated(0.0f, r * 0.05f), r * 0.28f);
-    g.setGradientFill(juce::ColourGradient(theme.rubber.brighter(0.12f), pad.getX(), pad.getY(), theme.rubber.darker(0.2f),
-                                           pad.getX(), pad.getBottom(), false));
-    g.fillRoundedRectangle(pad, r * 0.28f);
+    const float tickWidth = std::max(1.2f, r * 0.035f);
+    const juce::PathStrokeType tickStroke(tickWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.setColour(theme.dimText.withAlpha(dark ? 0.35f : 0.45f));
+    g.strokePath(unlit, tickStroke);
+    glow(g, lit, theme.accent, tickWidth);
+    g.setColour(theme.accent);
+    g.strokePath(lit, tickStroke);
 
-    g.setColour(theme.rubber.darker(theme.name == "Dark" ? 0.6f : 0.12f));
-
-    for (int i = 1; i < 6; ++i)
+    if (numbers)
     {
-        const float y = pad.getY() + pad.getHeight() * (float) i / 6.0f;
-        g.drawLine(pad.getX() + r * 0.25f, y, pad.getRight() - r * 0.25f, y, std::max(1.0f, r * 0.03f));
+        g.setFont(juce::Font(juce::FontOptions(r * 0.13f, juce::Font::bold)));
+
+        for (int n = 0; n <= 10; ++n)
+        {
+            const float t = (float) n / 10.0f;
+            g.setColour(t <= value + 1.0e-4f ? theme.accentText : theme.dimText);
+            g.drawText(juce::String(n), circle(polar(centre, 0.90f * r, knobStart + t * (knobEnd - knobStart)), r * 0.12f),
+                       juce::Justification::centred);
+        }
     }
 
-    g.setColour(engaged ? theme.accent : theme.knobEdge);
-    g.drawRoundedRectangle(pad, r * 0.28f, std::max(1.5f, r * (engaged ? 0.06f : 0.03f)));
+    // 2. Thin glowing value arc just outside the knob (the glow of style 3).
+    {
+        juce::Path track, valueArc;
+        track.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, knobEnd, true);
+        valueArc.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, angle, true);
+        const float w = std::max(1.0f, r * 0.028f);
+        g.setColour(theme.knobTrack);
+        g.strokePath(track, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        glow(g, valueArc, theme.accent, w);
+        g.setColour(theme.accent);
+        g.strokePath(valueArc, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // 3. Shadow on the panel.
+    for (const auto [grow, alpha] : { std::pair { 1.10f, dark ? 0.25f : 0.06f }, std::pair { 1.04f, dark ? 0.35f : 0.10f } })
+    {
+        g.setColour(juce::Colours::black.withAlpha(alpha));
+        g.fillEllipse(circle(centre.translated(0.0f, skirt * 0.10f), skirt * grow));
+    }
+
+    // 4. Fluted skirt: body gradient, then ridges lit from the top left.
+    g.setGradientFill(juce::ColourGradient(theme.knobBodyTop, centre.x, centre.y - skirt, theme.knobBodyBottom,
+                                           centre.x, centre.y + skirt, false));
+    g.fillEllipse(circle(centre, skirt));
+
+    constexpr int flutes = 44;
+    const float fluteWidth = std::max(0.8f, twoPi * skirt / (float) flutes * 0.38f);
+
+    for (int i = 0; i < flutes; ++i)
+    {
+        const float a = twoPi * (float) i / (float) flutes;
+        const float facing = std::cos(a - lightAngle); // 1 = towards the light
+        juce::Path ridge;
+        ridge.startNewSubPath(polar(centre, skirt * 0.80f, a));
+        ridge.lineTo(polar(centre, skirt * 0.985f, a));
+        g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, (dark ? 0.05f : 0.35f) + (dark ? 0.12f : 0.25f) * facing)));
+        g.strokePath(ridge, juce::PathStrokeType(fluteWidth));
+
+        juce::Path groove;
+        groove.startNewSubPath(polar(centre, skirt * 0.80f, a + pi / (float) flutes));
+        groove.lineTo(polar(centre, skirt * 0.985f, a + pi / (float) flutes));
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.12f));
+        g.strokePath(groove, juce::PathStrokeType(fluteWidth * 0.8f));
+    }
+
+    g.setColour(theme.knobEdge);
+    g.drawEllipse(circle(centre, skirt), std::max(1.0f, r * 0.012f));
+
+    // Step between skirt and cap: a lit bevel.
+    g.setGradientFill(juce::ColourGradient(theme.knobBodyTop.brighter(dark ? 0.35f : 0.0f), centre.x, centre.y - skirt * 0.8f,
+                                           theme.knobBodyBottom.darker(0.2f), centre.x, centre.y + skirt * 0.8f, false));
+    g.fillEllipse(circle(centre, cap * 1.14f));
+
+    // 5. Brushed metal cap with concentric lines and a soft highlight.
+    g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x - cap, centre.y - cap, theme.metalDark,
+                                           centre.x + cap, centre.y + cap, false));
+    g.fillEllipse(circle(centre, cap));
+
+    for (int i = 1; i < 14; ++i)
+    {
+        g.setColour((i % 2 == 0 ? juce::Colours::white : juce::Colours::black).withAlpha(0.07f));
+        g.drawEllipse(circle(centre, cap * (float) i / 14.0f), std::max(0.5f, cap * 0.03f));
+    }
+
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.55f), centre.x - cap * 0.35f, centre.y - cap * 0.4f,
+                                           juce::Colours::white.withAlpha(0.0f), centre.x - cap * 0.35f + cap * 0.7f,
+                                           centre.y - cap * 0.4f + cap * 0.7f, true));
+    g.fillEllipse(circle(centre, cap));
+    g.setColour(theme.metalDark.darker(0.4f));
+    g.drawEllipse(circle(centre, cap), std::max(0.8f, r * 0.012f));
+
+    // 6. Pointer: dark engraved line on the cap, light line on the skirt, pink dot at the tip.
+    const float pointerWidth = std::max(1.5f, r * 0.045f);
+    const juce::PathStrokeType pointerStroke(pointerWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    juce::Path onCap, onSkirt;
+    onCap.startNewSubPath(polar(centre, cap * 0.25f, angle));
+    onCap.lineTo(polar(centre, cap * 0.92f, angle));
+    onSkirt.startNewSubPath(polar(centre, cap * 1.2f, angle));
+    onSkirt.lineTo(polar(centre, skirt * 0.72f, angle));
+    g.setColour(juce::Colour(0xff1a1a1f));
+    g.strokePath(onCap, pointerStroke);
+    g.setColour(theme.knobPointer);
+    g.strokePath(onSkirt, pointerStroke);
+
+    const auto tip = polar(centre, skirt * 0.86f, angle);
+    juce::Path dot;
+    dot.addEllipse(circle(tip, r * 0.035f));
+    glow(g, dot, theme.accent, r * 0.05f);
+    g.setColour(theme.accent);
+    g.fillPath(dot);
 }
 
-void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, LedStyle style, const Theme& theme)
+//==============================================================================
+void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme& theme)
+{
+    const float size = std::min(bounds.getWidth(), bounds.getHeight());
+    const auto centre = bounds.getCentre();
+    const float r = size * 0.5f;
+    const bool dark = theme.name == "Dark";
+
+    // Shadow on the enclosure.
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.5f : 0.15f));
+    juce::Path shadow;
+    shadow.addPolygon(centre.translated(r * 0.04f, r * 0.08f), 6, r * 0.97f, pi / 6.0f);
+    g.fillPath(shadow);
+
+    // Hex nut: chamfered sides shaded by the direction they face, then the flat top.
+    std::array<juce::Point<float>, 6> outer, inner;
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a = pi / 6.0f + (float) i * pi / 3.0f;
+        outer[(size_t) i] = polar(centre, r * 0.95f, a);
+        inner[(size_t) i] = polar(centre, r * 0.82f, a);
+    }
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto j = (size_t) ((i + 1) % 6);
+        const float faceAngle = pi / 6.0f + ((float) i + 0.5f) * pi / 3.0f;
+        const float facing = std::cos(faceAngle - lightAngle);
+        juce::Path side;
+        side.startNewSubPath(outer[(size_t) i]);
+        side.lineTo(outer[j]);
+        side.lineTo(inner[j]);
+        side.lineTo(inner[(size_t) i]);
+        side.closeSubPath();
+        g.setColour(theme.metalDark.interpolatedWith(theme.metalLight, 0.5f + 0.45f * facing));
+        g.fillPath(side);
+    }
+
+    juce::Path top;
+    top.addPolygon(centre, 6, r * 0.82f, pi / 6.0f);
+    g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x - r, centre.y - r, theme.metalDark,
+                                           centre.x + r, centre.y + r, false));
+    g.fillPath(top);
+    g.setColour(theme.metalDark.darker(0.5f));
+    juce::Path outline;
+    outline.addPolygon(centre, 6, r * 0.95f, pi / 6.0f);
+    g.strokePath(outline, juce::PathStrokeType(std::max(1.0f, r * 0.02f)));
+
+    // Circular chamfer of the nut and the threaded collar.
+    g.setGradientFill(juce::ColourGradient(theme.metalLight.brighter(0.1f), centre.x, centre.y - r * 0.7f,
+                                           theme.metalDark, centre.x, centre.y + r * 0.7f, false));
+    g.fillEllipse(circle(centre, r * 0.70f));
+    g.setColour(juce::Colour(0xff3c3c44));
+    g.fillEllipse(circle(centre, r * 0.58f));
+
+    for (int i = 0; i < 5; ++i)
+    {
+        g.setColour((i % 2 == 0 ? juce::Colours::white.withAlpha(0.18f) : juce::Colours::black.withAlpha(0.35f)));
+        g.drawEllipse(circle(centre, r * (0.48f + 0.022f * (float) i)), std::max(0.6f, r * 0.012f));
+    }
+
+    // Domed chrome button: pressed in (smaller, darker) when engaged.
+    const float button = r * (engaged ? 0.40f : 0.44f);
+    const auto buttonCentre = centre.translated(0.0f, engaged ? r * 0.01f : 0.0f);
+    const auto top_ = buttonCentre.translated(-button * 0.35f, -button * 0.4f);
+    g.setGradientFill(juce::ColourGradient(engaged ? juce::Colour(0xffd4d4da) : juce::Colours::white, top_.x, top_.y,
+                                           engaged ? juce::Colour(0xff4a4a52) : juce::Colour(0xff5e5e68),
+                                           buttonCentre.x + button, buttonCentre.y + button, true));
+    g.fillEllipse(circle(buttonCentre, button));
+    g.setColour(juce::Colour(0xff2a2a30));
+    g.drawEllipse(circle(buttonCentre, button), std::max(1.0f, r * 0.02f));
+
+    // Reflections: a sharp highlight and a soft bounce from below.
+    g.setColour(juce::Colours::white.withAlpha(engaged ? 0.55f : 0.85f));
+    g.fillEllipse(circle(top_, button * 0.18f));
+    juce::Path bounce;
+    bounce.addCentredArc(buttonCentre.x, buttonCentre.y, button * 0.75f, button * 0.75f, 0.0f, 0.65f * pi, 1.15f * pi, true);
+    g.setColour(juce::Colours::white.withAlpha(0.25f));
+    g.strokePath(bounce, juce::PathStrokeType(button * 0.12f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+//==============================================================================
+void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Theme& theme)
 {
     const auto centre = bounds.getCentre();
+    const float r = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const float bezel = r * 0.62f;
+    const float lens = bezel * 0.66f;
 
-    switch (style)
+    if (on)
     {
-        case LedStyle::dot:
+        for (const auto [scale, alpha] : { std::pair { 1.6f, 0.07f }, std::pair { 1.3f, 0.12f }, std::pair { 1.05f, 0.2f } })
         {
-            const float r = std::min(bounds.getWidth(), bounds.getHeight()) * 0.3f;
-
-            if (on)
-                for (const auto [scale, alpha] : { std::pair { 2.6f, 0.08f }, std::pair { 1.9f, 0.15f }, std::pair { 1.4f, 0.25f } })
-                {
-                    g.setColour(theme.accent.withAlpha(alpha));
-                    g.fillEllipse(juce::Rectangle<float>(r * 2.0f * scale, r * 2.0f * scale).withCentre(centre));
-                }
-
-            const auto led = juce::Rectangle<float>(r * 2.0f, r * 2.0f).withCentre(centre);
-            g.setGradientFill(juce::ColourGradient(on ? theme.accent.brighter(0.5f) : theme.ledOff.brighter(0.1f),
-                                                   centre.x - r * 0.3f, centre.y - r * 0.3f,
-                                                   on ? theme.accent : theme.ledOff, centre.x + r, centre.y + r, true));
-            g.fillEllipse(led);
-            g.setColour(on ? theme.accent.darker(0.3f) : theme.knobEdge);
-            g.drawEllipse(led, std::max(1.0f, r * 0.12f));
-            break;
-        }
-
-        case LedStyle::ring:
-        {
-            const float r = std::min(bounds.getWidth(), bounds.getHeight()) * 0.32f;
-            juce::Path ring;
-            ring.addEllipse(juce::Rectangle<float>(r * 2.0f, r * 2.0f).withCentre(centre));
-
-            if (on)
-                glow(g, ring, theme.accent, r * 0.3f);
-
-            g.setColour(on ? theme.accent : theme.ledOff);
-            g.strokePath(ring, juce::PathStrokeType(r * 0.3f));
-            break;
-        }
-
-        case LedStyle::bar:
-        {
-            const auto pill = bounds.withSizeKeepingCentre(bounds.getWidth() * 0.8f, bounds.getHeight() * 0.28f);
-            juce::Path path;
-            path.addRoundedRectangle(pill, pill.getHeight() * 0.5f);
-
-            if (on)
-                glow(g, path, theme.accent, pill.getHeight() * 0.5f);
-
-            g.setColour(on ? theme.accent : theme.ledOff);
-            g.fillPath(path);
-            break;
+            g.setColour(theme.accent.withAlpha(alpha));
+            g.fillEllipse(circle(centre, r * scale * 0.95f));
         }
     }
+
+    // Chrome bezel.
+    g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x, centre.y - bezel, theme.metalDark,
+                                           centre.x, centre.y + bezel, false));
+    g.fillEllipse(circle(centre, bezel));
+    g.setColour(juce::Colour(0xff2a2a30));
+    g.drawEllipse(circle(centre, bezel), std::max(0.8f, r * 0.03f));
+    g.fillEllipse(circle(centre, lens * 1.12f));
+
+    // Lens.
+    const auto hot = centre.translated(-lens * 0.25f, -lens * 0.3f);
+    g.setGradientFill(juce::ColourGradient(on ? juce::Colour(0xffffe3f0) : theme.ledOff.brighter(0.25f), hot.x, hot.y,
+                                           on ? theme.accent : theme.ledOff.darker(0.3f), centre.x + lens, centre.y + lens, true));
+    g.fillEllipse(circle(centre, lens));
+    g.setColour(juce::Colours::white.withAlpha(on ? 0.8f : 0.45f));
+    g.fillEllipse(circle(hot, lens * 0.22f));
 }
 
 } // namespace dsg::ui
