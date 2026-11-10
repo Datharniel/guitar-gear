@@ -67,8 +67,25 @@ public:
     template <typename T>
     void run(std::function<T()> job, std::function<void(T)> done)
     {
+        runOn(pool, std::move(job), std::move(done));
+    }
+
+    /** The same, on a separate pool for tone images, so they never hold up API requests. */
+    template <typename T>
+    void runImage(std::function<T()> job, std::function<void(T)> done)
+    {
+        runOn(imagePool, std::move(job), std::move(done));
+    }
+
+    /** Appends a line to TONE3000/sign-in.log (no tokens or codes are ever written). */
+    void log(const juce::String& line);
+
+private:
+    template <typename T>
+    void runOn(juce::ThreadPool& target, std::function<T()> job, std::function<void(T)> done)
+    {
         std::weak_ptr<bool> token(aliveToken);
-        pool.addJob([work = std::move(job), onDone = std::move(done), token]() mutable
+        target.addJob([work = std::move(job), onDone = std::move(done), token]() mutable
         {
             auto output = std::make_shared<T>(work());
             juce::MessageManager::callAsync([finished = std::move(onDone), output, token]
@@ -79,7 +96,6 @@ public:
         });
     }
 
-private:
     Result<Fetched> downloadNow(const Tone& tone, const Model& model);
     void sessionChanged();
     void writeDeprecationNotes();
@@ -89,7 +105,10 @@ private:
     Creator user;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);
     std::unique_ptr<AuthFlow> flow;
-    juce::ThreadPool pool { 2 }; // last: destroyed (and drained) first
+    std::mutex logMutex;
+    juce::ThreadPool imagePool { 4 };
+    juce::ThreadPool flowPool { 1 }; // the sign-in code exchange: never queued behind downloads
+    juce::ThreadPool pool { 3 };     // last: destroyed (and drained) first
 
     JUCE_DECLARE_NON_COPYABLE(Service)
 };

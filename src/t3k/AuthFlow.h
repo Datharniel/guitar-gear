@@ -77,11 +77,17 @@ public:
 
     bool isActive() const noexcept { return active; }
 
+    /** The browser came back and the code is being exchanged. */
+    bool isExchanging() const noexcept { return active && exchanging; }
+
     /** The URL opened in the browser (for a "copy link" fallback). */
     const juce::String& getAuthorizeUrl() const noexcept { return authorizeUrl; }
 
     /** As if the browser reached /callback with this query (the server does this; tests call it). */
     void handleQuery(const juce::String& query);
+
+    /** Diagnostic lines (never tokens or codes). Optional. */
+    std::function<void(const juce::String&)> onLog;
 
     /** The authorize parameters for a request (for tests and the log). */
     static juce::StringPairArray parametersFor(const Request& request);
@@ -89,6 +95,11 @@ public:
 private:
     void timerCallback() override { cancel(); }
     void finish(Outcome outcome);
+    void log(const juce::String& line) const
+    {
+        if (onLog)
+            onLog(line);
+    }
 
     Client& client;
     Post toMessageThread, toBackground;

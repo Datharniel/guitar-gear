@@ -149,9 +149,11 @@ void Client::waitForRateLimit()
     }
 }
 
-HttpResponse Client::send(const HttpRequest& request)
+HttpResponse Client::send(const HttpRequest& request, bool countsTowardsLimit)
 {
-    waitForRateLimit();
+    // The limit is the API's: images and files on other hosts do not count.
+    if (countsTowardsLimit)
+        waitForRateLimit();
     auto response = transport->send(request);
 
     if (const auto notes = response.header("x-tone3000-deprecations"); notes.isNotEmpty())
@@ -446,7 +448,9 @@ Result<juce::MemoryBlock> Client::fetchPublic(const juce::String& url)
 {
     HttpRequest request;
     request.url = url;
-    const auto response = send(request);
+    request.timeoutMs = 10000;
+    const bool api = url.startsWith(origin + "/api/");
+    const auto response = send(request, api);
 
     if (! response.ok())
         return Result<juce::MemoryBlock>::failure(errorFor(response));

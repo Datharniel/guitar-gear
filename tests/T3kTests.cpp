@@ -451,3 +451,46 @@ TEST_CASE("The loopback server answers the browser and passes only OAuth results
     REQUIRE(received.size() == 1);
     REQUIRE(received[0] == "code=abc&state=xyz");
 }
+
+TEST_CASE("The loopback server works again after a flow ended (second Browse)", "[t3k]")
+{
+    LoopbackServer server;
+    std::atomic<int> received { 0 };
+    server.onCallback = [&](const juce::String&) { ++received; };
+
+    for (int round = 0; round < 3; ++round)
+    {
+        INFO("round " << round);
+        REQUIRE(server.start());
+        const auto uri = server.redirectUri();
+        const int port = uri.fromLastOccurrenceOf(":", false, false).upToFirstOccurrenceOf("/", false, false).getIntValue();
+
+        juce::StreamingSocket socket;
+        REQUIRE(socket.connect("127.0.0.1", port, 2000));
+        const juce::String request = "GET /callback?code=c&state=s HTTP/1.1\r\n\r\n";
+        socket.write(request.toRawUTF8(), (int) request.getNumBytesAsUTF8());
+        char buffer[512];
+        socket.waitUntilReady(true, 2000);
+        REQUIRE(socket.read(buffer, sizeof(buffer), false) > 0);
+
+        const auto started = juce::Time::getMillisecondCounterHiRes();
+        server.stop();
+        REQUIRE(juce::Time::getMillisecondCounterHiRes() - started < 1000.0); // stops at once, no forced kill
+    }
+
+    REQUIRE(received == 3);
+}
+
+TEST_CASE("Tone images do not count towards the API's rate limit", "[t3k]")
+{
+    Fixture f(true);
+    f.transport->handler = [](const HttpRequest&) { return json(200, "{\"data\":[]}"); };
+
+    for (int i = 0; i < Client::requestsPerMinute; ++i)
+        f.client->listTones(Client::List::trending, 1, 10, Gear::unknown);
+
+    // The API budget is used up, but an image on the CDN still comes at once.
+    const auto started = juce::Time::getMillisecondCounterHiRes();
+    REQUIRE(f.client->fetchPublic("https://images.tone3000.com/a.png").ok());
+    REQUIRE(juce::Time::getMillisecondCounterHiRes() - started < 100.0);
+}

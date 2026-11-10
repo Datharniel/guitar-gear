@@ -86,7 +86,7 @@ public:
     /** The model file's bytes (Bearer token sent only to the TONE3000 origin). */
     Result<juce::MemoryBlock> downloadModel(const Model& model);
 
-    /** A public file without the token (tone images). */
+    /** A public file without the token (tone images). Not counted in the API's rate limit. */
     Result<juce::MemoryBlock> fetchPublic(const juce::String& url);
 
     /** Deprecation notes since the last call, for the log. */
@@ -101,7 +101,7 @@ private:
     };
 
     Response authorised(const juce::String& method, const juce::String& url, const juce::String& body = {});
-    HttpResponse send(const HttpRequest& request);
+    HttpResponse send(const HttpRequest& request, bool countsTowardsLimit = true);
     juce::String accessToken(bool forceRefresh, const juce::String& rejected);
     bool refresh(bool force, const juce::String& rejected);
     Tokens current() const;

@@ -172,6 +172,8 @@ void Tone3000Page::updateStatus()
 
     if (! service->hasApiKey())
         text = "No TONE3000 API key in this build: put T3K_PUBLISHABLE_KEY in the .env file and rebuild.";
+    else if (service->getFlow().isExchanging())
+        text = "Signing in to TONE3000...";
     else if (flowActive)
         text = "Waiting for your web browser: sign in and pick a tone on tone3000.com...";
     else if (service->isConnected())
@@ -606,7 +608,7 @@ const juce::Image* Tone3000Page::imageFor(const juce::String& url)
 
     imagesRequested.insert(url);
     auto* svc = &*service;
-    service->run<t3k::Result<juce::MemoryBlock>>([svc, url] { return svc->getClient().fetchPublic(url); },
+    service->runImage<t3k::Result<juce::MemoryBlock>>([svc, url] { return svc->getClient().fetchPublic(url); },
                                                  [safe = juce::Component::SafePointer<Tone3000Page>(this), url](t3k::Result<juce::MemoryBlock> result)
     {
         if (safe == nullptr)

@@ -58,6 +58,14 @@ bool AuthFlow::begin(const Request& request, std::function<void(Outcome)> done)
 
     server.onCallback = [this, post = toMessageThread, token = std::weak_ptr<int>(generation), expected = *generation](const juce::String& query)
     {
+        // Which keys came back (never their values).
+        juce::StringArray keys;
+
+        for (const auto& pair : juce::StringArray::fromTokens(query, "&", {}))
+            keys.add(pair.upToFirstOccurrenceOf("=", false, false));
+
+        log("Browser reached the plugin with: " + keys.joinIntoString(", "));
+
         post([this, token, expected, query]
         {
             if (const auto alive = token.lock(); alive != nullptr && *alive == expected)
@@ -66,7 +74,10 @@ bool AuthFlow::begin(const Request& request, std::function<void(Outcome)> done)
     };
 
     if (! server.start())
+    {
+        log("Could not start the loopback receiver");
         return false;
+    }
 
     pkce = oauth::Pkce::generate();
     redirectUri = server.redirectUri();
@@ -75,6 +86,13 @@ bool AuthFlow::begin(const Request& request, std::function<void(Outcome)> done)
     active = true;
     exchanging = false;
     startTimer(timeoutMinutes * 60 * 1000);
+
+    juce::StringArray described;
+
+    for (const auto& key : parametersFor(request).getAllKeys())
+        described.add(key + "=" + parametersFor(request)[key]);
+
+    log("Started (" + described.joinIntoString(" ") + "), waiting on " + redirectUri);
 
     if (! openBrowser(authorizeUrl))
         finish({ Outcome::Status::failed, 0, "Could not open the web browser." });
@@ -97,6 +115,7 @@ void AuthFlow::handleQuery(const juce::String& query)
 
     if (callback.state != pkce.state)
     {
+        log("State did not match");
         finish({ Outcome::Status::failed, 0, "The TONE3000 answer did not match this request. Try again." });
         return;
     }
@@ -117,6 +136,7 @@ void AuthFlow::handleQuery(const juce::String& query)
     }
 
     // Exchange the code in the background; the outcome comes back here.
+    log("Exchanging the code" + juce::String(callback.toneId.isNotEmpty() ? " (a tone was picked)" : ""));
     exchanging = true;
     server.stop();
     const auto code = callback.code;
@@ -153,6 +173,8 @@ void AuthFlow::handleQuery(const juce::String& query)
 
 void AuthFlow::finish(Outcome outcome)
 {
+    const char* names[] { "connected", "picked", "canceled", "failed" };
+    log(juce::String("Finished: ") + names[(int) outcome.status] + (outcome.error.isNotEmpty() ? " (" + outcome.error + ")" : juce::String()));
     stopTimer();
     ++*generation;
     server.stop();

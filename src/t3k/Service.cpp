@@ -35,8 +35,14 @@ Service::Service()
     flow = std::make_unique<AuthFlow>(
         *client,
         [](std::function<void()> f) { juce::MessageManager::callAsync(std::move(f)); },
-        [this](std::function<void()> f) { pool.addJob(std::move(f)); },
-        [](const juce::String& url) { return juce::URL(url).launchInDefaultBrowser(); });
+        [this](std::function<void()> f) { flowPool.addJob(std::move(f)); },
+        [this](const juce::String& url)
+        {
+            const bool opened = juce::URL(url).launchInDefaultBrowser();
+            log(juce::String("Opened the browser: ") + (opened ? "yes" : "no"));
+            return opened;
+        });
+    flow->onLog = [this](const juce::String& line) { log(line); };
 
     if (client->isConnected())
         refreshUser();
@@ -46,7 +52,23 @@ Service::~Service()
 {
     aliveToken.reset();
     pool.removeAllJobs(true, 10000);
+    flowPool.removeAllJobs(true, 10000);
+    imagePool.removeAllJobs(true, 10000);
     flow.reset();
+}
+
+void Service::log(const juce::String& line)
+{
+    const std::lock_guard<std::mutex> lock(logMutex);
+    const auto file = library.getRoot().getChildFile("sign-in.log");
+    file.getParentDirectory().createDirectory();
+
+    // Keep it small: start again past 200 kB.
+    if (file.getSize() > 200 * 1024)
+        file.deleteFile();
+
+    file.appendText(juce::Time::getCurrentTime().toString(true, true, true, true) + "  "
+                    + (juce::JUCEApplicationBase::isStandaloneApp() ? "standalone" : "plugin") + "  " + line + "\n");
 }
 
 void Service::sessionChanged()
