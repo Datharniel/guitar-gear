@@ -18,7 +18,6 @@ constexpr int imageSize = 150;
 
 const t3k::Client::List listKinds[] { t3k::Client::List::favorited, t3k::Client::List::created, t3k::Client::List::downloaded,
                                       t3k::Client::List::trending, t3k::Client::List::latest };
-const Gear gearChoices[] { Gear::unknown, Gear::amp, Gear::ampCab, Gear::cab, Gear::pedal, Gear::space };
 
 struct ToneAndModels
 {
@@ -64,16 +63,14 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     connect.onClick = [this] { connectOrDisconnect(); };
     cancelFlow.onClick = [this] { service->getFlow().cancel(); };
 
-    browseTarget.addItemList({ "Amp captures (NAM)", "Cab IRs", "Pedal captures (NAM)", "Spaces" }, 1);
+    browseTarget.addItemList({ "Amps (NAM)", "Cabs (IR)", "Pedals (NAM)", "Spaces", "All types" }, 1);
     browseTarget.setSelectedItemIndex(0, juce::dontSendNotification);
-    browse.onClick = [this] { withIntroduction([this] { startBrowse((Target) browseTarget.getSelectedItemIndex()); }); };
+    browseTarget.onChange = [this] { reloadList(false); };
+    browse.onClick = [this] { withIntroduction([this] { startBrowse(currentTarget()); }); };
 
     listChoice.addItemList({ "My favorites", "Created by me", "Downloaded by me", "Trending", "Latest" }, 1);
     listChoice.setSelectedItemIndex(0, juce::dontSendNotification);
     listChoice.onChange = [this] { reloadList(false); };
-    gearFilter.addItemList({ "All types", "Amp", "Amp + Cab", "Cabinet", "Pedal", "Space" }, 1);
-    gearFilter.setSelectedItemIndex(0, juce::dontSendNotification);
-    gearFilter.onChange = [this] { reloadList(false); };
     refresh.onClick = [this] { reloadList(false); };
     more.onClick = [this] { reloadList(true); };
 
@@ -121,7 +118,7 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     };
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &status, &connect, &website, &browseTarget, &browse, &listChoice, &gearFilter, &refresh, &more, &list,
+             &status, &connect, &website, &browseTarget, &browse, &listChoice, &refresh, &more, &list,
              &models, &loadInto, &load, &openOnWebsite, &description, &message })
         addAndMakeVisible(c);
 
@@ -187,7 +184,7 @@ void Tone3000Page::updateStatus()
     cancelFlow.setVisible(flowActive);
     browse.setEnabled(service->hasApiKey() && ! flowActive);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &listChoice, &gearFilter, &refresh })
+    for (auto* c : std::initializer_list<juce::Component*> { &listChoice, &refresh })
         c->setEnabled(service->isConnected());
 
     more.setVisible(service->isConnected() && page < totalPages && listChoice.getSelectedItemIndex() < 3);
@@ -245,9 +242,15 @@ juce::String Tone3000Page::gearsFor(Target target) const
         case Target::cab: return "cab";
         case Target::pedal: return "pedal";
         case Target::space: return "space";
+        case Target::all: return {};
     }
 
     return {};
+}
+
+Tone3000Page::Target Tone3000Page::currentTarget() const
+{
+    return (Target) juce::jlimit(0, (int) Target::all, browseTarget.getSelectedItemIndex());
 }
 
 juce::String Tone3000Page::formatFor(Target target) const
@@ -258,6 +261,7 @@ juce::String Tone3000Page::formatFor(Target target) const
         case Target::pedal: return "nam";
         case Target::cab: return "ir";
         case Target::space: return {}; // not documented yet: whatever TONE3000 has
+        case Target::all: return {};
     }
 
     return {};
@@ -275,7 +279,7 @@ void Tone3000Page::startBrowse(Target target)
 void Tone3000Page::browseFor(SlotKind kind, int slot)
 {
     pendingSlot = std::make_pair(kind, slot);
-    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 1, juce::dontSendNotification);
+    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 1); // also filters the lists
     withIntroduction([this, kind] { startBrowse(kind == SlotKind::amp ? Target::amp : Target::cab); });
 }
 
@@ -342,24 +346,77 @@ void Tone3000Page::startFlow(const t3k::AuthFlow::Request& request)
 //==============================================================================
 void Tone3000Page::reloadList(bool append)
 {
-    if (! service->isConnected() || listLoading)
+    if (! service->isConnected())
         return;
+
+    if (listLoading)
+    {
+        reloadWhenDone = reloadWhenDone || ! append;
+        return;
+    }
 
     const int requestedPage = append ? page + 1 : 1;
     const auto kind = listKinds[(size_t) juce::jlimit(0, 4, listChoice.getSelectedItemIndex())];
-    const auto gear = gearChoices[(size_t) juce::jlimit(0, 5, gearFilter.getSelectedItemIndex())];
+    const auto target = currentTarget();
     listLoading = true;
     listLoadedOnce = true;
-    gearFilter.setEnabled(kind != t3k::Client::List::latest);
 
+    // The API's lists take one `gear` at a time: Amps asks for amp and amp-cab and merges them.
+    // The format is checked here (Cabs shows only IRs). Latest takes no filter at all.
+    juce::Array<Gear> gears;
+
+    switch (target)
+    {
+        case Target::amp: gears = { Gear::amp, Gear::ampCab }; break;
+        case Target::cab: gears = { Gear::cab }; break;
+        case Target::pedal: gears = { Gear::pedal }; break;
+        case Target::space: gears = { Gear::space }; break;
+        case Target::all: break;
+    }
+
+    const auto format = formatFor(target);
     auto* svc = &*service;
-    service->run<t3k::Result<t3k::Page>>([svc, kind, requestedPage, gear] { return svc->getClient().listTones(kind, requestedPage, 25, gear); },
+    service->run<t3k::Result<t3k::Page>>([svc, kind, requestedPage, gears, format]() -> t3k::Result<t3k::Page>
+    {
+        t3k::Page merged;
+        merged.page = requestedPage;
+        const bool filterByRequest = kind != t3k::Client::List::latest && ! gears.isEmpty();
+        const juce::Array<Gear> requests = filterByRequest ? gears : juce::Array<Gear> { Gear::unknown };
+
+        for (const auto gear : requests)
+        {
+            const auto result = svc->getClient().listTones(kind, requestedPage, 25, gear);
+
+            if (! result.ok())
+                return result;
+
+            merged.totalPages = std::max(merged.totalPages, result.value->totalPages);
+
+            for (const auto& tone : result.value->tones)
+            {
+                const bool wantedGear = gears.isEmpty() || gears.contains(tone.gear);
+                const bool wantedFormat = format.isEmpty() || tone.format == format;
+                const bool seen = std::any_of(merged.tones.begin(), merged.tones.end(), [&](const t3k::Tone& t) { return t.id == tone.id; });
+
+                if (wantedGear && wantedFormat && ! seen)
+                    merged.tones.add(tone);
+            }
+        }
+
+        return t3k::Result<t3k::Page>::success(merged);
+    },
                                          [safe = juce::Component::SafePointer<Tone3000Page>(this), append](t3k::Result<t3k::Page> result)
     {
         if (safe == nullptr)
             return;
 
         safe->listLoading = false;
+
+        if (std::exchange(safe->reloadWhenDone, false))
+        {
+            safe->reloadList(false); // a newer choice: this answer is stale
+            return;
+        }
 
         if (! result.ok())
         {
@@ -378,7 +435,7 @@ void Tone3000Page::reloadList(bool append)
         safe->updateStatus();
 
         if (safe->tones.isEmpty())
-            safe->setMessage("This list is empty. Use Browse TONE3000 to find tones.");
+            safe->setMessage("Nothing of this type in this list. Use Browse TONE3000 to find tones.");
     });
 }
 
@@ -707,8 +764,6 @@ void Tone3000Page::resized()
     auto lists = area.removeFromLeft(540);
     auto controls = lists.removeFromTop(28);
     refresh.setBounds(controls.removeFromRight(80));
-    controls.removeFromRight(8);
-    gearFilter.setBounds(controls.removeFromRight(150));
     controls.removeFromRight(8);
     listChoice.setBounds(controls);
     lists.removeFromTop(8);

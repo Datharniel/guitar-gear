@@ -47,13 +47,17 @@ public:
     void resized() override;
 
 private:
+    /** The type chosen at the top: it filters both Browse TONE3000 and the lists. */
     enum class Target
     {
-        amp,
-        cab,
-        pedal,
-        space
+        amp,   // Amp and Amp + Cab, NAM
+        cab,   // Cabinet, IR
+        pedal, // Pedal, NAM
+        space,
+        all
     };
+
+    Target currentTarget() const;
 
     struct Detail;
 
@@ -89,16 +93,17 @@ private:
     juce::HyperlinkButton website { "tone3000.com", juce::URL("https://www.tone3000.com") };
 
     // Browse
-    juce::ComboBox browseTarget;
+    juce::ComboBox browseTarget; // the type: Browse and the lists
     juce::TextButton browse { "Browse TONE3000..." };
 
     // Lists
-    juce::ComboBox listChoice, gearFilter;
+    juce::ComboBox listChoice;
     juce::TextButton refresh { "Refresh" }, more { "More" };
     juce::ListBox list;
     juce::Array<t3k::Tone> tones;
     int page = 1, totalPages = 1;
     bool listLoading = false;
+    bool reloadWhenDone = false; // the type or list changed while loading
 
     // Detail
     std::unique_ptr<Detail> detail;
