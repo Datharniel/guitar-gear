@@ -38,6 +38,7 @@ include(cmake/Sanitizers.cmake)
 # Dependencies (git submodules pinned to exact versions, see CLAUDE.md)
 # ------------------------------------------------------------------------------
 add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
+include(cmake/NamCore.cmake)
 
 # ------------------------------------------------------------------------------
 # Generated identity header, so our code never depends on JucePlugin_* macros
@@ -53,6 +54,7 @@ configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity
 add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
+    src/dsp/NamModel.cpp
     src/engine/MidiMonitor.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
@@ -63,6 +65,8 @@ target_include_directories(dsg_shared INTERFACE
     "${CMAKE_BINARY_DIR}/generated")
 
 target_link_libraries(dsg_shared INTERFACE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam_core>"   # keeps every NAM architecture registered
+    nam_resampler
     juce::juce_audio_utils
     juce::juce_dsp)
 
@@ -144,6 +148,7 @@ if(DSG_BUILD_TESTS)
 
     add_executable(dsg_tests
         tests/MidiMonitorTests.cpp
+        tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
         tests/ProcessorTests.cpp)
 
@@ -157,6 +162,10 @@ if(DSG_BUILD_TESTS)
     # Set per source file so it lands after JUCE's -Wfloat-equal on the command line.
     get_target_property(dsg_test_sources dsg_tests SOURCES)
     set_source_files_properties(${dsg_test_sources} PROPERTIES COMPILE_OPTIONS -Wno-float-equal)
+
+    target_compile_definitions(dsg_tests PRIVATE
+        DSG_NAM_EXAMPLES_DIR="${NAM_ROOT}/example_models"
+        DSG_NAM_EXAMPLE_AUDIO="${NAM_ROOT}/example_audio/input.wav")
 
     catch_discover_tests(dsg_tests DISCOVERY_MODE PRE_TEST)
 endif()

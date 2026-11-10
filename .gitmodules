@@ -6,3 +6,6 @@
 	path = external/Catch2
 	url = https://github.com/catchorg/Catch2.git
 	shallow = true
+[submodule "external/NeuralAmpModelerCore"]
+	path = external/NeuralAmpModelerCore
+	url = https://github.com/sdatkinson/NeuralAmpModelerCore.git
