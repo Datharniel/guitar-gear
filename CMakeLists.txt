@@ -1,0 +1,162 @@
+cmake_minimum_required(VERSION 3.24)   # 3.24 for $<LINK_LIBRARY:WHOLE_ARCHIVE,...> (NAM, milestone 2)
+
+# Must be set before project(): JUCE passes it on to its build helper (juceaide).
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+
+# ==============================================================================
+# Plugin identity: the ONE place where the name, version and codes live.
+#
+# - The visible name may contain an apostrophe. File, target and bundle names
+#   must not: JUCE build steps break on apostrophes in paths.
+# - The manufacturer and plugin codes must NEVER change once real REAPER
+#   projects use the plugin: the VST3 class ID and the AU identity derive
+#   from them (JUCE_VST3_CAN_REPLACE_VST2=0).
+# ==============================================================================
+set(DSG_PLUGIN_NAME       "D's Guitar Gear")
+set(DSG_PRODUCT_NAME      "DsGuitarGear")
+set(DSG_COMPANY_NAME      "Datharniel")
+set(DSG_BUNDLE_ID         "com.datharniel.dsguitargear")
+set(DSG_MANUFACTURER_CODE "Snad")   # 4 chars, at least one upper-case letter
+set(DSG_PLUGIN_CODE       "Dsgg")   # 4 chars, exactly one upper-case letter
+set(DSG_VERSION           "0.1.0")
+
+project(DsGuitarGear VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+option(DSG_BUILD_TESTS "Build the unit tests" ON)
+
+include(cmake/Sanitizers.cmake)
+
+# ------------------------------------------------------------------------------
+# Dependencies (git submodules pinned to exact versions, see CLAUDE.md)
+# ------------------------------------------------------------------------------
+add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
+
+# ------------------------------------------------------------------------------
+# Generated identity header, so our code never depends on JucePlugin_* macros
+# and the same sources build in the tests and tools.
+# ------------------------------------------------------------------------------
+configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity.h" @ONLY)
+
+# ------------------------------------------------------------------------------
+# Our code, shared by the plugin, the tests and (later) the tools.
+# An INTERFACE library: every final binary compiles it, together with the JUCE
+# modules, exactly once.
+# ------------------------------------------------------------------------------
+add_library(dsg_shared INTERFACE)
+
+target_sources(dsg_shared INTERFACE
+    src/engine/MidiMonitor.cpp
+    src/plugin/Parameters.cpp
+    src/plugin/PluginProcessor.cpp
+    src/plugin/PluginEditor.cpp)
+
+target_include_directories(dsg_shared INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_BINARY_DIR}/generated")
+
+target_link_libraries(dsg_shared INTERFACE
+    juce::juce_audio_utils
+    juce::juce_dsp)
+
+target_compile_definitions(dsg_shared INTERFACE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+# ------------------------------------------------------------------------------
+# The plugin: VST3, AU and Standalone from the same code
+# ------------------------------------------------------------------------------
+juce_add_plugin(DsGuitarGear
+    PRODUCT_NAME                  "${DSG_PRODUCT_NAME}"
+    PLUGIN_NAME                   "${DSG_PLUGIN_NAME}"
+    COMPANY_NAME                  "${DSG_COMPANY_NAME}"
+    BUNDLE_ID                     "${DSG_BUNDLE_ID}"
+    PLUGIN_MANUFACTURER_CODE      ${DSG_MANUFACTURER_CODE}
+    PLUGIN_CODE                   ${DSG_PLUGIN_CODE}
+    VERSION                       ${DSG_VERSION}
+    FORMATS                       VST3 AU Standalone
+    IS_SYNTH                      FALSE
+    IS_MIDI_EFFECT                FALSE
+    NEEDS_MIDI_INPUT              TRUE          # AU type becomes 'aumf' automatically
+    NEEDS_MIDI_OUTPUT             FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS   FALSE
+    VST3_CATEGORIES               Fx Distortion
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT    "D's Guitar Gear needs audio input to hear your guitar."
+    BLUETOOTH_PERMISSION_ENABLED  TRUE
+    BLUETOOTH_PERMISSION_TEXT     "D's Guitar Gear uses Bluetooth to connect MIDI foot controllers."
+    COPY_PLUGIN_AFTER_BUILD       TRUE          # VST3 and AU go to ~/Library/Audio/Plug-Ins
+    # Bundle file names come from PRODUCT_NAME (no apostrophe); this makes macOS show
+    # the visible name, with the apostrophe, in the menu bar and Finder.
+    PLIST_TO_MERGE "<plist><dict><key>CFBundleName</key><string>${DSG_PLUGIN_NAME}</string><key>CFBundleDisplayName</key><string>${DSG_PLUGIN_NAME}</string></dict></plist>")
+
+target_compile_definitions(DsGuitarGear PUBLIC
+    JUCE_VST3_CAN_REPLACE_VST2=0                # required: the default (1) stops the VST3 build
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)    # our own standalone app, src/plugin/StandaloneApp.cpp
+
+target_link_libraries(DsGuitarGear
+    PRIVATE
+        dsg_shared
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# The standalone app only exists in the Standalone target.
+target_sources(DsGuitarGear_Standalone PRIVATE src/plugin/StandaloneApp.cpp)
+target_include_directories(DsGuitarGear_Standalone PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_BINARY_DIR}/generated")
+
+# JUCE re-signs the VST3 and AU bundles, but never the Standalone app.
+# Seal it with an ad hoc signature so macOS sees a valid bundle.
+add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
+    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
+    VERBATIM)
+
+# Install the standalone app in ~/Applications after each build, like the VST3 and AU.
+option(DSG_INSTALL_STANDALONE "Copy the standalone app to ~/Applications after building" ON)
+
+if(DSG_INSTALL_STANDALONE)
+    set(dsg_standalone_install_dir "$ENV{HOME}/Applications")
+    add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${dsg_standalone_install_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${dsg_standalone_install_dir}/${DSG_PRODUCT_NAME}.app"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
+                "${dsg_standalone_install_dir}/${DSG_PRODUCT_NAME}.app"
+        VERBATIM)
+endif()
+
+# ------------------------------------------------------------------------------
+# Tests
+# ------------------------------------------------------------------------------
+if(DSG_BUILD_TESTS)
+    add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras")
+    enable_testing()
+    include(Catch)
+
+    add_executable(dsg_tests
+        tests/MidiMonitorTests.cpp
+        tests/OutputGuardTests.cpp
+        tests/ProcessorTests.cpp)
+
+    target_link_libraries(dsg_tests PRIVATE
+        dsg_shared
+        Catch2::Catch2WithMain
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # Tests compare floats exactly on purpose (pass-through must be bit-exact).
+    # Set per source file so it lands after JUCE's -Wfloat-equal on the command line.
+    get_target_property(dsg_test_sources dsg_tests SOURCES)
+    set_source_files_properties(${dsg_test_sources} PROPERTIES COMPILE_OPTIONS -Wno-float-equal)
+
+    catch_discover_tests(dsg_tests DISCOVERY_MODE PRE_TEST)
+endif()
