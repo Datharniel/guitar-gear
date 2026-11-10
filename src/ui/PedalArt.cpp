@@ -547,15 +547,15 @@ juce::Rectangle<float> pedalFace(juce::Rectangle<float> b)
     return b.withTrimmedLeft(b.getWidth() * 0.06f)
         .withTrimmedRight(b.getWidth() * 0.06f)
         .withTrimmedTop(b.getHeight() * 0.025f)
-        .withTrimmedBottom(b.getHeight() * 0.11f);
+        .withTrimmedBottom(b.getHeight() * 0.14f); // room for the side wall and the shadow
 }
 
 void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook& look)
 {
     const auto face = pedalFace(bounds);
     const float fw = face.getWidth();
-    const float corner = fw * 0.028f;
-    const float depth = bounds.getHeight() * 0.045f;
+    const float corner = fw * 0.04f;
+    const float depth = bounds.getHeight() * 0.075f; // a solid-looking enclosure, not a thin plate
     const auto& finish = look.finish;
 
     // Shadow of the whole enclosure, then its side wall (the enclosure's thickness).
@@ -563,11 +563,16 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
     enclosure.addRoundedRectangle(face.withHeight(face.getHeight() + depth), corner);
     softShadow(g, enclosure, fw * 0.22f, { (int) (fw * 0.07f), (int) (fw * 0.13f) }, 0.9f);
 
-    // The side wall: bare dark metal, a little lighter where it catches the light at the top.
-    juce::ColourGradient wall(juce::Colour(0xff3a3a3f), face.getX(), face.getBottom(), juce::Colour(0xff0e0e10), face.getX(),
+    // The side wall in the pedal's own colour, in shade: lit along its top edge, darker towards the floor.
+    juce::ColourGradient wall(finish.paint.darker(0.35f), face.getX(), face.getBottom(), finish.paint.darker(1.5f), face.getX(),
                               face.getBottom() + depth, false);
-    wall.addColour(0.25, juce::Colour(0xff26262a));
+    wall.addColour(0.12, finish.paint.darker(0.6f));
     g.setGradientFill(wall);
+    g.fillPath(enclosure);
+
+    // The wall is curved: lighter on the left, where the light comes from.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.1f), face.getX(), 0.0f, juce::Colours::black.withAlpha(0.15f),
+                                           face.getRight(), 0.0f, false));
     g.fillPath(enclosure);
 
     // The painted top face.
