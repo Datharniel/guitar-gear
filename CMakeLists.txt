@@ -55,6 +55,7 @@ add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
     src/dsp/NamModel.cpp
+    src/dsp/Tuner.cpp
     src/engine/MidiMonitor.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
@@ -147,6 +148,7 @@ if(DSG_BUILD_TESTS)
     include(Catch)
 
     add_executable(dsg_tests
+        tests/DspBlockTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
