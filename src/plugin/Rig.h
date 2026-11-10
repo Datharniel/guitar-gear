@@ -1,0 +1,103 @@
+#pragma once
+
+#include "engine/MidiMapping.h"
+#include "engine/Preset.h"
+
+#include <juce_data_structures/juce_data_structures.h>
+
+namespace dsg
+{
+
+class PluginProcessor;
+
+/**
+    The current preset, its scenes and the global MIDI settings. Message thread only.
+
+    - Loading a preset sets its parameters, loads its slot files and scene 1.
+    - Selecting a scene sets its stored values (unsaved changes to the previous
+      scene are discarded, as the player asked; the Save button makes that obvious).
+    - Save stores the live values of the active scene, the preset values and
+      the slot files, and writes the preset file.
+    - MIDI settings are global (not in presets), in Settings.json next to the
+      preset folder.
+*/
+class Rig
+{
+public:
+    static const juce::Identifier stateType;
+
+    explicit Rig(PluginProcessor& processor);
+    ~Rig();
+
+    /** Loads the global settings and the preset numbered 0 (or the built-in starter rig). */
+    void initialiseForNewInstance();
+
+    /** ~/Library/Application Support/DsGuitarGear (or $DSG_SUPPORT_FOLDER, used by the tests). */
+    static juce::File supportFolder();
+
+    //==========================================================================
+    const Preset& getPreset() const noexcept { return preset; }
+    const juce::File& getPresetFile() const noexcept { return presetFile; }
+
+    /** The preset folder, rescanned. */
+    PresetLibrary& getLibrary();
+
+    bool loadPresetFile(const juce::File& file, juce::String& error);
+    void loadPreset(const Preset& newPreset, const juce::File& file);
+    void stepPreset(int delta);
+    void selectPresetNumber(int number);
+
+    /** Stores the active scene, the preset values and the slots, and writes the preset file. */
+    bool save(juce::String& error);
+    bool saveAsNew(const juce::String& name, juce::String& error);
+
+    /** Something differs from the saved preset (active scene, preset values or slot files). */
+    bool isModified() const;
+    bool isSceneModified() const;
+
+    //==========================================================================
+    int getActiveScene() const;
+    void selectScene(int scene);
+    void copyScene(int from, int to);
+    void renameScene(int scene, const juce::String& name);
+    void setExpressionTarget(int scene, const juce::String& parameterId);
+
+    //==========================================================================
+    const MidiSettings& getMidiSettings() const noexcept { return midiSettings; }
+    void setMidiSettings(const MidiSettings& settings);
+    void addLearnedMapping(const MidiTarget& target, const MidiEvent& event);
+    void removeMappings(const MidiTarget& target);
+    std::vector<MidiMapping> mappingsFor(const MidiTarget& target) const;
+
+    /** First use: no amp in the preset and nothing loaded, so the setup wizard should show. */
+    bool needsSetup() const;
+
+    /** Message thread, about 50 times a second. True when something the UI shows changed. */
+    bool update();
+
+    juce::ValueTree toState() const;
+    void fromState(const juce::ValueTree& state);
+
+private:
+    float livePlain(const juce::String& id) const;
+    void setPlain(const juce::String& id, float plain);
+    void applyScene(int scene);
+    void applyPresetValues();
+    void requestSlots();
+    void captureLive(int scene);
+    void publishSceneTable();
+    void loadGlobalSettings();
+    void saveGlobalSettings() const;
+    bool slotsDiffer() const;
+
+    PluginProcessor& processor;
+    Preset preset;
+    juce::File presetFile;
+    PresetLibrary library;
+    MidiSettings midiSettings;
+
+    bool lastModified = false;
+    int lastScene = -1;
+};
+
+} // namespace dsg

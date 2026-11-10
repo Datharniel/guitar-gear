@@ -622,7 +622,7 @@ void PluginEditor::timerCallback()
     tunerDisplay.update(tuning, state.getRawParameterValue(params::id::tunerReference)->load());
 
     // Slot names and the selected slot (which automation or a scene may change).
-    const int version = pluginProcessor.getSlotStatusVersion();
+    const int version = pluginProcessor.getStatusVersion();
 
     if (version != lastSlotVersion || juce::Time::getApproximateMillisecondCounter() % 500 < 40)
     {

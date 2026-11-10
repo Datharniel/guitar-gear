@@ -1,0 +1,542 @@
+#include "plugin/Rig.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+
+#include <cstdlib>
+
+namespace dsg
+{
+
+const juce::Identifier Rig::stateType { "Rig" };
+
+namespace
+{
+const juce::Identifier presetJsonProperty { "preset" };
+const juce::Identifier presetFileProperty { "presetFile" };
+constexpr float valueTolerance = 1.0e-4f; // in normalised units
+
+juce::File settingsFile()
+{
+    return Rig::supportFolder().getChildFile("Settings.json");
+}
+
+SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool parameterIsSwitch)
+{
+    const bool isProgram = event.type == MidiEvent::Type::programChange;
+    const bool zeroValue = event.type == MidiEvent::Type::controlChange && event.value == 0;
+
+    switch (target.kind)
+    {
+        case MidiTarget::Kind::scene:
+        case MidiTarget::Kind::nextScene:
+        case MidiTarget::Kind::previousScene:
+        case MidiTarget::Kind::nextPreset:
+        case MidiTarget::Kind::previousPreset:
+            // Fire once per press: on press only, unless the controller only ever sends value 0.
+            return isProgram || zeroValue ? SwitchMode::anyMessage : SwitchMode::onOff;
+
+        case MidiTarget::Kind::tuner:
+            return isProgram || zeroValue ? SwitchMode::toggleEvery : SwitchMode::togglePress;
+
+        case MidiTarget::Kind::parameter:
+        case MidiTarget::Kind::expression:
+            if (parameterIsSwitch || event.type != MidiEvent::Type::controlChange)
+                return isProgram || zeroValue ? SwitchMode::toggleEvery : SwitchMode::togglePress;
+
+            return SwitchMode::anyMessage; // continuous
+    }
+
+    return SwitchMode::anyMessage;
+}
+} // namespace
+
+Rig::Rig(PluginProcessor& processorToUse)
+    : processor(processorToUse),
+      library(supportFolder().getChildFile("Presets"))
+{
+}
+
+Rig::~Rig() = default;
+
+juce::File Rig::supportFolder()
+{
+    if (const char* overridden = std::getenv("DSG_SUPPORT_FOLDER"); overridden != nullptr && *overridden != 0)
+        return juce::File(overridden);
+
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Application Support")
+        .getChildFile("DsGuitarGear");
+}
+
+void Rig::initialiseForNewInstance()
+{
+    loadGlobalSettings();
+    processor.publishMidiSettings(midiSettings);
+
+    // A new instance starts on preset 0 from the library, or the built-in starter rig.
+    library.rescan();
+    const int first = library.indexOfNumber(0) >= 0 ? library.indexOfNumber(0) : (library.size() > 0 ? 0 : -1);
+    juce::String error;
+
+    if (first < 0 || ! loadPresetFile(library.fileAt(first), error))
+        loadPreset(Preset::starterRig(), {});
+}
+
+PresetLibrary& Rig::getLibrary()
+{
+    library.rescan();
+    return library;
+}
+
+//==============================================================================
+float Rig::livePlain(const juce::String& id) const
+{
+    const int index = processor.parameterIndex(id);
+
+    if (index < 0)
+        return 0.0f;
+
+    auto* parameter = processor.parameterAt(index);
+    return parameter->convertFrom0to1(parameter->getValue());
+}
+
+void Rig::setPlain(const juce::String& id, float plain)
+{
+    const int index = processor.parameterIndex(id);
+
+    if (index < 0)
+        return;
+
+    auto* parameter = processor.parameterAt(index);
+    const float normalised = parameter->convertTo0to1(plain);
+
+    if (std::abs(parameter->getValue() - normalised) > valueTolerance)
+        parameter->setValueNotifyingHost(normalised);
+}
+
+void Rig::applyScene(int scene)
+{
+    scene = juce::jlimit(0, Preset::numScenes - 1, scene);
+    processor.setSceneChangeFromMessageThread(scene);
+
+    for (const auto& [id, value] : preset.scenes[(size_t) scene].values)
+        if (params::scopeOf(id) == params::Scope::scene)
+            setPlain(id, value);
+
+    setPlain(params::id::scene, (float) (scene + 1));
+}
+
+void Rig::applyPresetValues()
+{
+    for (const auto& [id, value] : preset.values)
+        if (params::scopeOf(id) == params::Scope::preset)
+            setPlain(id, value);
+}
+
+void Rig::requestSlots()
+{
+    juce::ValueTree slots(Engine::slotsTreeType);
+
+    const auto add = [&slots](const char* kind, int index, const SlotFile& file)
+    {
+        if (file.isEmpty())
+            return;
+
+        juce::ValueTree slot("Slot");
+        slot.setProperty("kind", kind, nullptr);
+        slot.setProperty("index", index, nullptr);
+        slot.setProperty("path", file.path, nullptr);
+        slots.appendChild(slot, nullptr);
+    };
+
+    for (int i = 0; i < Preset::numSlots; ++i)
+    {
+        add("amp", i, preset.amps[(size_t) i]);
+        add("cab", i, preset.cabs[(size_t) i]);
+    }
+
+    processor.getEngine().restoreSlots(slots);
+}
+
+void Rig::publishSceneTable()
+{
+    auto table = std::make_unique<SceneTable>();
+    const auto& ids = params::sceneParameterIds();
+
+    for (const auto& id : ids)
+    {
+        const int index = processor.parameterIndex(id);
+
+        if (index < 0 || table->numParameters >= SceneTable::maxParameters)
+            continue;
+
+        const int k = table->numParameters++;
+        table->parameterIndex[(size_t) k] = index;
+        auto* parameter = processor.parameterAt(index);
+
+        for (int scene = 0; scene < Preset::numScenes; ++scene)
+        {
+            const auto& values = preset.scenes[(size_t) scene].values;
+            const auto it = values.find(id);
+            // A scene without this parameter (an older preset) uses the parameter's default.
+            const float plain = it != values.end() ? it->second : parameter->convertFrom0to1(parameter->getDefaultValue());
+            table->plain[(size_t) scene][(size_t) k] = plain;
+            table->normalised[(size_t) scene][(size_t) k] = parameter->convertTo0to1(plain);
+        }
+    }
+
+    for (int scene = 0; scene < Preset::numScenes; ++scene)
+        table->expressionIndex[(size_t) scene] = processor.parameterIndex(preset.scenes[(size_t) scene].expressionTarget);
+
+    processor.publishSceneTable(std::move(table));
+}
+
+//==============================================================================
+bool Rig::loadPresetFile(const juce::File& file, juce::String& error)
+{
+    const auto parsed = library.load(file);
+
+    if (! parsed.preset)
+    {
+        error = parsed.error;
+        return false;
+    }
+
+    loadPreset(*parsed.preset, file);
+    error = parsed.warnings.joinIntoString("\n");
+    return true;
+}
+
+void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
+{
+    preset = newPreset;
+    presetFile = file;
+
+    // The scene table first, so the audio thread switches with the new values.
+    publishSceneTable();
+    applyPresetValues();
+    requestSlots();
+    applyScene(0);
+    processor.bumpStatusVersion();
+}
+
+void Rig::stepPreset(int delta)
+{
+    library.rescan();
+
+    if (library.size() == 0)
+        return;
+
+    const int current = library.indexOfFile(presetFile);
+    const int next = current < 0 ? 0 : (current + delta + library.size()) % library.size();
+    juce::String error;
+    loadPresetFile(library.fileAt(next), error);
+}
+
+void Rig::selectPresetNumber(int number)
+{
+    library.rescan();
+    const int index = library.indexOfNumber(number);
+    juce::String error;
+
+    if (index >= 0)
+        loadPresetFile(library.fileAt(index), error);
+}
+
+void Rig::captureLive(int scene)
+{
+    auto& stored = preset.scenes[(size_t) scene];
+
+    for (const auto& id : params::sceneParameterIds())
+        stored.values[id] = livePlain(id);
+
+    for (const auto& id : params::presetParameterIds())
+        preset.values[id] = livePlain(id);
+
+    auto& engine = processor.getEngine();
+
+    for (int i = 0; i < Preset::numSlots; ++i)
+    {
+        for (auto kind : { SlotKind::amp, SlotKind::cab })
+        {
+            const auto status = engine.getSlotStatus(kind, i);
+            const auto file = status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
+            auto& slot = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+
+            if (file.getFullPathName() != slot.path)
+                slot = { file == juce::File() ? juce::String() : file.getFullPathName(), {}, {} };
+        }
+    }
+}
+
+bool Rig::save(juce::String& error)
+{
+    captureLive(getActiveScene());
+    publishSceneTable();
+
+    if (presetFile == juce::File())
+        return saveAsNew(preset.name, error);
+
+    library.rescan();
+
+    if (preset.number < 0)
+        preset.number = library.nextNumber();
+
+    const bool ok = library.save(preset, presetFile, error);
+    processor.bumpStatusVersion();
+    return ok;
+}
+
+bool Rig::saveAsNew(const juce::String& name, juce::String& error)
+{
+    captureLive(getActiveScene());
+    publishSceneTable();
+    library.rescan();
+
+    preset.name = name.trim().isNotEmpty() ? name.trim() : juce::String("New Preset");
+    preset.number = library.nextNumber();
+    const auto file = library.fileForNewPreset(preset.name);
+
+    if (! library.save(preset, file, error))
+        return false;
+
+    presetFile = file;
+    library.rescan();
+    processor.bumpStatusVersion();
+    return true;
+}
+
+bool Rig::isSceneModified() const
+{
+    const auto& stored = preset.scenes[(size_t) getActiveScene()].values;
+
+    for (const auto& id : params::sceneParameterIds())
+    {
+        const auto it = stored.find(id);
+        const int index = processor.parameterIndex(id);
+
+        if (it == stored.end() || index < 0)
+            continue;
+
+        auto* parameter = processor.parameterAt(index);
+
+        if (std::abs(parameter->getValue() - parameter->convertTo0to1(it->second)) > valueTolerance)
+            return true;
+    }
+
+    return false;
+}
+
+bool Rig::slotsDiffer() const
+{
+    auto& engine = processor.getEngine();
+
+    for (int i = 0; i < Preset::numSlots; ++i)
+    {
+        for (auto kind : { SlotKind::amp, SlotKind::cab })
+        {
+            const auto status = engine.getSlotStatus(kind, i);
+            const auto file = status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
+            const auto& slot = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+
+            if ((file == juce::File() ? juce::String() : file.getFullPathName()) != slot.path)
+                return true;
+        }
+    }
+
+    return false;
+}
+
+bool Rig::isModified() const
+{
+    if (isSceneModified() || slotsDiffer())
+        return true;
+
+    for (const auto& [id, value] : preset.values)
+    {
+        const int index = processor.parameterIndex(id);
+
+        if (index >= 0)
+        {
+            auto* parameter = processor.parameterAt(index);
+
+            if (std::abs(parameter->getValue() - parameter->convertTo0to1(value)) > valueTolerance)
+                return true;
+        }
+    }
+
+    return false;
+}
+
+//==============================================================================
+int Rig::getActiveScene() const
+{
+    return processor.getActiveScene();
+}
+
+void Rig::selectScene(int scene)
+{
+    applyScene(scene);
+    processor.bumpStatusVersion();
+}
+
+void Rig::copyScene(int from, int to)
+{
+    if (from == to)
+        return;
+
+    // Copying the active scene copies what you hear, saved or not.
+    if (from == getActiveScene())
+        captureLive(from);
+
+    const auto name = preset.scenes[(size_t) to].name;
+    preset.scenes[(size_t) to] = preset.scenes[(size_t) from];
+    preset.scenes[(size_t) to].name = name;
+    publishSceneTable();
+    processor.bumpStatusVersion();
+}
+
+void Rig::renameScene(int scene, const juce::String& name)
+{
+    preset.scenes[(size_t) scene].name = name.trim().isNotEmpty() ? name.trim() : "Scene " + juce::String(scene + 1);
+    processor.bumpStatusVersion();
+}
+
+void Rig::setExpressionTarget(int scene, const juce::String& parameterId)
+{
+    preset.scenes[(size_t) scene].expressionTarget = parameterId;
+    publishSceneTable();
+    processor.bumpStatusVersion();
+}
+
+//==============================================================================
+void Rig::setMidiSettings(const MidiSettings& settings)
+{
+    midiSettings = settings;
+    processor.publishMidiSettings(midiSettings);
+    saveGlobalSettings();
+    processor.bumpStatusVersion();
+}
+
+void Rig::addLearnedMapping(const MidiTarget& target, const MidiEvent& event)
+{
+    const auto source = MidiSource::fromEvent(event, true);
+
+    if (! source)
+        return;
+
+    bool parameterIsSwitch = false;
+
+    if (target.kind == MidiTarget::Kind::parameter)
+    {
+        const int index = processor.parameterIndex(target.parameterId);
+        auto* parameter = index >= 0 ? processor.parameterAt(index) : nullptr;
+        parameterIsSwitch = dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr
+                         || dynamic_cast<juce::AudioParameterChoice*>(parameter) != nullptr;
+    }
+
+    auto settings = midiSettings;
+
+    // One control per message and one message per control: remove what the new mapping replaces.
+    std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target || m.source == *source; });
+
+    MidiMapping mapping;
+    mapping.source = *source;
+    mapping.target = target;
+    mapping.mode = defaultModeFor(target, event, parameterIsSwitch);
+    settings.mappings.push_back(mapping);
+    setMidiSettings(settings);
+}
+
+void Rig::removeMappings(const MidiTarget& target)
+{
+    auto settings = midiSettings;
+    std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target; });
+    setMidiSettings(settings);
+}
+
+std::vector<MidiMapping> Rig::mappingsFor(const MidiTarget& target) const
+{
+    std::vector<MidiMapping> result;
+
+    for (const auto& m : midiSettings.mappings)
+        if (m.target == target)
+            result.push_back(m);
+
+    return result;
+}
+
+void Rig::loadGlobalSettings()
+{
+    const auto file = settingsFile();
+
+    if (! file.existsAsFile())
+        return;
+
+    const auto root = juce::JSON::parse(file.loadFileAsString());
+    midiSettings = MidiSettings::fromVar(root.getProperty("midi", {}));
+}
+
+void Rig::saveGlobalSettings() const
+{
+    auto root = std::make_unique<juce::DynamicObject>();
+    root->setProperty("midi", midiSettings.toVar());
+
+    const auto file = settingsFile();
+    file.getParentDirectory().createDirectory();
+    file.replaceWithText(juce::JSON::toString(juce::var(root.release())));
+}
+
+bool Rig::needsSetup() const
+{
+    for (const auto& amp : preset.amps)
+        if (! amp.isEmpty())
+            return false;
+
+    for (int i = 0; i < Preset::numSlots; ++i)
+        if (processor.getEngine().getSlotStatus(SlotKind::amp, i).state != Engine::SlotStatus::State::empty)
+            return false;
+
+    return true;
+}
+
+//==============================================================================
+bool Rig::update()
+{
+    const bool modified = isModified();
+    const int scene = getActiveScene();
+    const bool changed = modified != lastModified || scene != lastScene;
+    lastModified = modified;
+    lastScene = scene;
+    return changed;
+}
+
+juce::ValueTree Rig::toState() const
+{
+    juce::ValueTree state(stateType);
+    state.setProperty(presetJsonProperty, preset.toJson(), nullptr);
+    state.setProperty(presetFileProperty, presetFile.getFullPathName(), nullptr);
+    return state;
+}
+
+void Rig::fromState(const juce::ValueTree& state)
+{
+    if (! state.isValid())
+        return; // an older project: keep the current preset
+
+    const auto parsed = Preset::fromJson(state.getProperty(presetJsonProperty).toString());
+
+    if (! parsed.preset)
+        return;
+
+    preset = *parsed.preset;
+    const auto path = state.getProperty(presetFileProperty).toString();
+    presetFile = juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
+
+    // The live parameter values and the slot files come from the project itself.
+    publishSceneTable();
+    processor.bumpStatusVersion();
+}
+
+} // namespace dsg

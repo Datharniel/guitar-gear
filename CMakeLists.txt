@@ -66,6 +66,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/SlotLoader.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
+    src/plugin/Rig.cpp
     src/plugin/PluginEditor.cpp
     src/ui/DesignSheet.cpp
     src/ui/Painters.cpp)
@@ -197,6 +198,8 @@ if(DSG_BUILD_TESTS)
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
         tests/PresetMidiTests.cpp
+        tests/SceneTests.cpp
+        tests/TestEnvironment.cpp
         tests/ProcessorTests.cpp)
 
     target_link_libraries(dsg_tests PRIVATE

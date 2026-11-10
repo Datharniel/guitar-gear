@@ -3,6 +3,7 @@
 #include "DsgIdentity.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginEditor.h"
+#include "plugin/Rig.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,7 @@ namespace dsg
 namespace
 {
 const juce::Identifier stateVersionProperty { "stateVersion" };
-constexpr int engineUpdateHz = 20;
+constexpr int updateHz = 50;
 } // namespace
 
 PluginProcessor::PluginProcessor()
@@ -22,47 +23,60 @@ PluginProcessor::PluginProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, "DsGuitarGear", params::createLayout())
 {
-    const auto raw = [this](const char* id)
+    for (auto* parameter : juce::AudioProcessor::getParameters())
     {
-        auto* value = parameters.getRawParameterValue(id);
-        jassert(value != nullptr);
-        return value;
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter))
+        {
+            indexById[ranged->getParameterID()] = (int) allParameters.size();
+            allParameters.push_back(ranged);
+            rawValues.push_back(parameters.getRawParameterValue(ranged->getParameterID()));
+        }
+    }
+
+    const auto find = [this](const char* id)
+    {
+        const int index = parameterIndex(id);
+        jassert(index >= 0);
+        return index;
     };
 
-    p.inputChannel = raw(params::id::inputChannel);
-    p.inputGain = raw(params::id::inputGain);
-    p.calibrationOn = raw(params::id::calibrationOn);
-    p.calibrationInputDbu = raw(params::id::calibrationInputDbu);
-    p.gateOn = raw(params::id::gateOn);
-    p.gateThreshold = raw(params::id::gateThreshold);
-    p.gateRelease = raw(params::id::gateRelease);
-    p.gateHysteresis = raw(params::id::gateHysteresis);
-    p.ampSlot = raw(params::id::ampSlot);
-    p.ampGain = raw(params::id::ampGain);
-    p.ampBass = raw(params::id::ampBass);
-    p.ampMiddle = raw(params::id::ampMiddle);
-    p.ampTreble = raw(params::id::ampTreble);
-    p.ampLevel = raw(params::id::ampLevel);
-    p.ampNormalise = raw(params::id::ampNormalise);
-    p.cabSlot = raw(params::id::cabSlot);
-    p.cabOn = raw(params::id::cabOn);
-    p.cabHighPass = raw(params::id::cabHighPass);
-    p.cabLowPass = raw(params::id::cabLowPass);
-    p.cabLevel = raw(params::id::cabLevel);
-    p.outputVolume = raw(params::id::outputVolume);
-    p.tunerOn = raw(params::id::tunerOn);
-    p.tunerMute = raw(params::id::tunerMute);
+    namespace id = params::id;
+    idx = { find(id::inputChannel), find(id::inputGain), find(id::calibrationOn), find(id::calibrationInputDbu),
+            find(id::gateOn), find(id::gateThreshold), find(id::gateRelease), find(id::gateHysteresis),
+            find(id::ampSlot), find(id::ampGain), find(id::ampBass), find(id::ampMiddle), find(id::ampTreble),
+            find(id::ampLevel), find(id::ampNormalise),
+            find(id::cabSlot), find(id::cabOn), find(id::cabHighPass), find(id::cabLowPass), find(id::cabLevel),
+            find(id::outputVolume), find(id::scene), find(id::tunerOn), find(id::tunerMute) };
+
+    overrides.resize(numParameters());
 
     // NAM registers its architectures at static-initialisation time; if linking dropped
     // them, every capture would fail to load. Catch that build problem early.
     jassert(namArchitecturesRegistered());
 
-    startTimerHz(engineUpdateHz);
+    rig = std::make_unique<Rig>(*this);
+    rig->initialiseForNewInstance();
+
+    startTimerHz(updateHz);
 }
 
 PluginProcessor::~PluginProcessor()
 {
     stopTimer();
+    rig.reset();
+
+    // Audio has stopped: free anything still in the hand-over queues.
+    while (auto table = sceneTablesIn.pop())
+        delete *table;
+
+    while (auto table = sceneTablesOut.pop())
+        delete *table;
+
+    while (auto table = midiTablesIn.pop())
+        delete *table;
+
+    while (auto table = midiTablesOut.pop())
+        delete *table;
 }
 
 const juce::String PluginProcessor::getName() const
@@ -70,10 +84,64 @@ const juce::String PluginProcessor::getName() const
     return juce::CharPointer_UTF8(identity::pluginName);
 }
 
+int PluginProcessor::parameterIndex(const juce::String& id) const
+{
+    const auto it = indexById.find(id);
+    return it != indexById.end() ? it->second : -1;
+}
+
+int PluginProcessor::getActiveScene() const noexcept
+{
+    return juce::jlimit(0, params::numScenes - 1, juce::roundToInt(rawValues[(size_t) idx.scene]->load()) - 1);
+}
+
+//==============================================================================
+void PluginProcessor::publishSceneTable(std::unique_ptr<SceneTable> table)
+{
+    while (auto old = sceneTablesOut.pop())
+        delete *old;
+
+    if (sceneTablesIn.push(table.get()))
+        table.release(); // otherwise the queue is full (audio stopped for long): keep the current table
+}
+
+void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
+{
+    while (auto old = midiTablesOut.pop())
+        delete *old;
+
+    auto table = std::make_unique<MidiRouter::Table>(MidiRouter::compile(
+        settings,
+        [this](const juce::String& id) { return parameterIndex(id); },
+        [this](const juce::String& id)
+        {
+            const int index = parameterIndex(id);
+            return index >= 0
+                && (dynamic_cast<juce::AudioParameterBool*>(parameterAt(index)) != nullptr
+                    || dynamic_cast<juce::AudioParameterChoice*>(parameterAt(index)) != nullptr
+                    || dynamic_cast<juce::AudioParameterInt*>(parameterAt(index)) != nullptr);
+        }));
+
+    if (midiTablesIn.push(table.get()))
+        table.release();
+}
+
+void PluginProcessor::startMidiLearn(const MidiTarget& target)
+{
+    learnTarget = target;
+
+    while (learnedEvents.pop())
+    {
+    }
+
+    learning.store(true, std::memory_order_release);
+}
+
 //==============================================================================
 void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     // Everything the audio thread needs is allocated here.
+    currentSampleRate = sampleRate;
     preparedBlockSize = juce::jmax(16, maximumExpectedSamplesPerBlock);
     engine.prepare(sampleRate, preparedBlockSize);
     limiter.prepare(sampleRate);
@@ -104,38 +172,124 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 }
 
 //==============================================================================
+float PluginProcessor::value(int index) const noexcept
+{
+    float overridden = 0.0f;
+    return overrides.get(index, overridden) ? overridden : rawValues[(size_t) index]->load(std::memory_order_relaxed);
+}
+
 Engine::Settings PluginProcessor::readSettings() const noexcept
 {
-    const auto on = [](const std::atomic<float>* value) { return value->load(std::memory_order_relaxed) > 0.5f; };
-    const auto get = [](const std::atomic<float>* value) { return value->load(std::memory_order_relaxed); };
+    const auto on = [this](int index) { return value(index) > 0.5f; };
 
     Engine::Settings s;
-    s.inputGainDb = get(p.inputGain);
+    s.inputGainDb = value(idx.inputGain);
 
-    s.gate.enabled = on(p.gateOn);
-    s.gate.thresholdDb = get(p.gateThreshold);
-    s.gate.releaseMs = get(p.gateRelease);
-    s.gate.hysteresisDb = get(p.gateHysteresis);
+    s.gate.enabled = on(idx.gateOn);
+    s.gate.thresholdDb = value(idx.gateThreshold);
+    s.gate.releaseMs = value(idx.gateRelease);
+    s.gate.hysteresisDb = value(idx.gateHysteresis);
 
-    s.amp.activeSlot = juce::roundToInt(get(p.ampSlot));
-    s.amp.gainDb = get(p.ampGain);
-    s.amp.bass = get(p.ampBass);
-    s.amp.middle = get(p.ampMiddle);
-    s.amp.treble = get(p.ampTreble);
-    s.amp.levelDb = get(p.ampLevel);
-    s.amp.normalise = on(p.ampNormalise);
-    s.amp.calibrate = on(p.calibrationOn);
-    s.amp.interfaceInputDbu = get(p.calibrationInputDbu);
+    s.amp.activeSlot = juce::roundToInt(value(idx.ampSlot));
+    s.amp.gainDb = value(idx.ampGain);
+    s.amp.bass = value(idx.ampBass);
+    s.amp.middle = value(idx.ampMiddle);
+    s.amp.treble = value(idx.ampTreble);
+    s.amp.levelDb = value(idx.ampLevel);
+    s.amp.normalise = on(idx.ampNormalise);
+    s.amp.calibrate = on(idx.calibrationOn);
+    s.amp.interfaceInputDbu = value(idx.calibrationInputDbu);
 
-    s.cab.activeSlot = juce::roundToInt(get(p.cabSlot));
-    s.cab.enabled = on(p.cabOn);
-    s.cab.highPassHz = get(p.cabHighPass);
-    s.cab.lowPassHz = get(p.cabLowPass);
-    s.cab.levelDb = get(p.cabLevel);
+    s.cab.activeSlot = juce::roundToInt(value(idx.cabSlot));
+    s.cab.enabled = on(idx.cabOn);
+    s.cab.highPassHz = value(idx.cabHighPass);
+    s.cab.lowPassHz = value(idx.cabLowPass);
+    s.cab.levelDb = value(idx.cabLevel);
 
-    s.outputVolumeDb = get(p.outputVolume);
-    s.muted = on(p.tunerOn) && on(p.tunerMute);
+    s.outputVolumeDb = value(idx.outputVolume);
+    s.muted = on(idx.tunerOn) && on(idx.tunerMute);
     return s;
+}
+
+void PluginProcessor::setFromAudioThread(int index, float normalised) noexcept
+{
+    normalised = juce::jlimit(0.0f, 1.0f, normalised);
+    overrides.set(index, allParameters[(size_t) index]->convertFrom0to1(normalised), normalised);
+}
+
+void PluginProcessor::switchSceneFromAudioThread(int scene) noexcept
+{
+    scene = juce::jlimit(0, params::numScenes - 1, scene);
+    audioScene = scene;
+
+    // Every scene value takes effect on this block; the message thread then updates the parameters.
+    if (const auto* table = audioSceneTable.get())
+        for (int k = 0; k < table->numParameters; ++k)
+            overrides.set(table->parameterIndex[(size_t) k], table->plain[(size_t) scene][(size_t) k],
+                          table->normalised[(size_t) scene][(size_t) k]);
+
+    const float sceneValue = (float) (scene + 1);
+    overrides.set(idx.scene, sceneValue, allParameters[(size_t) idx.scene]->convertTo0to1(sceneValue));
+}
+
+void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
+{
+    using Type = MidiRouter::Action::Type;
+
+    switch (action.type)
+    {
+        case Type::selectScene: switchSceneFromAudioThread(action.index); break;
+        case Type::nextScene: switchSceneFromAudioThread((audioScene + 1) % params::numScenes); break;
+        case Type::previousScene: switchSceneFromAudioThread((audioScene + params::numScenes - 1) % params::numScenes); break;
+
+        case Type::nextPreset:
+        case Type::previousPreset:
+        case Type::selectPreset:
+            messageActions.push(action); // loads files: the message thread does it
+            break;
+
+        case Type::setParameter: setFromAudioThread(action.index, action.value); break;
+
+        case Type::toggleParameter:
+        {
+            const auto* parameter = allParameters[(size_t) action.index];
+            const float normalised = parameter->convertTo0to1(value(action.index));
+            setFromAudioThread(action.index, normalised > 0.5f ? 0.0f : 1.0f);
+            break;
+        }
+
+        case Type::setExpression:
+            if (audioSceneTable != nullptr)
+                if (const int target = audioSceneTable->expressionIndex[(size_t) audioScene]; target >= 0)
+                    setFromAudioThread(target, action.value);
+            break;
+
+        case Type::toggleTuner: setFromAudioThread(idx.tunerOn, value(idx.tunerOn) > 0.5f ? 0.0f : 1.0f); break;
+        case Type::setTuner: setFromAudioThread(idx.tunerOn, action.value); break;
+    }
+}
+
+void PluginProcessor::handleMidi(const juce::MidiBuffer& midi) noexcept
+{
+    const double blockStartMs = 1000.0 * (double) samplePosition / currentSampleRate;
+
+    for (const auto metadata : midi)
+    {
+        const auto event = MidiEvent::fromMessage(metadata.getMessage(), samplePosition + metadata.samplePosition);
+        midiMonitor.push(event);
+
+        // While learning, the first usable message becomes the mapping and does nothing else.
+        if (learning.load(std::memory_order_acquire) && MidiSource::fromEvent(event).has_value()
+            && event.type != MidiEvent::Type::noteOff)
+        {
+            learnedEvents.push(event);
+            learning.store(false, std::memory_order_release);
+            continue;
+        }
+
+        router.process(event, blockStartMs + 1000.0 * metadata.samplePosition / currentSampleRate,
+                       [this](const MidiRouter::Action& action) { handleAction(action); });
+    }
 }
 
 void PluginProcessor::storePeak(std::atomic<float>& target, float blockPeak) noexcept
@@ -154,10 +308,40 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     const int numInputs = getTotalNumInputChannels();
     const int numOutputs = getTotalNumOutputChannels();
 
-    // MIDI: everything goes to the monitor. Nothing is passed on (no MIDI output).
-    for (const auto metadata : midi)
-        midiMonitor.push(MidiEvent::fromMessage(metadata.getMessage(), samplePosition + metadata.samplePosition));
+    // New scene tables and MIDI mappings from the message thread; old ones go back to be freed there.
+    while (auto table = sceneTablesIn.pop())
+    {
+        if (audioSceneTable != nullptr && ! sceneTablesOut.push(audioSceneTable.get()))
+        {
+            sceneTablesOut.push(*table); // nowhere to return the old one: keep it, drop the new one
+            break;
+        }
 
+        audioSceneTable.release();
+        audioSceneTable.reset(*table);
+    }
+
+    while (auto table = midiTablesIn.pop())
+    {
+        router.setTable(**table);
+        midiTablesOut.push(*table); // never fails in practice: the message thread empties it before publishing
+    }
+
+    // The scene parameter changed without us (host automation, REAPER's Learn): switch now.
+    if (! overrides.isActive(idx.scene))
+    {
+        const int requested = juce::jlimit(0, params::numScenes - 1, juce::roundToInt(rawValues[(size_t) idx.scene]->load()) - 1);
+
+        if (requested != audioScene)
+        {
+            if (requested == expectedScene.load(std::memory_order_acquire))
+                audioScene = requested; // the message thread already applied this scene's values
+            else
+                switchSceneFromAudioThread(requested);
+        }
+    }
+
+    handleMidi(midi);
     midi.clear();
     samplePosition += numSamples;
 
@@ -174,7 +358,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     else if (numInputs >= 2)
     {
-        switch ((params::InputChannel) juce::roundToInt(p.inputChannel->load(std::memory_order_relaxed)))
+        switch ((params::InputChannel) juce::roundToInt(value(idx.inputChannel)))
         {
             case params::InputChannel::first:
                 break;
@@ -238,8 +422,43 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 //==============================================================================
 void PluginProcessor::updateFromEngine()
 {
-    if (engine.update())
-        slotStatusVersion.fetch_add(1, std::memory_order_relaxed);
+    bool changed = engine.update();
+
+    // MIDI-driven parameter changes: make them real so the host and the UI see them.
+    changed = overrides.drain([this](int index, float normalised)
+    {
+        auto* parameter = allParameters[(size_t) index];
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(normalised);
+        parameter->endChangeGesture();
+    }) || changed;
+
+    // Requests only the message thread can do (presets load files).
+    while (auto action = messageActions.pop())
+    {
+        using Type = MidiRouter::Action::Type;
+
+        if (action->type == Type::nextPreset)
+            rig->stepPreset(1);
+        else if (action->type == Type::previousPreset)
+            rig->stepPreset(-1);
+        else if (action->type == Type::selectPreset)
+            rig->selectPresetNumber(action->index);
+
+        changed = true;
+    }
+
+    while (auto event = learnedEvents.pop())
+    {
+        rig->addLearnedMapping(learnTarget, *event);
+        changed = true;
+    }
+
+    if (rig->update())
+        changed = true;
+
+    if (changed)
+        bumpStatusVersion();
 
     const int latency = engine.getLatencySamples();
 
@@ -260,6 +479,9 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     state.removeChild(state.getChildWithName(Engine::slotsTreeType), nullptr);
     state.appendChild(engine.saveSlots(), nullptr);
 
+    state.removeChild(state.getChildWithName(Rig::stateType), nullptr);
+    state.appendChild(rig->toState(), nullptr);
+
     if (const auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -277,12 +499,22 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // Version 1 states have no slots; restoring an empty list clears them, as it should.
     const auto slots = state.getChildWithName(Engine::slotsTreeType);
     state.removeChild(slots, nullptr);
+    const auto rigState = state.getChildWithName(Rig::stateType);
+    state.removeChild(rigState, nullptr);
+
+    // The preset (with its scenes) first, so the audio thread has the right scene table
+    // before it sees the restored scene parameter.
+    rig->fromState(rigState);
+
+    const auto sceneEntry = state.getChildWithProperty("id", params::id::scene);
+    const int restoredScene = juce::jlimit(1, params::numScenes, (int) sceneEntry.getProperty("value", 1)) - 1;
+    setSceneChangeFromMessageThread(restoredScene);
 
     // Parameters missing from an older state keep their current values,
     // because replaceState only touches the parameters it finds.
     parameters.replaceState(state);
     engine.restoreSlots(slots.isValid() ? slots : juce::ValueTree(Engine::slotsTreeType));
-    slotStatusVersion.fetch_add(1, std::memory_order_relaxed);
+    bumpStatusVersion();
 }
 
 } // namespace dsg

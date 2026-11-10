@@ -24,6 +24,7 @@ struct Scene
 {
     juce::String name;
     std::map<juce::String, float> values; // parameter ID -> plain (denormalised) value
+    juce::String expressionTarget;        // parameter the expression pedal drives in this scene (empty = none)
 
     bool operator==(const Scene&) const = default;
 };

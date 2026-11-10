@@ -3,29 +3,40 @@
 #include "dsp/NoiseGate.h"
 #include "dsp/OutputGuard.h"
 #include "engine/Engine.h"
+#include "engine/MidiMapping.h"
 #include "engine/MidiMonitor.h"
+#include "engine/ParameterOverrides.h"
+#include "engine/SceneTable.h"
+#include "engine/SpscQueue.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
 #include <cstdint>
+#include <map>
+#include <memory>
 
 namespace dsg
 {
+
+class Rig;
 
 /**
     The plugin's AudioProcessor.
 
     Signal flow: chosen input channel -> Engine (gain, tuner, gate, amp, cab,
     volume) -> every output channel -> safety limiter -> output guard.
-    Incoming MIDI goes to the MIDI monitor and is then discarded.
+
+    MIDI: every message goes to the monitor, then to the MidiRouter, which can
+    switch scenes on the next block (through ParameterOverrides), change
+    parameters, or ask the message thread to change presets.
 */
 class PluginProcessor final : public juce::AudioProcessor,
                               private juce::Timer
 {
 public:
     /** Bumped when the saved-state format changes. Old states must still load. */
-    static constexpr int stateVersion = 2;
+    static constexpr int stateVersion = 3;
 
     PluginProcessor();
     ~PluginProcessor() override;
@@ -61,64 +72,74 @@ public:
     //==========================================================================
     juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
     Engine& getEngine() noexcept { return engine; }
+    Rig& getRig() noexcept { return *rig; }
     MidiMonitorQueue& getMidiMonitorQueue() noexcept { return midiMonitor; }
 
+    /** Index of a parameter by ID, or -1. */
+    int parameterIndex(const juce::String& id) const;
+    juce::RangedAudioParameter* parameterAt(int index) const { return allParameters[(size_t) index]; }
+    int numParameters() const noexcept { return (int) allParameters.size(); }
+
+    /** Message thread: the scenes of the current preset, for the audio thread. */
+    void publishSceneTable(std::unique_ptr<SceneTable> table);
+
+    /** Message thread: the compiled MIDI mappings, for the audio thread. */
+    void publishMidiSettings(const MidiSettings& settings);
+
     /**
-        Message thread: applies finished loads, retries failed ones and reports
-        latency changes to the host. Runs on a timer; tests call it directly.
+        Message thread: announces that the message thread itself is switching to
+        `scene`, so the audio thread does not re-apply it when it sees the change.
+    */
+    void setSceneChangeFromMessageThread(int scene) noexcept { expectedScene.store(scene, std::memory_order_release); }
+
+    /** The scene the scene parameter currently selects (0-based). */
+    int getActiveScene() const noexcept;
+
+    /** Message thread: the next MIDI message will be mapped to `target`. */
+    void startMidiLearn(const MidiTarget& target);
+    void cancelMidiLearn() noexcept { learning.store(false, std::memory_order_release); }
+    bool isLearningMidi() const noexcept { return learning.load(std::memory_order_acquire); }
+
+    /**
+        Message thread: applies MIDI-driven parameter changes, finished loads,
+        preset requests and latency changes. Runs on a timer; tests call it directly.
     */
     void updateFromEngine();
 
-    /** Increases whenever a slot's status changes, so the UI knows to refresh. */
-    int getSlotStatusVersion() const noexcept { return slotStatusVersion.load(std::memory_order_relaxed); }
+    /** Increases whenever something the UI shows changes (slots, presets, scenes, mappings). */
+    int getStatusVersion() const noexcept { return statusVersion.load(std::memory_order_relaxed); }
+    void bumpStatusVersion() noexcept { statusVersion.fetch_add(1, std::memory_order_relaxed); }
 
-    /** Peak levels since the last call (linear gain). Message thread. */
     float takeInputPeak() noexcept { return inputPeak.exchange(0.0f, std::memory_order_relaxed); }
     float takeOutputPeak() noexcept { return outputPeak.exchange(0.0f, std::memory_order_relaxed); }
-
-    /** True once if the output guard silenced a block since the last call. Message thread. */
     bool takeOutputFault() noexcept { return outputFault.exchange(false, std::memory_order_relaxed); }
-
-    /** Share of the available time spent in processBlock (0..1, smoothed). */
     double getCpuLoad() const noexcept { return loadMeasurer.getLoadAsProportion(); }
-
-    /** Safety limiter gain reduction in dB (0 when idle). */
     float getLimiterReductionDb() const noexcept { return limiterReduction.load(std::memory_order_relaxed); }
 
 private:
-    struct ParameterPointers
+    struct Indices
     {
-        std::atomic<float>* inputChannel = nullptr;
-        std::atomic<float>* inputGain = nullptr;
-        std::atomic<float>* calibrationOn = nullptr;
-        std::atomic<float>* calibrationInputDbu = nullptr;
-        std::atomic<float>* gateOn = nullptr;
-        std::atomic<float>* gateThreshold = nullptr;
-        std::atomic<float>* gateRelease = nullptr;
-        std::atomic<float>* gateHysteresis = nullptr;
-        std::atomic<float>* ampSlot = nullptr;
-        std::atomic<float>* ampGain = nullptr;
-        std::atomic<float>* ampBass = nullptr;
-        std::atomic<float>* ampMiddle = nullptr;
-        std::atomic<float>* ampTreble = nullptr;
-        std::atomic<float>* ampLevel = nullptr;
-        std::atomic<float>* ampNormalise = nullptr;
-        std::atomic<float>* cabSlot = nullptr;
-        std::atomic<float>* cabOn = nullptr;
-        std::atomic<float>* cabHighPass = nullptr;
-        std::atomic<float>* cabLowPass = nullptr;
-        std::atomic<float>* cabLevel = nullptr;
-        std::atomic<float>* outputVolume = nullptr;
-        std::atomic<float>* tunerOn = nullptr;
-        std::atomic<float>* tunerMute = nullptr;
+        int inputChannel, inputGain, calibrationOn, calibrationInputDbu;
+        int gateOn, gateThreshold, gateRelease, gateHysteresis;
+        int ampSlot, ampGain, ampBass, ampMiddle, ampTreble, ampLevel, ampNormalise;
+        int cabSlot, cabOn, cabHighPass, cabLowPass, cabLevel;
+        int outputVolume, scene, tunerOn, tunerMute;
     };
 
     void timerCallback() override { updateFromEngine(); }
     Engine::Settings readSettings() const noexcept;
+    float value(int index) const noexcept;
+    void setFromAudioThread(int index, float normalised) noexcept;
+    void switchSceneFromAudioThread(int scene) noexcept;
+    void handleMidi(const juce::MidiBuffer& midi) noexcept;
+    void handleAction(const MidiRouter::Action& action) noexcept;
     static void storePeak(std::atomic<float>& target, float blockPeak) noexcept;
 
     juce::AudioProcessorValueTreeState parameters;
-    ParameterPointers p;
+    std::vector<juce::RangedAudioParameter*> allParameters;
+    std::vector<std::atomic<float>*> rawValues;
+    std::map<juce::String, int> indexById;
+    Indices idx {};
 
     Engine engine;
     SafetyLimiter limiter;
@@ -126,13 +147,29 @@ private:
     MidiMonitorQueue midiMonitor;
     juce::AudioProcessLoadMeasurer loadMeasurer;
 
+    // Scenes and MIDI (audio-thread side)
+    ParameterOverrides overrides;
+    SpscQueue<SceneTable*, 8> sceneTablesIn, sceneTablesOut;
+    SpscQueue<MidiRouter::Table*, 8> midiTablesIn, midiTablesOut;
+    std::unique_ptr<SceneTable> audioSceneTable;
+    MidiRouter router;
+    int audioScene = 0;
+    std::atomic<int> expectedScene { -1 };
+    std::atomic<bool> learning { false };
+    SpscQueue<MidiEvent, 16> learnedEvents;
+    SpscQueue<MidiRouter::Action, 64> messageActions;
+
+    std::unique_ptr<Rig> rig;
+    MidiTarget learnTarget;
+
+    double currentSampleRate = 48000.0;
     int preparedBlockSize = 0;
     std::int64_t samplePosition = 0;
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<float> outputPeak { 0.0f };
     std::atomic<bool> outputFault { false };
     std::atomic<float> limiterReduction { 0.0f };
-    std::atomic<int> slotStatusVersion { 0 };
+    std::atomic<int> statusVersion { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
 };

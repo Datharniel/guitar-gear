@@ -86,6 +86,10 @@ juce::String Preset::toJson() const
         auto object = std::make_unique<juce::DynamicObject>();
         object->setProperty("name", scene.name);
         object->setProperty("values", valuesToVar(scene.values));
+
+        if (scene.expressionTarget.isNotEmpty())
+            object->setProperty("expression", scene.expressionTarget);
+
         sceneArray.add(juce::var(object.release()));
     }
 
@@ -144,10 +148,11 @@ PresetParseResult Preset::fromJson(const juce::String& json)
             preset.scenes[(size_t) i].name = v.getProperty("name", "Scene " + juce::String(i + 1)).toString();
             preset.scenes[(size_t) i].values = valuesFromVar(v.getProperty("values", {}), result.warnings,
                                                              "Scene " + juce::String(i + 1));
+            preset.scenes[(size_t) i].expressionTarget = v.getProperty("expression", {}).toString();
         }
 
         for (int i = sceneArray->size(); i < numScenes; ++i)
-            preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[0].values };
+            preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[0].values, {} };
     }
 
     const auto readSlots = [](const juce::var& v, std::array<SlotFile, numSlots>& slots)
@@ -172,14 +177,14 @@ Preset Preset::starterRig()
     preset.values = { { params::id::inputGain, 0.0f }, { params::id::outputVolume, 0.0f }, { params::id::ampNormalise, 1.0f } };
 
     // Distortion: amp A, gate on and fairly tight, slight low cut for a tight low end.
-    preset.scenes[0] = { "Distortion", sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f) };
+    preset.scenes[0] = { "Distortion", sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f), {} };
     // Clean: amp B, gate off, cab filters off.
-    preset.scenes[1] = { "Clean", sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f) };
+    preset.scenes[1] = { "Clean", sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f), {} };
     // Ambient Clean: the same clean amp; chorus, delay and long reverb arrive with the pedals.
-    preset.scenes[2] = { "Ambient Clean", sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f) };
+    preset.scenes[2] = { "Ambient Clean", sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f), {} };
 
     for (int i = 3; i < numScenes; ++i)
-        preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values };
+        preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values, {} };
 
     preset.pedalboard = juce::var(juce::Array<juce::var>());
     return preset;

@@ -29,6 +29,11 @@ struct Harness
 
     Harness(const Layout& layout, double sampleRate, int maxBlock)
     {
+        // A new instance starts on the starter rig (gate and cab filters on in the Distortion scene).
+        // These tests measure the clean path, so every parameter goes back to its default.
+        for (auto* parameter : processor.juce::AudioProcessor::getParameters())
+            parameter->setValueNotifyingHost(parameter->getDefaultValue());
+
         REQUIRE(processor.setBusesLayout(layout));
         processor.setRateAndBufferSizeDetails(sampleRate, maxBlock);
         processor.prepareToPlay(sampleRate, maxBlock);

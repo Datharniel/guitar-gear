@@ -1,0 +1,281 @@
+#include "TestHelpers.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <numbers>
+
+namespace
+{
+
+namespace id = dsg::params::id;
+
+/** A prepared processor on a known preset: scene 1 at 0 dB amp level, scene 2 at -24 dB. */
+struct Rig
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    dsg::PluginProcessor processor;
+    double phase = 0.0;
+
+    Rig()
+    {
+        auto preset = dsg::Preset::starterRig();
+        preset.name = "Test";
+
+        for (auto& scene : preset.scenes)
+        {
+            scene.values[id::gateOn] = 0.0f;
+            scene.values[id::cabHighPass] = 20.0f;
+            scene.values[id::cabLowPass] = 20000.0f;
+            scene.values[id::ampLevel] = 0.0f;
+            scene.values[id::ampBass] = 5.0f;   // flat tone stack in every scene, so only the level differs
+            scene.values[id::ampMiddle] = 5.0f;
+            scene.values[id::ampTreble] = 5.0f;
+        }
+
+        preset.scenes[1].values[id::ampLevel] = -24.0f;
+        preset.scenes[2].values[id::ampGain] = 7.0f;
+        processor.getRig().loadPreset(preset, {});
+        processor.prepareToPlay(48000.0, 128);
+        processor.updateFromEngine();
+    }
+
+    /** Runs one block of a 220 Hz tone with optional MIDI at the start; returns the block's RMS in dB. */
+    float block(const juce::MidiMessage* message = nullptr)
+    {
+        juce::AudioBuffer<float> buffer(2, 128);
+
+        for (int i = 0; i < 128; ++i)
+        {
+            buffer.setSample(0, i, 0.25f * (float) std::sin(phase));
+            phase += 2.0 * std::numbers::pi * 220.0 / 48000.0;
+        }
+
+        juce::MidiBuffer midi;
+
+        if (message != nullptr)
+            midi.addEvent(*message, 0);
+
+        processor.processBlock(buffer, midi);
+        return juce::Decibels::gainToDecibels(buffer.getRMSLevel(0, 0, 128), -200.0f);
+    }
+
+    float plain(const char* parameterId)
+    {
+        auto* parameter = processor.getParameters().getParameter(parameterId);
+        return parameter->convertFrom0to1(parameter->getValue());
+    }
+
+    void setPlain(const char* parameterId, float value)
+    {
+        auto* parameter = processor.getParameters().getParameter(parameterId);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+    }
+
+    /** RMS in dB over several blocks (whole cycles of the tone, so the phase does not matter). */
+    float level(int blocks = 40)
+    {
+        double sum = 0.0;
+
+        for (int b = 0; b < blocks; ++b)
+            sum += std::pow(10.0, block() / 10.0);
+
+        return (float) (10.0 * std::log10(sum / blocks));
+    }
+
+    /** Waits past the MIDI duplicate filter (100 ms) by running audio. */
+    void wait(int milliseconds)
+    {
+        for (int i = 0; i < milliseconds * 48 / 128 + 1; ++i)
+            block();
+    }
+};
+
+} // namespace
+
+TEST_CASE("Program Change switches the scene on the next block, then the host sees it", "[scenes][midi]")
+{
+    Rig rig;
+
+    for (int i = 0; i < 20; ++i)
+        rig.block();
+
+    const float before = rig.level();
+    const auto programChange = juce::MidiMessage::programChange(1, 1); // PC 1 -> scene 2
+    rig.block(&programChange);
+
+    // The level ramps over 20 ms (about 8 blocks); after that it is 24 dB down.
+    for (int i = 0; i < 10; ++i)
+        rig.block();
+
+    REQUIRE(rig.level() - before == Catch::Approx(-24.0f).margin(0.2));
+
+    // Before the message thread runs, the parameters still show scene 1...
+    REQUIRE(rig.processor.getActiveScene() == 0);
+
+    // ...and after it, the host and the UI see scene 2 and its values.
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 1);
+    REQUIRE(rig.plain(id::ampLevel) == Catch::Approx(-24.0f).margin(1.0e-4));
+    REQUIRE_FALSE(rig.processor.getRig().isSceneModified());
+}
+
+TEST_CASE("The host changing the scene parameter (REAPER Learn, automation) switches scenes", "[scenes]")
+{
+    Rig rig;
+    rig.block();
+    rig.setPlain(id::scene, 3.0f); // as the host would
+    rig.block();
+    rig.processor.updateFromEngine();
+
+    REQUIRE(rig.processor.getActiveScene() == 2);
+    REQUIRE(rig.plain(id::ampGain) == Catch::Approx(7.0f).margin(1.0e-4));
+}
+
+TEST_CASE("Selecting a scene in the UI applies it and discards unsaved changes", "[scenes]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+
+    rig.setPlain(id::ampBass, 8.0f);
+    REQUIRE(r.isSceneModified());
+    REQUIRE(r.isModified());
+
+    r.selectScene(1);
+    rig.block();
+    rig.processor.updateFromEngine();
+    r.selectScene(0);
+    rig.block();
+    rig.processor.updateFromEngine();
+
+    REQUIRE(rig.plain(id::ampBass) == Catch::Approx(5.0f).margin(1.0e-4)); // the change to scene 1 was not saved
+    REQUIRE_FALSE(r.isSceneModified());
+}
+
+TEST_CASE("Saving a scene writes the preset; copying and renaming scenes", "[scenes][preset]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+
+    rig.setPlain(id::ampTreble, 7.5f);
+    juce::String error;
+    REQUIRE(r.saveAsNew("Saved Rig", error));
+    REQUIRE(error.isEmpty());
+    REQUIRE(r.getPresetFile().existsAsFile());
+    REQUIRE_FALSE(r.isModified());
+
+    const auto saved = dsg::Preset::fromJson(r.getPresetFile().loadFileAsString());
+    REQUIRE(saved.preset->scenes[0].values.at(id::ampTreble) == Catch::Approx(7.5f).margin(1.0e-4));
+
+    r.copyScene(0, 4);
+    r.renameScene(4, "Lead");
+    REQUIRE(r.getPreset().scenes[4].values.at(id::ampTreble) == Catch::Approx(7.5f).margin(1.0e-4));
+    REQUIRE(r.getPreset().scenes[4].name == "Lead");
+
+    rig.setPlain(id::ampTreble, 6.0f);
+    REQUIRE(r.save(error));
+    REQUIRE(dsg::Preset::fromJson(r.getPresetFile().loadFileAsString()).preset->scenes[0].values.at(id::ampTreble) == Catch::Approx(6.0f).margin(1.0e-4));
+    r.getPresetFile().deleteFile();
+}
+
+TEST_CASE("MIDI Learn: a controller that only sends CC 24 = 0 selects a scene", "[scenes][midi]")
+{
+    Rig rig;
+    rig.processor.startMidiLearn({ dsg::MidiTarget::Kind::scene, 2, {} });
+
+    const auto cc = juce::MidiMessage::controllerEvent(1, 24, 0);
+    rig.block(&cc);
+    REQUIRE_FALSE(rig.processor.isLearningMidi());
+    REQUIRE(rig.processor.getActiveScene() == 0); // the learning message does nothing else
+
+    rig.processor.updateFromEngine(); // creates and publishes the mapping
+    const auto mappings = rig.processor.getRig().mappingsFor({ dsg::MidiTarget::Kind::scene, 2, {} });
+    REQUIRE(mappings.size() == 1);
+    REQUIRE(mappings[0].source.type == dsg::MidiSource::Type::controlChange);
+    REQUIRE(mappings[0].source.number == 24);
+    REQUIRE(mappings[0].mode == dsg::SwitchMode::anyMessage);
+
+    rig.wait(150);
+    rig.block(&cc);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 2);
+
+    rig.processor.getRig().removeMappings({ dsg::MidiTarget::Kind::scene, 2, {} });
+    REQUIRE(rig.processor.getRig().getMidiSettings().mappings.empty());
+}
+
+TEST_CASE("MIDI Learn on a toggle: press and release from a momentary footswitch toggles once", "[scenes][midi]")
+{
+    Rig rig;
+    REQUIRE(rig.plain(id::gateOn) == 0.0f);
+    rig.processor.startMidiLearn({ dsg::MidiTarget::Kind::parameter, 0, id::gateOn });
+
+    const auto press = juce::MidiMessage::controllerEvent(1, 20, 127);
+    const auto release = juce::MidiMessage::controllerEvent(1, 20, 0);
+    rig.block(&press);
+    rig.processor.updateFromEngine();
+    rig.block(&release);
+
+    rig.wait(150);
+    rig.block(&press);
+    rig.block(&release);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain(id::gateOn) == 1.0f);
+
+    rig.processor.getRig().removeMappings({ dsg::MidiTarget::Kind::parameter, 0, id::gateOn });
+}
+
+TEST_CASE("Program Change can select presets by number", "[scenes][preset][midi]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    juce::String error;
+
+    auto second = dsg::Preset::starterRig();
+    second.name = "Number One";
+    second.number = 1;
+    auto& library = r.getLibrary();
+    const auto file = library.fileForNewPreset(second.name);
+    REQUIRE(library.save(second, file, error));
+
+    auto settings = r.getMidiSettings();
+    settings.programChangeSelectsPresets = true;
+    r.setMidiSettings(settings);
+    rig.processor.updateFromEngine();
+
+    const auto pc = juce::MidiMessage::programChange(1, 1);
+    rig.block(&pc);
+    rig.processor.updateFromEngine();
+    REQUIRE(r.getPreset().name == "Number One");
+
+    settings.programChangeSelectsPresets = false;
+    r.setMidiSettings(settings);
+    file.deleteFile();
+}
+
+TEST_CASE("The project state keeps the preset, its scenes and the active scene", "[scenes][state]")
+{
+    juce::MemoryBlock saved;
+
+    {
+        Rig rig;
+        rig.processor.getRig().renameScene(3, "Solo");
+        rig.processor.getRig().selectScene(3);
+        rig.setPlain(id::ampGain, 4.0f); // an unsaved change: the project keeps it too
+        rig.processor.getStateInformation(saved);
+    }
+
+    Rig restored;
+    restored.processor.setStateInformation(saved.getData(), (int) saved.getSize());
+    restored.block();
+    restored.processor.updateFromEngine();
+
+    REQUIRE(restored.processor.getActiveScene() == 3);
+    REQUIRE(restored.processor.getRig().getPreset().scenes[3].name == "Solo");
+    REQUIRE(restored.processor.getRig().getPreset().name == "Test");
+    REQUIRE(restored.plain(id::ampGain) == Catch::Approx(4.0f).margin(1.0e-4)); // not overwritten by the stored scene
+}
