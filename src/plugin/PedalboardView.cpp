@@ -370,6 +370,71 @@ private:
 };
 
 //==============================================================================
+/** Drop a pedal here to take it off the board. Lights up while a pedal is dragged. */
+class PedalboardView::RemoveTarget final : public juce::Component,
+                                           public juce::DragAndDropTarget
+{
+public:
+    explicit RemoveTarget(PluginProcessor& processorToUse) : processor(processorToUse) {}
+
+    void setDragging(bool isDragging)
+    {
+        dragging = isDragging;
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced(1.0f);
+        const auto colour = hovering ? colours::bad : dragging ? colours::accent : colours::dimText.withAlpha(0.5f);
+
+        if (hovering)
+        {
+            g.setColour(colours::bad.withAlpha(0.2f));
+            g.fillRoundedRectangle(area, 8.0f);
+        }
+
+        juce::Path outline;
+        outline.addRoundedRectangle(area, 8.0f);
+        juce::Path dashed;
+        const float dashes[] { 6.0f, 4.0f };
+        juce::PathStrokeType(1.5f).createDashedStroke(dashed, outline, dashes, 2);
+        g.setColour(colour);
+        g.fillPath(dashed);
+
+        g.setFont(uiFont(13.0f, dragging ? juce::Font::bold : juce::Font::plain));
+        g.drawText(hovering ? "Release to remove" : "Drag a pedal here to remove it", getLocalBounds(), juce::Justification::centred);
+    }
+
+    bool isInterestedInDragSource(const SourceDetails& details) override { return details.description.isInt(); }
+
+    void itemDragEnter(const SourceDetails&) override
+    {
+        hovering = true;
+        repaint();
+    }
+
+    void itemDragExit(const SourceDetails&) override
+    {
+        hovering = false;
+        repaint();
+    }
+
+    void itemDropped(const SourceDetails& details) override
+    {
+        hovering = false;
+        repaint();
+        auto layout = processor.getRig().getBoardLayout();
+        layout.remove((PedalType) (int) details.description);
+        processor.getRig().setBoardLayout(layout);
+    }
+
+private:
+    PluginProcessor& processor;
+    bool dragging = false, hovering = false;
+};
+
+//==============================================================================
 PedalboardView::PedalboardView(PluginProcessor& processorToUse)
     : processor(processorToUse),
       tempo(processorToUse, params::id::tempo, "Tempo"),
@@ -377,6 +442,7 @@ PedalboardView::PedalboardView(PluginProcessor& processorToUse)
 {
     pre = std::make_unique<Zone>(processor, PedalZone::pre, "Before the amp (mono)");
     post = std::make_unique<Zone>(processor, PedalZone::post, "After the cab (stereo)");
+    removeTarget = std::make_unique<RemoveTarget>(processor);
 
     tap.onClick = [this] { processor.tapTempo(); };
     tap.onPopup = [this] { showMidiLearnMenu(processor, { MidiTarget::Kind::tapTempo, 0, {} }, &tap); };
@@ -384,13 +450,23 @@ PedalboardView::PedalboardView(PluginProcessor& processorToUse)
     hint.setFont(uiFont(12.5f));
     hint.setColour(juce::Label::textColourId, colours::dimText);
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &tempo, &followHost, &tap, &addPedal, &hint, pre.get(), post.get() })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tempo, &followHost, &tap, &addPedal, &hint, pre.get(), post.get(), removeTarget.get() })
         addAndMakeVisible(c);
 
     refresh();
 }
 
 PedalboardView::~PedalboardView() = default;
+
+void PedalboardView::dragOperationStarted(const juce::DragAndDropTarget::SourceDetails&)
+{
+    removeTarget->setDragging(true);
+}
+
+void PedalboardView::dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&)
+{
+    removeTarget->setDragging(false);
+}
 
 void PedalboardView::rebuild()
 {
@@ -413,7 +489,7 @@ void PedalboardView::refresh()
     const auto tempoNow = processor.getEffectiveTempo();
     const auto text = "Delays in sync follow " + juce::String(tempoNow, 1) + " BPM"
                     + (host && std::abs(tempoNow - rawValue(processor, params::id::tempo)) > 0.05 ? " (host)" : "")
-                    + ". Drag a pedal by its name to move it; right-click a pedal or Tap for more. Latency: "
+                    + ". Drag a pedal by its name to move or remove it; right-click a pedal or Tap for more. Latency: "
                     + juce::String(processor.getLatencySamples()) + " samples.";
 
     if (hint.getText() != text)
@@ -458,6 +534,8 @@ void PedalboardView::resized()
     buttons.removeFromTop(6);
     followHost.setBounds(buttons.removeFromTop(26));
     addPedal.setBounds(top.removeFromRight(120).withSizeKeepingCentre(120, 28));
+    top.removeFromRight(10);
+    removeTarget->setBounds(top.removeFromRight(260).withSizeKeepingCentre(260, 54));
     hint.setBounds(top.reduced(10, 0));
 
     area.removeFromTop(4);

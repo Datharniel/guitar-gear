@@ -144,9 +144,19 @@ void Rig::applyScene(int scene)
 
 void Rig::applyPresetValues()
 {
-    for (const auto& [id, value] : preset.values)
-        if (params::scopeOf(id) == params::Scope::preset)
-            setPlain(id, value);
+    // Every preset parameter: the stored value, or the default when the preset does not have it.
+    for (const auto& id : params::presetParameterIds())
+    {
+        if (const auto it = preset.values.find(id); it != preset.values.end())
+        {
+            setPlain(id, it->second);
+        }
+        else if (const int index = processor.parameterIndex(id); index >= 0)
+        {
+            auto* parameter = processor.parameterAt(index);
+            setPlain(id, parameter->convertFrom0to1(parameter->getDefaultValue()));
+        }
+    }
 }
 
 void Rig::requestSlots()

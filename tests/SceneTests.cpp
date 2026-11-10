@@ -370,6 +370,7 @@ TEST_CASE("A preset without pedal values (milestone 3) switches every pedal back
     auto& r = rig.processor.getRig();
     rig.setPlain("od_on", 1.0f);
     rig.setPlain("od_drive", 9.0f);
+    rig.setPlain(dsg::params::id::tempo, 72.8f);
 
     dsg::Preset old;
     old.name = "Old";
@@ -378,5 +379,6 @@ TEST_CASE("A preset without pedal values (milestone 3) switches every pedal back
 
     REQUIRE(rig.plain("od_on") == 0.0f);
     REQUIRE(rig.plain("od_drive") == Catch::Approx(4.0f).margin(1.0e-4));
+    REQUIRE(rig.plain(dsg::params::id::tempo) == Catch::Approx(120.0f).margin(1.0e-3)); // no tempo stored: the default
     REQUIRE(rig.plain(id::ampGain) == Catch::Approx(3.0f).margin(1.0e-4));
 }

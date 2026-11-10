@@ -66,8 +66,12 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    void dragOperationStarted(const juce::DragAndDropTarget::SourceDetails&) override;
+    void dragOperationEnded(const juce::DragAndDropTarget::SourceDetails&) override;
+
 private:
     class Zone;
+    class RemoveTarget;
 
     void rebuild();
     void showAddMenu();
@@ -106,6 +110,7 @@ private:
     juce::TextButton addPedal { "Add pedal..." };
     juce::Label hint;
     std::unique_ptr<Zone> pre, post;
+    std::unique_ptr<RemoveTarget> removeTarget;
     BoardLayout shownLayout;
     bool built = false;
 };
