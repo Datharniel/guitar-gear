@@ -1,5 +1,7 @@
 #include "plugin/Rig.h"
 
+#include "engine/SupportFolder.h"
+
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 
@@ -63,12 +65,7 @@ Rig::~Rig() = default;
 
 juce::File Rig::supportFolder()
 {
-    if (const char* overridden = std::getenv("DSG_SUPPORT_FOLDER"); overridden != nullptr && *overridden != 0)
-        return juce::File(overridden);
-
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Application Support")
-        .getChildFile("DsGuitarGear");
+    return dsg::supportFolder();
 }
 
 void Rig::initialiseForNewInstance()

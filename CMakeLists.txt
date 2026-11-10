@@ -44,6 +44,32 @@ include(cmake/NamCore.cmake)
 # Generated identity header, so our code never depends on JucePlugin_* macros
 # and the same sources build in the tests and tools.
 # ------------------------------------------------------------------------------
+# TONE3000 publishable key (t3k_pub_..., safe to ship) from the local .env, never committed.
+# Without it the plugin works and the TONE3000 page explains how to add one.
+set(DSG_T3K_CLIENT_ID "")
+set(DSG_T3K_API_ORIGIN "https://www.tone3000.com")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/.env")
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.env")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/.env" DSG_ENV_LINES)
+
+    foreach(line IN LISTS DSG_ENV_LINES)
+        if(line MATCHES "^[ \t]*T3K_PUBLISHABLE_KEY[ \t]*=[ \t]*\"?([^\" \t]*)\"?")
+            set(DSG_T3K_CLIENT_ID "${CMAKE_MATCH_1}")
+        elseif(line MATCHES "^[ \t]*T3K_API_DOMAIN[ \t]*=[ \t]*\"?([^\" \t]*)\"?")
+            set(DSG_T3K_API_ORIGIN "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+endif()
+
+if(DSG_T3K_CLIENT_ID STREQUAL "")
+    message(STATUS "TONE3000: no T3K_PUBLISHABLE_KEY in .env (the TONE3000 page will say how to add it)")
+elseif(NOT DSG_T3K_CLIENT_ID MATCHES "^t3k_pub_")
+    message(FATAL_ERROR "TONE3000: T3K_PUBLISHABLE_KEY in .env must start with t3k_pub_ (never use the secret t3k_cs_ key)")
+else()
+    message(STATUS "TONE3000: publishable key found in .env")
+endif()
+
 configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity.h" @ONLY)
 
 # ------------------------------------------------------------------------------
@@ -63,6 +89,15 @@ target_sources(dsg_shared INTERFACE
     src/dsp/pedals/Dynamics.cpp
     src/dsp/pedals/Modulation.cpp
     src/dsp/pedals/Reverb.cpp
+    src/t3k/AuthFlow.cpp
+    src/t3k/Client.cpp
+    src/t3k/Http.cpp
+    src/t3k/Library.cpp
+    src/t3k/LoopbackServer.cpp
+    src/t3k/OAuth.cpp
+    src/t3k/Service.cpp
+    src/t3k/TokenStore.cpp
+    src/t3k/Types.cpp
     src/engine/AmpStage.cpp
     src/engine/Engine.cpp
     src/engine/MidiMapping.cpp
@@ -88,7 +123,9 @@ target_link_libraries(dsg_shared INTERFACE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam_core>"   # keeps every NAM architecture registered
     nam_resampler
     juce::juce_audio_utils
-    juce::juce_dsp)
+    juce::juce_cryptography     # SHA-256 for the OAuth PKCE challenge (part of JUCE)
+    juce::juce_dsp
+    "-framework Security")      # Keychain and the system random generator
 
 target_compile_definitions(dsg_shared INTERFACE
     JUCE_WEB_BROWSER=0
@@ -209,6 +246,7 @@ if(DSG_BUILD_TESTS)
         tests/PedalTests.cpp
         tests/PresetMidiTests.cpp
         tests/SceneTests.cpp
+        tests/T3kTests.cpp
         tests/TestEnvironment.cpp
         tests/ProcessorTests.cpp)
 

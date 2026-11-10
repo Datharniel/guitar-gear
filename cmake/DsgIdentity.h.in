@@ -7,4 +7,9 @@ inline constexpr const char* pluginName  = "@DSG_PLUGIN_NAME@";
 inline constexpr const char* productName = "@DSG_PRODUCT_NAME@";
 inline constexpr const char* companyName = "@DSG_COMPANY_NAME@";
 inline constexpr const char* version     = "@DSG_VERSION@";
+inline constexpr const char* bundleId    = "@DSG_BUNDLE_ID@";
+
+// TONE3000: the publishable key from .env (empty when there is none) and the API origin.
+inline constexpr const char* t3kClientId  = "@DSG_T3K_CLIENT_ID@";
+inline constexpr const char* t3kApiOrigin = "@DSG_T3K_API_ORIGIN@";
 } // namespace dsg::identity
