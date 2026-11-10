@@ -75,6 +75,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/PluginProcessor.cpp
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
+    src/plugin/PedalboardView.cpp
     src/plugin/PluginEditor.cpp
     src/ui/DesignSheet.cpp
     src/ui/Painters.cpp)

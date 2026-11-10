@@ -23,16 +23,47 @@ After a build:
 ## Presets and scenes
 
 - Presets are readable JSON files in `~/Library/Application Support/DsGuitarGear/Presets` (the preset list has "Open the preset folder").
-- Each preset has eight scenes. A scene stores the gate, the amp slot and its knobs, the cab slot and its filters (and, from milestone 4, the pedals).
+- Each preset has eight scenes. A scene stores the gate, the amp slot and its knobs, the cab slot and its filters, and every pedal (on/off and all its controls).
+- The pedalboard layout (which pedals, where and in which order) belongs to the preset and is saved with **SAVE**.
 - Changing scene discards unsaved changes to the scene you leave. When something is unsaved, the **SAVE** button turns pink; it saves the active scene and the preset file.
 - MIDI mappings are global, not per preset: `~/Library/Application Support/DsGuitarGear/Settings.json`.
+
+## Pedals
+
+The **Pedals** page (button at the top) shows the pedalboard: the pedals before the amp (mono) and after the cab (stereo).
+
+| Pedal | Type | Controls |
+|---|---|---|
+| Velvet Paw | Compressor | Sustain, Attack, Level, Blend |
+| Pounce Boost | Boost | Gain (up to +20 dB, clean), Tone |
+| Purr Drive | Overdrive | Drive, Tone, Level |
+| Claw | Distortion | Gain, Tone, Level |
+| Hairball | Fuzz | Fuzz, Tone, Level |
+| Prowl Wah | Wah | Position, Q, Mode (Expression or Auto), Sensitivity |
+| Hush | Gate | Threshold, Release (listens to the clean guitar, wherever it sits) |
+| Pride Chorus | Chorus | Rate, Depth, Mix |
+| Rosette | Phaser | Rate, Depth, Feedback, Stages |
+| Whisker | Flanger | Rate, Depth, Feedback, Manual |
+| Tail Swish | Tremolo | Rate, Depth, Wave, Pan |
+| Nine Lives | Vibrato | Rate, Depth |
+| Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong |
+| Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation |
+| Savanna | Reverb | Mode (Room, Hall, Plate), Decay, Pre-Delay, Damping, Mix |
+| Stripes | Graphic EQ | 100 Hz to 6.4 kHz (+/-12 dB), Level |
+| Tiptoe | Volume | Volume |
+
+- **Move a pedal:** drag it by its name, also from one zone to the other. Right-click a pedal to move it, remove it, or learn MIDI for its on/off switch. *Add pedal...* brings removed pedals back.
+- **Delays and reverb** keep their tails when switched off or when the scene changes.
+- **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. *Tap* (or a footswitch learned on it: right-click Tap) sets the tempo, and the time of delays on *Free*.
+- **Expression pedal:** right-click a scene > *Expression pedal controls*: Wah Position and Volume are at the top.
+- **Latency:** Overdrive, Distortion and Fuzz are oversampled 4x and add about 3 samples (0.06 ms at 48 kHz) each, but only when some scene of the preset switches them on. The latency is shown on the Pedals page.
 
 ## MIDI foot controllers
 
 Any controller works: the plugin learns whatever it sends (Program Change, Control Change or notes, on any channel).
 
 - **Default:** Program Change 0 to 7 selects scenes 1 to 8. In the MIDI panel you can make Program Change select presets instead, and show program numbers from 1.
-- **MIDI Learn:** right-click a knob, a switch or a scene, choose *Learn MIDI*, then press the footswitch. Right-click again to choose how the message is read (every message, above 0 = on, toggle on every message, toggle on press) or to remove the mapping.
+- **MIDI Learn:** right-click a knob, a switch, a scene or *Tap*, choose *Learn MIDI*, then press the footswitch. Right-click again to choose how the message is read (every message, above 0 = on, toggle on every message, toggle on press) or to remove the mapping.
 - **MIDI monitor:** the bottom right panel shows every message the plugin receives.
 - **Standalone:** MIDI inputs open automatically. Bluetooth controllers: use *Pair Bluetooth MIDI...* in the MIDI panel, or Audio MIDI Setup > Window > Show MIDI Studio > Configure Bluetooth.
 

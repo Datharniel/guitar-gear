@@ -283,3 +283,100 @@ TEST_CASE("The project state keeps the preset, its scenes and the active scene",
     REQUIRE(restored.processor.getRig().getPreset().name == "Test");
     REQUIRE(restored.plain(id::ampGain) == Catch::Approx(4.0f).margin(1.0e-4)); // not overwritten by the stored scene
 }
+
+TEST_CASE("The pedal layout belongs to the preset: unsaved changes, save, and the project state", "[scenes][preset][pedals]")
+{
+    juce::MemoryBlock saved;
+
+    {
+        Rig rig;
+        auto& r = rig.processor.getRig();
+        REQUIRE_FALSE(r.isLayoutModified());
+
+        auto layout = r.getBoardLayout();
+        layout.place(dsg::PedalType::chorus, dsg::PedalZone::pre, 0);
+        r.setBoardLayout(layout);
+        REQUIRE(r.isLayoutModified());
+        REQUIRE(r.isModified());
+
+        // The project keeps the unsaved layout.
+        rig.processor.getStateInformation(saved);
+
+        juce::String error;
+        REQUIRE(r.saveAsNew("Layout Test", error));
+        REQUIRE_FALSE(r.isLayoutModified());
+        const auto stored = dsg::BoardLayout::fromVar(dsg::Preset::fromJson(r.getPresetFile().loadFileAsString()).preset->pedalboard);
+        REQUIRE(stored.zoneOf(dsg::PedalType::chorus) == dsg::PedalZone::pre);
+        r.getPresetFile().deleteFile();
+    }
+
+    Rig restored;
+    restored.processor.setStateInformation(saved.getData(), (int) saved.getSize());
+    REQUIRE(restored.processor.getRig().getBoardLayout().zoneOf(dsg::PedalType::chorus) == dsg::PedalZone::pre);
+    REQUIRE(restored.processor.getRig().isLayoutModified()); // still unsaved, as it was in the project
+}
+
+TEST_CASE("Latency is reported only when a scene uses an oversampled pedal", "[scenes][pedals]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getLatencySamples() == 0); // the test scenes use no pedals
+
+    auto preset = r.getPreset();
+    preset.scenes[1].values["dist_on"] = 1.0f;
+    r.loadPreset(preset, {});
+    rig.processor.updateFromEngine();
+    const int distortionLatency = rig.processor.getEngine().getPedalboard().getPedalLatency(dsg::PedalType::distortion);
+    REQUIRE(distortionLatency > 0);
+    REQUIRE(rig.processor.getLatencySamples() == distortionLatency);
+
+    // Off the board: no latency, even though a scene switches it on.
+    auto layout = r.getBoardLayout();
+    layout.remove(dsg::PedalType::distortion);
+    r.setBoardLayout(layout);
+    REQUIRE(rig.processor.getLatencySamples() == 0);
+}
+
+TEST_CASE("Tap tempo from a footswitch sets the tempo and the Free delay time", "[scenes][midi][pedals]")
+{
+    Rig rig;
+    auto settings = rig.processor.getRig().getMidiSettings();
+    dsg::MidiMapping mapping;
+    mapping.source = { dsg::MidiSource::Type::controlChange, 0, 30 };
+    mapping.target = { dsg::MidiTarget::Kind::tapTempo, 0, {} };
+    mapping.mode = dsg::SwitchMode::anyMessage;
+    settings.mappings.push_back(mapping);
+    rig.processor.getRig().setMidiSettings(settings);
+    rig.processor.updateFromEngine();
+
+    const auto tap = juce::MidiMessage::controllerEvent(1, 30, 127);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        rig.block(&tap);
+        rig.wait(500 - 3); // 0.5 s between taps (one block is about 2.7 ms)
+    }
+
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain(dsg::params::id::tempo) == Catch::Approx(120.0f).margin(1.0f));
+    REQUIRE(rig.plain("delay_time") == Catch::Approx(500.0f).margin(5.0f));
+    rig.processor.getRig().removeMappings(mapping.target);
+}
+
+TEST_CASE("A preset without pedal values (milestone 3) switches every pedal back to its defaults", "[scenes][preset][pedals]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    rig.setPlain("od_on", 1.0f);
+    rig.setPlain("od_drive", 9.0f);
+
+    dsg::Preset old;
+    old.name = "Old";
+    old.scenes[0].values[id::ampGain] = 3.0f;
+    r.loadPreset(old, {});
+
+    REQUIRE(rig.plain("od_on") == 0.0f);
+    REQUIRE(rig.plain("od_drive") == Catch::Approx(4.0f).margin(1.0e-4));
+    REQUIRE(rig.plain(id::ampGain) == Catch::Approx(3.0f).margin(1.0e-4));
+}

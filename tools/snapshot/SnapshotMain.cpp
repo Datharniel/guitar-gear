@@ -4,10 +4,15 @@
 //   dsg_snapshot editor <output.png> [scale]
 //       The editor with the NAM example captures loaded in amp slots A and B.
 //
+//   dsg_snapshot pedals <output.png> [scale]
+//       The editor's Pedals page, on the starter rig's Ambient Clean scene.
+//
 //   dsg_snapshot design <output-folder> [scale]
 //       design-sheet-dark.png and design-sheet-light.png.
 
+#include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 #include "ui/DesignSheet.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -45,10 +50,16 @@ void waitForLoads(dsg::PluginProcessor& processor)
     processor.updateFromEngine();
 }
 
-int renderEditor(const juce::File& output, float scale)
+int renderEditor(const juce::File& output, float scale, bool pedalsPage)
 {
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
+
+    if (pedalsPage)
+    {
+        processor.getRig().loadPreset(dsg::Preset::starterRig(), {});
+        processor.getRig().selectScene(2);
+    }
 
 #ifdef DSG_NAM_EXAMPLES_DIR
     const juce::File examples(DSG_NAM_EXAMPLES_DIR);
@@ -60,6 +71,9 @@ int renderEditor(const juce::File& output, float scale)
     waitForLoads(processor);
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditorAndMakeActive());
+
+    if (auto* ours = dynamic_cast<dsg::PluginEditor*>(editor.get()); ours != nullptr && pedalsPage)
+        ours->showPage(true);
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);
 
@@ -101,14 +115,14 @@ int main(int argc, char** argv)
 
     const juce::StringArray args(argv + 1, argc - 1);
 
-    if (args.size() >= 2 && args[0] == "editor")
+    if (args.size() >= 2 && (args[0] == "editor" || args[0] == "pedals"))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
-                            args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
+                            args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0] == "pedals");
 
     if (args.size() >= 2 && args[0] == "design")
         return renderDesignSheets(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                                   args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
 
-    std::cerr << "Usage: dsg_snapshot editor <output.png> [scale] | design <folder> [scale]" << std::endl;
+    std::cerr << "Usage: dsg_snapshot editor|pedals <output.png> [scale] | design <folder> [scale]" << std::endl;
     return 2;
 }

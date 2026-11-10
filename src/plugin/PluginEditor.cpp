@@ -3,6 +3,7 @@
 #include "DsgIdentity.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/ProvisionalStyle.h"
 #include "plugin/Rig.h"
 
 namespace dsg
@@ -10,31 +11,11 @@ namespace dsg
 
 namespace
 {
-// Provisional colours, close to the dark theme in PLANO.md. Milestone 6 moves
-// every colour into the LookAndFeel.
-namespace colours
-{
-const juce::Colour background { 0xff0b0b0d };
-const juce::Colour surface { 0xff17171b };
-const juce::Colour raised { 0xff222228 };
-const juce::Colour accent { 0xffff2e93 };
-const juce::Colour text { 0xffffffff };
-const juce::Colour dimText { 0xffb4b4bc };
-const juce::Colour good { 0xff2ee59d };
-const juce::Colour warning { 0xffffc23d };
-const juce::Colour bad { 0xffff4d4d };
-} // namespace colours
+using namespace provisional;
 
 constexpr int editorWidth = 1180;
 constexpr int editorHeight = 860;
 constexpr int refreshRateHz = 30;
-constexpr int knobWidth = 78;
-constexpr int knobHeight = 96;
-
-juce::Font uiFont(float height, int style = juce::Font::plain)
-{
-    return juce::Font(juce::FontOptions(height, style));
-}
 
 juce::Font monoFont(float height)
 {
@@ -601,7 +582,8 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
       tunerMute(processorToUse, params::id::tunerMute, "Mute while tuning"),
       tunerReference(processorToUse, params::id::tunerReference, "A4 (Hz)"),
       tunerDisplay(processorToUse),
-      midiPanel(processorToUse)
+      midiPanel(processorToUse),
+      pedalboardView(processorToUse)
 {
     // The combo box items must exist before the attachment syncs, so set them and resync.
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(params::id::inputChannel)))
@@ -620,6 +602,20 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
         addAndMakeVisible(c);
 
     clearMidiButton.onClick = [this] { midiView.clear(); };
+
+    // Page switch in the header.
+    for (auto* button : { &rigPageButton, &pedalsPageButton })
+    {
+        button->setClickingTogglesState(false);
+        button->setColour(juce::TextButton::buttonOnColourId, colours::accent);
+        button->setColour(juce::TextButton::textColourOnId, juce::Colours::black);
+        addAndMakeVisible(button);
+    }
+
+    rigPageButton.onClick = [this] { showPage(false); };
+    pedalsPageButton.onClick = [this] { showPage(true); };
+    addChildComponent(pedalboardView);
+    showPage(false);
 
     // While learning MIDI, a banner says what to do; clicking it cancels.
     learnBanner.setButtonText("Waiting for MIDI: press a footswitch or move a controller (click here to cancel)");
@@ -654,6 +650,33 @@ PluginEditor::~PluginEditor()
     stopTimer();
 }
 
+std::vector<juce::Component*> PluginEditor::rigPageComponents()
+{
+    return { &inputChannelBox, &inputGain, &gateOn, &gateThreshold, &gateRelease, &gateHysteresis, &inputMeter,
+             &ampSlots, &ampGain, &ampBass, &ampMiddle, &ampTreble, &ampLevel, &ampNormalise,
+             &cabSlots, &cabOn, &cabHighPass, &cabLowPass, &cabLevel,
+             &outputVolume, &outputMeter,
+             &tunerOn, &tunerMute, &tunerReference, &tunerDisplay,
+             &midiPanel, &clearMidiButton, &midiView };
+}
+
+void PluginEditor::showPage(bool pedals)
+{
+    showingPedals = pedals;
+
+    for (auto* c : rigPageComponents())
+        c->setVisible(! pedals);
+
+    pedalboardView.setVisible(pedals);
+    rigPageButton.setToggleState(! pedals, juce::dontSendNotification);
+    pedalsPageButton.setToggleState(pedals, juce::dontSendNotification);
+
+    if (pedals)
+        pedalboardView.refresh();
+
+    repaint();
+}
+
 void PluginEditor::timerCallback()
 {
     inputMeter.pushPeak(pluginProcessor.takeInputPeak());
@@ -685,6 +708,9 @@ void PluginEditor::timerCallback()
     }
 
     learnBanner.setVisible(pluginProcessor.isLearningMidi());
+
+    if (showingPedals)
+        pedalboardView.refresh();
 
     const auto newCpu = "CPU " + juce::String(pluginProcessor.getCpuLoad() * 100.0, 1) + "%";
     const float reduction = pluginProcessor.getLimiterReductionDb();
@@ -725,8 +751,11 @@ void PluginEditor::paint(juce::Graphics& g)
                    + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz, " + juce::String(pluginProcessor.getBlockSize()) + " samples, latency "
                                        + juce::String(pluginProcessor.getLatencySamples()) + "   |   "
                                  : juce::String())
-                   + "v" + identity::version + " (milestone 3)",
+                   + "v" + identity::version + " (milestone 4)",
                header, juce::Justification::centredRight);
+
+    if (showingPedals)
+        return;
 
     drawPanel(g, layout.tuner, "Tuner");
     drawPanel(g, layout.input, "Input & gate");
@@ -763,6 +792,9 @@ void PluginEditor::resized()
 
     presetBar.setBounds(layout.presets);
     sceneBar.setBounds(layout.scenes);
+    pedalboardView.setBounds(16, layout.tuner.getY(), editorWidth - 32, editorHeight - layout.tuner.getY() - 12);
+    rigPageButton.setBounds(250, 12, 80, 28);
+    pedalsPageButton.setBounds(336, 12, 80, 28);
     learnBanner.setBounds(layout.header.reduced(16, 8));
 
     if (wizard != nullptr)

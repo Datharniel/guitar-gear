@@ -1,5 +1,7 @@
 #include "plugin/RigPanels.h"
 
+#include "engine/PedalCatalog.h"
+
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
@@ -335,21 +337,59 @@ void SceneBar::showSceneMenu(int scene)
 
     menu.addSubMenu("Copy this scene to", copyTo);
 
-    // Expression pedal target for this scene: any continuous parameter.
+    // Expression pedal target for this scene: any continuous parameter, the usual ones first.
     juce::PopupMenu expression;
     const auto current = rig.getPreset().scenes[(size_t) scene].expressionTarget;
     expression.addItem("None", true, current.isEmpty(), [this, scene] { processor.getRig().setExpressionTarget(scene, {}); });
 
+    const auto addTarget = [this, scene, &current](juce::PopupMenu& to, const juce::String& parameterId, const juce::String& label)
+    {
+        to.addItem(label, true, current == parameterId,
+                   [this, scene, parameterId] { processor.getRig().setExpressionTarget(scene, parameterId); });
+    };
+
+    const auto isContinuous = [this](const juce::String& parameterId)
+    {
+        const int index = processor.parameterIndex(parameterId);
+        return index >= 0 && dynamic_cast<juce::AudioParameterFloat*>(processor.parameterAt(index)) != nullptr;
+    };
+
+    addTarget(expression, "wah_position", "Wah Position");
+    addTarget(expression, "vol_volume", "Volume");
+    expression.addSeparator();
+
+    juce::PopupMenu chain;
+
     for (int i = 0; i < processor.numParameters(); ++i)
     {
         auto* parameter = processor.parameterAt(i);
-
-        if (dynamic_cast<juce::AudioParameterFloat*>(parameter) == nullptr || params::scopeOf(parameter->getParameterID()) == params::Scope::rig)
-            continue;
-
         const auto parameterId = parameter->getParameterID();
-        expression.addItem(parameter->getName(64), true, current == parameterId,
-                           [this, scene, parameterId] { processor.getRig().setExpressionTarget(scene, parameterId); });
+
+        if (dynamic_cast<juce::AudioParameterFloat*>(parameter) != nullptr && params::scopeOf(parameterId) != params::Scope::rig
+            && parameterId != params::id::tempo)
+        {
+            bool isPedal = false;
+
+            for (const auto& pedal : pedalCatalog())
+                for (const auto& spec : pedal.parameters)
+                    isPedal = isPedal || parameterId == spec.id;
+
+            if (! isPedal)
+                addTarget(chain, parameterId, parameter->getName(64));
+        }
+    }
+
+    expression.addSubMenu("Input, gate, amp, cab and output", chain);
+
+    for (const auto& pedal : pedalCatalog())
+    {
+        juce::PopupMenu controls;
+
+        for (const auto& spec : pedal.parameters)
+            if (isContinuous(spec.id))
+                addTarget(controls, spec.id, spec.name);
+
+        expression.addSubMenu(juce::String(pedal.typeName) + " (" + pedal.displayName + ")", controls);
     }
 
     menu.addSubMenu("Expression pedal controls", expression);
