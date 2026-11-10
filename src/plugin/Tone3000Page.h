@@ -50,9 +50,10 @@ private:
     /** The type chosen at the top: it filters both Browse TONE3000 and the lists. */
     enum class Target
     {
-        amp,   // Amp and Amp + Cab, NAM
-        cab,   // Cabinet, IR
-        pedal, // Pedal, NAM
+        amp,    // amp only (no cab), NAM
+        ampCab, // amp + cab, NAM
+        cab,    // Cabinet, IR
+        pedal,  // Pedal, NAM
         space,
         all
     };
@@ -63,6 +64,8 @@ private:
 
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    void searchChanged();
+    juce::uint32 searchChangedAt = 0;
 
     int getNumRows() override;
     void paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected) override;
@@ -98,6 +101,7 @@ private:
 
     // Lists
     juce::ComboBox listChoice;
+    juce::TextEditor search; // filters the lists by title
     juce::TextButton refresh { "Refresh" }, more { "More" };
     juce::ListBox list;
     juce::Array<t3k::Tone> tones;

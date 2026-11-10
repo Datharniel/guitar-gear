@@ -80,8 +80,12 @@ public:
         latest    // the 10 newest, no filter
     };
 
-    /** One of the lists the free tier allows. `gear` unknown = all. */
-    Result<Page> listTones(List list, int page, int pageSize, Gear gear);
+    /**
+        One of the lists the free tier allows. `gear` unknown = all. `query` filters
+        favorited, created and downloaded by title on TONE3000's side (the API's
+        own parameter); trending and latest do not take it.
+    */
+    Result<Page> listTones(List list, int page, int pageSize, Gear gear, const juce::String& query = {});
 
     /** The model file's bytes (Bearer token sent only to the TONE3000 origin). */
     Result<juce::MemoryBlock> downloadModel(const Model& model);

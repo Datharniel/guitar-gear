@@ -63,7 +63,7 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     connect.onClick = [this] { connectOrDisconnect(); };
     cancelFlow.onClick = [this] { service->getFlow().cancel(); };
 
-    browseTarget.addItemList({ "Amps (NAM)", "Cabs (IR)", "Pedals (NAM)", "Spaces", "All types" }, 1);
+    browseTarget.addItemList({ "Amps (NAM)", "Amps + cab (NAM)", "Cabs (IR)", "Pedals (NAM)", "Spaces", "All types" }, 1);
     browseTarget.setSelectedItemIndex(0, juce::dontSendNotification);
     browseTarget.onChange = [this] { reloadList(false); };
     browse.onClick = [this] { withIntroduction([this] { startBrowse(currentTarget()); }); };
@@ -72,6 +72,14 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     listChoice.setSelectedItemIndex(0, juce::dontSendNotification);
     listChoice.onChange = [this] { reloadList(false); };
     refresh.onClick = [this] { reloadList(false); };
+
+    search.setTextToShowWhenEmpty("Search these lists by title...", colours::dimText);
+    search.setColour(juce::TextEditor::backgroundColourId, colours::raised);
+    search.setColour(juce::TextEditor::textColourId, colours::text);
+    search.setFont(uiFont(14.0f));
+    search.setTooltip("Filters your lists by title. To search the whole TONE3000 catalogue, use Browse TONE3000 (its own search, in the browser).");
+    search.onTextChange = [this] { searchChanged(); };
+    search.onReturnKey = [this] { searchChangedAt = 0; reloadList(false); };
     more.onClick = [this] { reloadList(true); };
 
     list.setModel(this);
@@ -118,7 +126,7 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     };
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &status, &connect, &website, &browseTarget, &browse, &listChoice, &refresh, &more, &list,
+             &status, &connect, &website, &browseTarget, &browse, &listChoice, &refresh, &search, &more, &list,
              &models, &loadInto, &load, &openOnWebsite, &description, &message })
         addAndMakeVisible(c);
 
@@ -146,11 +154,24 @@ void Tone3000Page::changeListenerCallback(juce::ChangeBroadcaster*)
         reloadList(false);
 }
 
+void Tone3000Page::searchChanged()
+{
+    // Search after a short pause in typing, not on every key.
+    searchChangedAt = juce::Time::getMillisecondCounter();
+    startTimerHz(4);
+}
+
 void Tone3000Page::timerCallback()
 {
     updateStatus();
 
-    if (! service->getFlow().isActive())
+    if (searchChangedAt != 0 && juce::Time::getMillisecondCounter() - searchChangedAt > 400)
+    {
+        searchChangedAt = 0;
+        reloadList(false);
+    }
+
+    if (! service->getFlow().isActive() && searchChangedAt == 0)
         stopTimer();
 }
 
@@ -184,7 +205,7 @@ void Tone3000Page::updateStatus()
     cancelFlow.setVisible(flowActive);
     browse.setEnabled(service->hasApiKey() && ! flowActive);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &listChoice, &refresh })
+    for (auto* c : std::initializer_list<juce::Component*> { &listChoice, &refresh, &search })
         c->setEnabled(service->isConnected());
 
     more.setVisible(service->isConnected() && page < totalPages && listChoice.getSelectedItemIndex() < 3);
@@ -238,7 +259,8 @@ juce::String Tone3000Page::gearsFor(Target target) const
 {
     switch (target)
     {
-        case Target::amp: return "amp_amp-cab";
+        case Target::amp: return "amp";
+        case Target::ampCab: return "amp-cab";
         case Target::cab: return "cab";
         case Target::pedal: return "pedal";
         case Target::space: return "space";
@@ -258,6 +280,7 @@ juce::String Tone3000Page::formatFor(Target target) const
     switch (target)
     {
         case Target::amp:
+        case Target::ampCab:
         case Target::pedal: return "nam";
         case Target::cab: return "ir";
         case Target::space: return {}; // not documented yet: whatever TONE3000 has
@@ -279,8 +302,16 @@ void Tone3000Page::startBrowse(Target target)
 void Tone3000Page::browseFor(SlotKind kind, int slot)
 {
     pendingSlot = std::make_pair(kind, slot);
-    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 1); // also filters the lists
-    withIntroduction([this, kind] { startBrowse(kind == SlotKind::amp ? Target::amp : Target::cab); });
+    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 2); // also filters the lists
+    withIntroduction([this, kind]
+    {
+        // An amp slot takes both amps and amps with a cab.
+        t3k::AuthFlow::Request request;
+        request.kind = t3k::AuthFlow::Request::Kind::selectTone;
+        request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(Target::cab);
+        request.format = formatFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+        startFlow(request);
+    });
 }
 
 void Tone3000Page::findReplacement(SlotKind kind, int slot, int toneId)
@@ -289,7 +320,7 @@ void Tone3000Page::findReplacement(SlotKind kind, int slot, int toneId)
     t3k::AuthFlow::Request request;
     request.kind = t3k::AuthFlow::Request::Kind::loadTone;
     request.toneId = toneId;
-    request.gears = gearsFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+    request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(Target::cab);
     request.format = formatFor(kind == SlotKind::amp ? Target::amp : Target::cab);
     withIntroduction([this, request] { startFlow(request); });
 }
@@ -367,7 +398,8 @@ void Tone3000Page::reloadList(bool append)
 
     switch (target)
     {
-        case Target::amp: gears = { Gear::amp, Gear::ampCab }; break;
+        case Target::amp: gears = { Gear::amp }; break;
+        case Target::ampCab: gears = { Gear::ampCab }; break;
         case Target::cab: gears = { Gear::cab }; break;
         case Target::pedal: gears = { Gear::pedal }; break;
         case Target::space: gears = { Gear::space }; break;
@@ -375,8 +407,9 @@ void Tone3000Page::reloadList(bool append)
     }
 
     const auto format = formatFor(target);
+    const auto text = search.getText().trim();
     auto* svc = &*service;
-    service->run<t3k::Result<t3k::Page>>([svc, kind, requestedPage, gears, format]() -> t3k::Result<t3k::Page>
+    service->run<t3k::Result<t3k::Page>>([svc, kind, requestedPage, gears, format, text]() -> t3k::Result<t3k::Page>
     {
         t3k::Page merged;
         merged.page = requestedPage;
@@ -385,7 +418,7 @@ void Tone3000Page::reloadList(bool append)
 
         for (const auto gear : requests)
         {
-            const auto result = svc->getClient().listTones(kind, requestedPage, 25, gear);
+            const auto result = svc->getClient().listTones(kind, requestedPage, 25, gear, text);
 
             if (! result.ok())
                 return result;
@@ -396,9 +429,11 @@ void Tone3000Page::reloadList(bool append)
             {
                 const bool wantedGear = gears.isEmpty() || gears.contains(tone.gear);
                 const bool wantedFormat = format.isEmpty() || tone.format == format;
+                // Trending and latest take no query: filter their few tones here.
+                const bool wantedText = text.isEmpty() || tone.title.containsIgnoreCase(text);
                 const bool seen = std::any_of(merged.tones.begin(), merged.tones.end(), [&](const t3k::Tone& t) { return t.id == tone.id; });
 
-                if (wantedGear && wantedFormat && ! seen)
+                if (wantedGear && wantedFormat && wantedText && ! seen)
                     merged.tones.add(tone);
             }
         }
@@ -435,7 +470,9 @@ void Tone3000Page::reloadList(bool append)
         safe->updateStatus();
 
         if (safe->tones.isEmpty())
-            safe->setMessage("Nothing of this type in this list. Use Browse TONE3000 to find tones.");
+            safe->setMessage(safe->search.getText().trim().isNotEmpty()
+                                 ? "No tones match. To search the whole catalogue, use Browse TONE3000."
+                                 : "Nothing of this type in this list. Use Browse TONE3000 to find tones.");
     });
 }
 
@@ -765,7 +802,9 @@ void Tone3000Page::resized()
     auto controls = lists.removeFromTop(28);
     refresh.setBounds(controls.removeFromRight(80));
     controls.removeFromRight(8);
-    listChoice.setBounds(controls);
+    listChoice.setBounds(controls.removeFromLeft(200));
+    controls.removeFromLeft(8);
+    search.setBounds(controls);
     lists.removeFromTop(8);
     message.setBounds(lists.removeFromBottom(40));
     more.setBounds(lists.removeFromBottom(30).removeFromLeft(100));

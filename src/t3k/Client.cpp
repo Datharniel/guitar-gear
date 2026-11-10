@@ -379,7 +379,7 @@ Result<juce::Array<Model>> Client::listModels(const Tone& tone)
     return Result<juce::Array<Model>>::success(models);
 }
 
-Result<Page> Client::listTones(List list, int page, int pageSize, Gear gear)
+Result<Page> Client::listTones(List list, int page, int pageSize, Gear gear, const juce::String& titleQuery)
 {
     const char* name = list == List::favorited ? "favorited"
                      : list == List::created   ? "created"
@@ -394,6 +394,9 @@ Result<Page> Client::listTones(List list, int page, int pageSize, Gear gear)
     {
         query.add("page=" + juce::String(std::max(1, page)));
         query.add("page_size=" + juce::String(std::clamp(pageSize, 1, 100)));
+
+        if (titleQuery.trim().isNotEmpty())
+            query.add("query=" + juce::URL::addEscapeChars(titleQuery.trim(), true));
     }
 
     // The bounded lists take a single `gear` (not `gears`); latest takes nothing.

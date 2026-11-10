@@ -278,10 +278,18 @@ TEST_CASE("Lists use the free-tier endpoints with a single gear filter", "[t3k]"
     REQUIRE(url.contains("gear=amp"));
     REQUIRE_FALSE(url.contains("gears="));
 
+    // The title search goes to TONE3000 for the user's own lists...
+    f.client->listTones(Client::List::created, 1, 25, Gear::cab, "mesa 4x12");
+    REQUIRE(f.transport->sent().back().url.contains("query=mesa%204x12"));
+
+    // ...and never to trending or latest, which do not take it.
+    f.client->listTones(Client::List::trending, 1, 10, Gear::cab, "mesa");
+    REQUIRE_FALSE(f.transport->sent().back().url.contains("query="));
+
     f.client->listTones(Client::List::latest, 1, 10, Gear::amp);
     REQUIRE(f.transport->sent().back().url == "https://www.tone3000.com/api/v1/tones/latest");
 
-    REQUIRE(f.client->takeDeprecationNotes().size() == 2);
+    REQUIRE(f.client->takeDeprecationNotes().size() == 4);
     REQUIRE(f.client->takeDeprecationNotes().isEmpty());
 }
 
