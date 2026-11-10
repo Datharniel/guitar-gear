@@ -83,6 +83,78 @@ void Service::writeDeprecationNotes()
         juce::Logger::writeToLog(note);
 }
 
+Result<Service::Fetched> Service::downloadNow(const Tone& tone, const Model& model)
+{
+    if (const auto existing = library.findModel(tone.id, model.id))
+        return Result<Fetched>::success({ tone, model, *existing });
+
+    const auto bytes = client->downloadModel(model);
+
+    if (! bytes.ok())
+        return Result<Fetched>::failure(bytes.error);
+
+    juce::String error;
+    const auto file = library.store(tone, model, *bytes.value, error);
+
+    if (! file)
+        return Result<Fetched>::failure({ 0, error });
+
+    return Result<Fetched>::success({ tone, model, *file });
+}
+
+void Service::download(const Tone& tone, const Model& model, std::function<void(Result<Fetched>)> done)
+{
+    run<Result<Fetched>>([this, tone, model] { return downloadNow(tone, model); }, [this, callback = std::move(done)](Result<Fetched> r)
+    {
+        writeDeprecationNotes();
+        callback(std::move(r));
+    });
+}
+
+void Service::recover(int toneId, int modelId, std::function<void(Result<Fetched>)> done)
+{
+    run<Result<Fetched>>([this, toneId, modelId]() -> Result<Fetched>
+    {
+        if (const auto existing = library.findModel(toneId, modelId))
+        {
+            if (auto entry = library.find(*existing))
+            {
+                Tone tone;
+                tone.id = toneId;
+                tone.title = entry->toneTitle;
+                Model model;
+                model.id = modelId;
+                model.name = entry->modelName;
+                return Result<Fetched>::success({ tone, model, *existing });
+            }
+        }
+
+        if (! client->isConnected())
+            return Result<Fetched>::failure({ 401, "Connect to TONE3000 to download it again." });
+
+        const auto tone = client->getTone(toneId);
+
+        if (! tone.ok())
+            return Result<Fetched>::failure(tone.error);
+
+        const auto models = client->listModels(*tone.value);
+
+        if (! models.ok())
+            return Result<Fetched>::failure(models.error);
+
+        for (const auto& model : *models.value)
+            if (model.id == modelId)
+                return downloadNow(*tone.value, model);
+
+        return Result<Fetched>::failure({ 404, "The model is no longer in \"" + tone.value->title + "\"." });
+    },
+    [this, callback = std::move(done)](Result<Fetched> r)
+    {
+        writeDeprecationNotes();
+        callback(std::move(r));
+    });
+}
+
 bool Service::hasSeenIntroduction() const
 {
     return (bool) juce::JSON::parse(settingsFile(library).loadFileAsString()).getProperty("introductionSeen", false);

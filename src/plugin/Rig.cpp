@@ -57,7 +57,8 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
 
 Rig::Rig(PluginProcessor& processorToUse)
     : processor(processorToUse),
-      library(supportFolder().getChildFile("Presets"))
+      library(supportFolder().getChildFile("Presets")),
+      tone3000Library(supportFolder().getChildFile("TONE3000"))
 {
 }
 
@@ -242,6 +243,7 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
     requestSlots();
     applyScene(0);
     updateLatencyCompensation();
+    recoverMissingModels();
     processor.bumpStatusVersion();
 }
 
@@ -290,7 +292,13 @@ void Rig::captureLive(int scene)
             auto& slot = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
 
             if (file.getFullPathName() != slot.path)
+            {
                 slot = { file == juce::File() ? juce::String() : file.getFullPathName(), {}, {} };
+
+                // A model from TONE3000: keep its ids, so the preset can download it again.
+                if (const auto entry = tone3000Library.find(file))
+                    slot = { file.getFullPathName(), juce::String(entry->toneId), juce::String(entry->modelId) };
+            }
         }
     }
 }
@@ -556,6 +564,76 @@ void Rig::saveGlobalSettings() const
     file.replaceWithText(juce::JSON::toString(juce::var(root.release())));
 }
 
+t3k::Service& Rig::getTone3000()
+{
+    if (tone3000 == nullptr)
+        tone3000 = std::make_unique<juce::SharedResourcePointer<t3k::Service>>();
+
+    return **tone3000;
+}
+
+Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
+{
+    return (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) slot];
+}
+
+void Rig::recoverMissingModels()
+{
+    // Anything still running belongs to the previous preset.
+    ++*recoveryGeneration;
+    ampRecovery = {};
+    cabRecovery = {};
+    recoveryChanged = true;
+
+    auto& engine = processor.getEngine();
+
+    for (auto kind : { SlotKind::amp, SlotKind::cab })
+    {
+        for (int i = 0; i < Preset::numSlots; ++i)
+        {
+            const auto status = engine.getSlotStatus(kind, i);
+            const auto& stored = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+            const int toneId = stored.toneId.getIntValue();
+            const int modelId = stored.modelId.getIntValue();
+
+            if (status.state != Engine::SlotStatus::State::missing || toneId <= 0 || modelId <= 0)
+                continue;
+
+            auto& recovery = (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) i];
+
+            // Moved inside the library (its folder was renamed): no download needed.
+            if (const auto local = tone3000Library.findModel(toneId, modelId))
+            {
+                engine.requestLoad(kind, i, *local);
+                continue;
+            }
+
+            recovery = { Recovery::State::downloading, toneId, "Downloading from TONE3000..." };
+            std::weak_ptr<int> token(recoveryGeneration);
+            const int expected = *recoveryGeneration;
+
+            getTone3000().recover(toneId, modelId, [this, token, expected, kind, i, toneId](t3k::Result<t3k::Service::Fetched> result)
+            {
+                if (const auto alive = token.lock(); alive == nullptr || *alive != expected)
+                    return;
+
+                auto& r = (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) i];
+                recoveryChanged = true;
+
+                if (result.ok())
+                {
+                    r = {};
+                    processor.getEngine().requestLoad(kind, i, result.value->file);
+                    return;
+                }
+
+                const bool gone = result.error.status == 403 || result.error.status == 404;
+                r = { gone ? Recovery::State::needsReplacement : Recovery::State::failed, toneId, result.error.message };
+            });
+        }
+    }
+}
+
 bool Rig::needsSetup() const
 {
     for (const auto& amp : preset.amps)
@@ -575,7 +653,8 @@ bool Rig::update()
     updateLatencyCompensation();
     const bool modified = isModified();
     const int scene = getActiveScene();
-    const bool changed = modified != lastModified || scene != lastScene;
+    const bool changed = modified != lastModified || scene != lastScene || recoveryChanged;
+    recoveryChanged = false;
     lastModified = modified;
     lastScene = scene;
     return changed;

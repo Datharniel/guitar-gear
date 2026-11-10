@@ -1,0 +1,738 @@
+#include "plugin/Tone3000Page.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/ProvisionalStyle.h"
+#include "plugin/Rig.h"
+
+namespace dsg
+{
+
+namespace
+{
+using namespace provisional;
+using t3k::Gear;
+
+constexpr int rowHeight = 52;
+constexpr int imageSize = 150;
+
+const t3k::Client::List listKinds[] { t3k::Client::List::favorited, t3k::Client::List::created, t3k::Client::List::downloaded,
+                                      t3k::Client::List::trending, t3k::Client::List::latest };
+const Gear gearChoices[] { Gear::unknown, Gear::amp, Gear::ampCab, Gear::cab, Gear::pedal, Gear::space };
+
+struct ToneAndModels
+{
+    t3k::Tone tone;
+    juce::Array<t3k::Model> models;
+};
+
+juce::String describeModel(const t3k::Model& m)
+{
+    juce::String text = m.name.isNotEmpty() ? m.name : "Model " + juce::String(m.id);
+
+    if (m.architecture.isNotEmpty())
+        text << "  (A" << m.architecture << (m.size.isNotEmpty() ? ", " + m.size : juce::String()) << ")";
+    else if (m.size.isNotEmpty())
+        text << "  (" << m.size << ")";
+
+    return text;
+}
+} // namespace
+
+struct Tone3000Page::Detail
+{
+    t3k::Tone tone;
+    juce::Array<t3k::Model> models;
+    bool loading = false;
+};
+
+//==============================================================================
+Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    for (auto* label : { &status, &message, &notice })
+    {
+        label->setFont(uiFont(13.5f));
+        label->setColour(juce::Label::textColourId, colours::text);
+    }
+
+    status.setFont(uiFont(15.0f, juce::Font::bold));
+    message.setJustificationType(juce::Justification::centredLeft);
+    website.setColour(juce::HyperlinkButton::textColourId, colours::accent);
+    website.setFont(uiFont(13.0f), false, juce::Justification::centred);
+
+    connect.onClick = [this] { connectOrDisconnect(); };
+    cancelFlow.onClick = [this] { service->getFlow().cancel(); };
+
+    browseTarget.addItemList({ "Amp captures (NAM)", "Cab IRs", "Pedal captures (NAM)", "Spaces" }, 1);
+    browseTarget.setSelectedItemIndex(0, juce::dontSendNotification);
+    browse.onClick = [this] { withIntroduction([this] { startBrowse((Target) browseTarget.getSelectedItemIndex()); }); };
+
+    listChoice.addItemList({ "My favorites", "Created by me", "Downloaded by me", "Trending", "Latest" }, 1);
+    listChoice.setSelectedItemIndex(0, juce::dontSendNotification);
+    listChoice.onChange = [this] { reloadList(false); };
+    gearFilter.addItemList({ "All types", "Amp", "Amp + Cab", "Cabinet", "Pedal", "Space" }, 1);
+    gearFilter.setSelectedItemIndex(0, juce::dontSendNotification);
+    gearFilter.onChange = [this] { reloadList(false); };
+    refresh.onClick = [this] { reloadList(false); };
+    more.onClick = [this] { reloadList(true); };
+
+    list.setModel(this);
+    list.setRowHeight(rowHeight);
+    list.setColour(juce::ListBox::backgroundColourId, colours::surface);
+
+    description.setMultiLine(true, true);
+    description.setReadOnly(true);
+    description.setScrollbarsShown(true);
+    description.setColour(juce::TextEditor::backgroundColourId, colours::surface);
+    description.setColour(juce::TextEditor::textColourId, colours::dimText);
+    description.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+
+    load.onClick = [this] { downloadAndLoad(); };
+    openOnWebsite.onClick = [this]
+    {
+        if (detail != nullptr && detail->tone.url.isNotEmpty())
+            juce::URL(detail->tone.url).launchInDefaultBrowser();
+    };
+
+    notice.setText("D's Guitar Gear uses TONE3000 to give you access to a huge library of Neural Amp Modeler (NAM) "
+                   "captures and impulse responses (IRs) of real gear, created by a global community of musicians.\n\n"
+                   "You sign in and choose tones on tone3000.com, in your web browser. D's Guitar Gear is a personal "
+                   "project, not an official TONE3000 partner.",
+                   juce::dontSendNotification);
+    notice.setJustificationType(juce::Justification::topLeft);
+    notice.setColour(juce::Label::backgroundColourId, colours::raised);
+    noticeContinue.onClick = [this]
+    {
+        service->markIntroductionSeen();
+        notice.setVisible(false);
+        noticeContinue.setVisible(false);
+        noticeCancel.setVisible(false);
+
+        if (auto then = std::move(afterNotice))
+            then();
+    };
+    noticeCancel.onClick = [this]
+    {
+        afterNotice = nullptr;
+        notice.setVisible(false);
+        noticeContinue.setVisible(false);
+        noticeCancel.setVisible(false);
+    };
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &status, &connect, &website, &browseTarget, &browse, &listChoice, &gearFilter, &refresh, &more, &list,
+             &models, &loadInto, &load, &openOnWebsite, &description, &message })
+        addAndMakeVisible(c);
+
+    addChildComponent(cancelFlow);
+    addChildComponent(notice);
+    addChildComponent(noticeContinue);
+    addChildComponent(noticeCancel);
+
+    service->addChangeListener(this);
+    updateStatus();
+    updateDetail();
+}
+
+Tone3000Page::~Tone3000Page()
+{
+    service->removeChangeListener(this);
+}
+
+//==============================================================================
+void Tone3000Page::changeListenerCallback(juce::ChangeBroadcaster*)
+{
+    updateStatus();
+
+    if (service->isConnected() && ! listLoadedOnce && isShowing())
+        reloadList(false);
+}
+
+void Tone3000Page::timerCallback()
+{
+    updateStatus();
+
+    if (! service->getFlow().isActive())
+        stopTimer();
+}
+
+void Tone3000Page::pageShown()
+{
+    updateStatus();
+
+    if (service->isConnected() && ! listLoadedOnce)
+        reloadList(false);
+}
+
+void Tone3000Page::updateStatus()
+{
+    const bool flowActive = service->getFlow().isActive();
+    juce::String text;
+
+    if (! service->hasApiKey())
+        text = "No TONE3000 API key in this build: put T3K_PUBLISHABLE_KEY in the .env file and rebuild.";
+    else if (flowActive)
+        text = "Waiting for your web browser: sign in and pick a tone on tone3000.com...";
+    else if (service->isConnected())
+        text = "Connected to TONE3000" + (service->getUser().username.isNotEmpty() ? " as " + service->getUser().name() : juce::String());
+    else
+        text = "Not connected to TONE3000";
+
+    status.setText(text, juce::dontSendNotification);
+    connect.setButtonText(service->isConnected() ? "Disconnect" : "Connect...");
+    connect.setEnabled(service->hasApiKey() && ! flowActive);
+    cancelFlow.setVisible(flowActive);
+    browse.setEnabled(service->hasApiKey() && ! flowActive);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &listChoice, &gearFilter, &refresh })
+        c->setEnabled(service->isConnected());
+
+    more.setVisible(service->isConnected() && page < totalPages && listChoice.getSelectedItemIndex() < 3);
+}
+
+void Tone3000Page::setMessage(const juce::String& text, bool isError)
+{
+    message.setText(text, juce::dontSendNotification);
+    message.setColour(juce::Label::textColourId, isError ? colours::bad : colours::dimText);
+}
+
+//==============================================================================
+void Tone3000Page::withIntroduction(std::function<void()> then)
+{
+    if (service->hasSeenIntroduction())
+    {
+        then();
+        return;
+    }
+
+    afterNotice = std::move(then);
+    notice.setVisible(true);
+    noticeContinue.setVisible(true);
+    noticeCancel.setVisible(true);
+    notice.toFront(false);
+    noticeContinue.toFront(false);
+    noticeCancel.toFront(false);
+}
+
+void Tone3000Page::connectOrDisconnect()
+{
+    if (service->isConnected())
+    {
+        service->disconnect();
+        tones.clear();
+        list.updateContent();
+        listLoadedOnce = false;
+        setMessage("Disconnected. The models you downloaded stay on this Mac.");
+        return;
+    }
+
+    withIntroduction([this]
+    {
+        t3k::AuthFlow::Request request;
+        request.kind = t3k::AuthFlow::Request::Kind::connect;
+        startFlow(request);
+    });
+}
+
+juce::String Tone3000Page::gearsFor(Target target) const
+{
+    switch (target)
+    {
+        case Target::amp: return "amp_amp-cab";
+        case Target::cab: return "cab";
+        case Target::pedal: return "pedal";
+        case Target::space: return "space";
+    }
+
+    return {};
+}
+
+juce::String Tone3000Page::formatFor(Target target) const
+{
+    switch (target)
+    {
+        case Target::amp:
+        case Target::pedal: return "nam";
+        case Target::cab: return "ir";
+        case Target::space: return {}; // not documented yet: whatever TONE3000 has
+    }
+
+    return {};
+}
+
+void Tone3000Page::startBrowse(Target target)
+{
+    t3k::AuthFlow::Request request;
+    request.kind = t3k::AuthFlow::Request::Kind::selectTone;
+    request.gears = gearsFor(target);
+    request.format = formatFor(target);
+    startFlow(request);
+}
+
+void Tone3000Page::browseFor(SlotKind kind, int slot)
+{
+    pendingSlot = std::make_pair(kind, slot);
+    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 1, juce::dontSendNotification);
+    withIntroduction([this, kind] { startBrowse(kind == SlotKind::amp ? Target::amp : Target::cab); });
+}
+
+void Tone3000Page::findReplacement(SlotKind kind, int slot, int toneId)
+{
+    pendingSlot = std::make_pair(kind, slot);
+    t3k::AuthFlow::Request request;
+    request.kind = t3k::AuthFlow::Request::Kind::loadTone;
+    request.toneId = toneId;
+    request.gears = gearsFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+    request.format = formatFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+    withIntroduction([this, request] { startFlow(request); });
+}
+
+void Tone3000Page::startFlow(const t3k::AuthFlow::Request& request)
+{
+    const int originalTone = request.toneId;
+
+    const bool started = service->getFlow().begin(request, [safe = juce::Component::SafePointer<Tone3000Page>(this), originalTone](t3k::AuthFlow::Outcome outcome)
+    {
+        if (safe == nullptr)
+            return;
+
+        using Status = t3k::AuthFlow::Outcome::Status;
+        safe->updateStatus();
+
+        switch (outcome.status)
+        {
+            case Status::picked:
+                safe->setMessage(originalTone > 0 && outcome.toneId != originalTone
+                                     ? "TONE3000 offered a replacement for the missing tone: pick a model and load it."
+                                     : "Pick a model and load it.");
+                safe->showTone(outcome.toneId);
+                safe->reloadList(false);
+                break;
+
+            case Status::connected:
+                safe->setMessage("Connected.");
+                safe->reloadList(false);
+                break;
+
+            case Status::canceled:
+                safe->setMessage(safe->service->isConnected() ? "Nothing picked (still connected)." : "Canceled.");
+                safe->reloadList(false);
+                break;
+
+            case Status::failed:
+                safe->setMessage(outcome.error, true);
+                break;
+        }
+    });
+
+    if (! started)
+        setMessage(service->getFlow().isActive() ? "A TONE3000 window is already open in the browser (Cancel sign-in to start again)."
+                                                 : "Could not start the TONE3000 sign-in.",
+                   true);
+    else
+        setMessage("Opened tone3000.com in your web browser.");
+
+    updateStatus();
+    startTimerHz(2);
+}
+
+//==============================================================================
+void Tone3000Page::reloadList(bool append)
+{
+    if (! service->isConnected() || listLoading)
+        return;
+
+    const int requestedPage = append ? page + 1 : 1;
+    const auto kind = listKinds[(size_t) juce::jlimit(0, 4, listChoice.getSelectedItemIndex())];
+    const auto gear = gearChoices[(size_t) juce::jlimit(0, 5, gearFilter.getSelectedItemIndex())];
+    listLoading = true;
+    listLoadedOnce = true;
+    gearFilter.setEnabled(kind != t3k::Client::List::latest);
+
+    auto* svc = &*service;
+    service->run<t3k::Result<t3k::Page>>([svc, kind, requestedPage, gear] { return svc->getClient().listTones(kind, requestedPage, 25, gear); },
+                                         [safe = juce::Component::SafePointer<Tone3000Page>(this), append](t3k::Result<t3k::Page> result)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->listLoading = false;
+
+        if (! result.ok())
+        {
+            safe->setMessage(result.error.message, true);
+            return;
+        }
+
+        if (! append)
+            safe->tones.clear();
+
+        safe->tones.addArray(result.value->tones);
+        safe->page = result.value->page;
+        safe->totalPages = result.value->totalPages;
+        safe->list.updateContent();
+        safe->list.repaint();
+        safe->updateStatus();
+
+        if (safe->tones.isEmpty())
+            safe->setMessage("This list is empty. Use Browse TONE3000 to find tones.");
+    });
+}
+
+int Tone3000Page::getNumRows()
+{
+    return tones.size();
+}
+
+void Tone3000Page::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    if (row < 0 || row >= tones.size())
+        return;
+
+    const auto& tone = tones.getReference(row);
+    g.fillAll(selected ? colours::raised : colours::surface);
+
+    auto area = juce::Rectangle<int>(0, 0, width, height).reduced(6, 4);
+    const auto thumb = area.removeFromLeft(height - 8);
+
+    if (const auto* image = tone.images.isEmpty() ? nullptr : imageFor(tone.images[0]))
+        g.drawImage(*image, thumb.toFloat(), juce::RectanglePlacement::centred);
+    else
+    {
+        g.setColour(colours::raised.brighter(0.1f));
+        g.fillRoundedRectangle(thumb.toFloat(), 4.0f);
+    }
+
+    area.removeFromLeft(10);
+    g.setColour(tone.isLoadable() ? colours::text : colours::dimText);
+    g.setFont(uiFont(14.0f, juce::Font::bold));
+    g.drawText(tone.title, area.removeFromTop(area.getHeight() / 2), juce::Justification::bottomLeft, true);
+    g.setColour(colours::dimText);
+    g.setFont(uiFont(12.0f));
+    g.drawText(t3k::gearLabel(tone.gear) + "  |  " + t3k::formatLabel(tone.format) + "  |  " + tone.creator.name()
+                   + (tone.isLoadable() ? juce::String() : "  (not supported)"),
+               area, juce::Justification::topLeft, true);
+}
+
+void Tone3000Page::selectedRowsChanged(int lastRowSelected)
+{
+    if (lastRowSelected >= 0 && lastRowSelected < tones.size())
+        showTone(tones.getReference(lastRowSelected));
+}
+
+//==============================================================================
+void Tone3000Page::showTone(int toneId)
+{
+    detail = std::make_unique<Detail>();
+    detail->tone.id = toneId;
+    detail->loading = true;
+    updateDetail();
+
+    auto* svc = &*service;
+    service->run<t3k::Result<ToneAndModels>>([svc, toneId]() -> t3k::Result<ToneAndModels>
+    {
+        const auto tone = svc->getClient().getTone(toneId);
+
+        if (! tone.ok())
+            return t3k::Result<ToneAndModels>::failure(tone.error);
+
+        const auto found = svc->getClient().listModels(*tone.value);
+
+        if (! found.ok())
+            return t3k::Result<ToneAndModels>::failure(found.error);
+
+        return t3k::Result<ToneAndModels>::success({ *tone.value, *found.value });
+    },
+    [safe = juce::Component::SafePointer<Tone3000Page>(this), toneId](t3k::Result<ToneAndModels> result)
+    {
+        if (safe == nullptr || safe->detail == nullptr || safe->detail->tone.id != toneId)
+            return;
+
+        if (! result.ok())
+        {
+            safe->detail.reset();
+            safe->setMessage(result.error.message, true);
+            safe->updateDetail();
+            return;
+        }
+
+        safe->detail->tone = result.value->tone;
+        safe->detail->models = result.value->models;
+        safe->detail->loading = false;
+        safe->updateDetail();
+    });
+}
+
+void Tone3000Page::showTone(const t3k::Tone& tone)
+{
+    showTone(tone.id);
+}
+
+void Tone3000Page::fillLoadTargets()
+{
+    loadInto.clear(juce::dontSendNotification);
+
+    if (detail == nullptr || detail->loading)
+        return;
+
+    const auto& tone = detail->tone;
+    const bool ampCapture = tone.format == "nam" && (tone.gear == Gear::amp || tone.gear == Gear::ampCab);
+    const bool cabIr = tone.format == "ir" && tone.gear != Gear::space;
+
+    if (ampCapture || cabIr)
+    {
+        const auto kind = ampCapture ? SlotKind::amp : SlotKind::cab;
+        const juce::String prefix = ampCapture ? "Amp slot " : "Cab slot ";
+
+        for (int i = 0; i < Engine::numSlots; ++i)
+            loadInto.addItem(prefix + params::slotNames[i], i + 1);
+
+        // The slot that asked for it, otherwise the active one.
+        int slot = juce::roundToInt(processor.getParameters().getRawParameterValue(ampCapture ? params::id::ampSlot : params::id::cabSlot)->load());
+
+        if (pendingSlot && pendingSlot->first == kind)
+            slot = pendingSlot->second;
+
+        loadInto.setSelectedItemIndex(slot, juce::dontSendNotification);
+    }
+}
+
+void Tone3000Page::updateDetail()
+{
+    const bool has = detail != nullptr && ! detail->loading;
+    models.clear(juce::dontSendNotification);
+
+    if (has)
+    {
+        for (int i = 0; i < detail->models.size(); ++i)
+            models.addItem(describeModel(detail->models.getReference(i)), i + 1);
+
+        models.setSelectedItemIndex(0, juce::dontSendNotification);
+        description.setText(detail->tone.description.isNotEmpty() ? detail->tone.description : juce::String("No description."), false);
+
+        if (detail->models.isEmpty())
+            setMessage("This tone has no models this plugin can load.", true);
+    }
+    else
+    {
+        description.setText(detail != nullptr ? "Loading..." : juce::String(), false);
+    }
+
+    fillLoadTargets();
+
+    for (auto* c : std::initializer_list<juce::Component*> { &models, &loadInto, &load, &openOnWebsite, &description })
+        c->setVisible(detail != nullptr);
+
+    models.setEnabled(has && ! detail->models.isEmpty());
+    loadInto.setEnabled(loadInto.getNumItems() > 0);
+    load.setEnabled(has && ! detail->models.isEmpty() && loadInto.getNumItems() > 0);
+    openOnWebsite.setEnabled(has && detail->tone.url.isNotEmpty());
+
+    if (has && loadInto.getNumItems() == 0)
+    {
+        const auto gear = detail->tone.gear;
+        setMessage(gear == Gear::pedal  ? "Pedal captures load into the NAM Capture pedal, which arrives in milestone 7."
+                   : gear == Gear::space ? "Spaces load into the Space pedal, which arrives later in this milestone."
+                                         : "This plugin cannot load this kind of tone.",
+                   true);
+    }
+
+    repaint();
+}
+
+void Tone3000Page::downloadAndLoad()
+{
+    if (detail == nullptr || detail->loading || models.getSelectedItemIndex() < 0 || loadInto.getSelectedItemIndex() < 0)
+        return;
+
+    const auto tone = detail->tone;
+    const auto model = detail->models[models.getSelectedItemIndex()];
+    const bool amp = tone.format == "nam";
+    const int slot = loadInto.getSelectedItemIndex();
+    load.setEnabled(false);
+    setMessage("Downloading " + model.name + "...");
+
+    service->download(tone, model, [safe = juce::Component::SafePointer<Tone3000Page>(this), tone, amp, slot](t3k::Result<t3k::Service::Fetched> result)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->load.setEnabled(true);
+
+        if (! result.ok())
+        {
+            safe->setMessage(result.error.message, true);
+            return;
+        }
+
+        auto& p = safe->processor;
+        p.getEngine().requestLoad(amp ? SlotKind::amp : SlotKind::cab, slot, result.value->file);
+
+        // Hear it: select the slot in this scene.
+        const auto setPlain = [&p](const char* id, float plain)
+        {
+            if (auto* parameter = p.getParameters().getParameter(id))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost(parameter->convertTo0to1(plain));
+                parameter->endChangeGesture();
+            }
+        };
+
+        setPlain(amp ? params::id::ampSlot : params::id::cabSlot, (float) slot);
+        juce::String text = "Loaded \"" + tone.title + "\" into " + (amp ? "amp" : "cab") + " slot " + params::slotNames[slot] + ".";
+
+        // An amp + cab capture already has its cab: the cab stage is switched off in this scene.
+        if (tone.gear == Gear::ampCab)
+        {
+            setPlain(params::id::cabOn, 0.0f);
+            text << " It includes a cab, so the Cab is off in this scene.";
+        }
+
+        safe->pendingSlot.reset();
+        safe->setMessage(text + " Save the preset to keep it.");
+        p.bumpStatusVersion();
+    });
+}
+
+const juce::Image* Tone3000Page::imageFor(const juce::String& url)
+{
+    if (const auto it = images.find(url); it != images.end())
+        return it->second.isValid() ? &it->second : nullptr;
+
+    if (url.isEmpty() || imagesRequested.count(url) > 0)
+        return nullptr;
+
+    imagesRequested.insert(url);
+    auto* svc = &*service;
+    service->run<t3k::Result<juce::MemoryBlock>>([svc, url] { return svc->getClient().fetchPublic(url); },
+                                                 [safe = juce::Component::SafePointer<Tone3000Page>(this), url](t3k::Result<juce::MemoryBlock> result)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->images[url] = result.ok() ? juce::ImageFileFormat::loadFrom(result.value->getData(), result.value->getSize()) : juce::Image();
+        safe->list.repaint();
+        safe->repaint();
+    });
+
+    return nullptr;
+}
+
+//==============================================================================
+void Tone3000Page::paint(juce::Graphics& g)
+{
+    auto area = getLocalBounds();
+    g.setColour(colours::surface);
+    g.fillRoundedRectangle(area.toFloat(), 8.0f);
+
+    // Branding, as the TONE3000 API terms ask.
+    g.setColour(colours::dimText);
+    g.setFont(uiFont(12.5f));
+    g.drawText("Powered by TONE3000", website.getBounds().translated(-136, 0).withWidth(130), juce::Justification::centredRight);
+
+    // Detail panel
+    const auto detailArea = getLocalBounds().reduced(14).withTrimmedTop(96).withTrimmedLeft(560);
+    g.setColour(colours::raised);
+    g.fillRoundedRectangle(detailArea.toFloat(), 8.0f);
+
+    auto inner = detailArea.reduced(14);
+    auto top = inner.removeFromTop(imageSize);
+    const auto imageArea = top.removeFromLeft(imageSize);
+
+    if (detail == nullptr)
+    {
+        g.setColour(colours::dimText);
+        g.setFont(uiFont(14.0f));
+        g.drawText("Pick a tone in a list, or Browse TONE3000.", detailArea, juce::Justification::centred);
+        return;
+    }
+
+    const auto& tone = detail->tone;
+
+    if (const auto* image = tone.images.isEmpty() ? nullptr : imageFor(tone.images[0]))
+        g.drawImage(*image, imageArea.toFloat(), juce::RectanglePlacement::centred);
+    else
+    {
+        g.setColour(colours::surface);
+        g.fillRoundedRectangle(imageArea.toFloat(), 6.0f);
+    }
+
+    top.removeFromLeft(14);
+    g.setColour(colours::text);
+    g.setFont(uiFont(19.0f, juce::Font::bold));
+    g.drawText(detail->loading ? juce::String("Loading...") : tone.title, top.removeFromTop(30), juce::Justification::centredLeft, true);
+
+    if (! detail->loading)
+    {
+        g.setColour(colours::accent);
+        g.setFont(uiFont(14.0f));
+        g.drawText(t3k::gearLabel(tone.gear) + "  |  " + t3k::formatLabel(tone.format), top.removeFromTop(22), juce::Justification::centredLeft);
+        g.setColour(colours::text);
+        g.drawText("by " + tone.creator.name(), top.removeFromTop(22), juce::Justification::centredLeft);
+        g.setColour(colours::dimText);
+        g.drawText("License: " + t3k::licenseLabel(tone.license), top.removeFromTop(22), juce::Justification::centredLeft);
+        g.drawText(juce::String(detail->models.size()) + " model" + (detail->models.size() == 1 ? "" : "s") + " this plugin can load",
+                   top.removeFromTop(22), juce::Justification::centredLeft);
+    }
+}
+
+void Tone3000Page::resized()
+{
+    auto area = getLocalBounds().reduced(14);
+
+    // Connection row
+    auto row = area.removeFromTop(30);
+    connect.setBounds(row.removeFromRight(120));
+    row.removeFromRight(8);
+    website.setBounds(row.removeFromRight(110));
+    row.removeFromRight(140); // "Powered by TONE3000"
+    cancelFlow.setBounds(row.removeFromRight(130));
+    row.removeFromRight(8);
+    status.setBounds(row);
+    area.removeFromTop(14);
+
+    // Browse row
+    row = area.removeFromTop(30);
+    auto left = row.removeFromLeft(540);
+    browse.setBounds(left.removeFromRight(170));
+    left.removeFromRight(8);
+    browseTarget.setBounds(left.removeFromLeft(220));
+    area.removeFromTop(22);
+
+    // Lists on the left
+    auto lists = area.removeFromLeft(540);
+    auto controls = lists.removeFromTop(28);
+    refresh.setBounds(controls.removeFromRight(80));
+    controls.removeFromRight(8);
+    gearFilter.setBounds(controls.removeFromRight(150));
+    controls.removeFromRight(8);
+    listChoice.setBounds(controls);
+    lists.removeFromTop(8);
+    message.setBounds(lists.removeFromBottom(40));
+    more.setBounds(lists.removeFromBottom(30).removeFromLeft(100));
+    lists.removeFromBottom(6);
+    list.setBounds(lists);
+
+    // Detail on the right
+    auto detailArea = area.withTrimmedLeft(20).reduced(14);
+    detailArea.removeFromTop(imageSize + 12);
+    auto actions = detailArea.removeFromBottom(30);
+    openOnWebsite.setBounds(actions.removeFromRight(150));
+    detailArea.removeFromBottom(10);
+    auto loadRow = detailArea.removeFromBottom(30);
+    load.setBounds(loadRow.removeFromRight(170));
+    loadRow.removeFromRight(8);
+    loadInto.setBounds(loadRow);
+    detailArea.removeFromBottom(8);
+    models.setBounds(detailArea.removeFromBottom(30));
+    detailArea.removeFromBottom(8);
+    description.setBounds(detailArea);
+
+    notice.setBounds(getLocalBounds().withSizeKeepingCentre(520, 220));
+    noticeContinue.setBounds(notice.getRight() - 230, notice.getBottom() + 8, 110, 30);
+    noticeCancel.setBounds(notice.getRight() - 110, notice.getBottom() + 8, 110, 30);
+}
+
+} // namespace dsg

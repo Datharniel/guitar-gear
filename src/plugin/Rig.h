@@ -2,7 +2,10 @@
 
 #include "engine/MidiMapping.h"
 #include "engine/Pedalboard.h"
+#include "engine/SlotLoader.h"
 #include "engine/Preset.h"
+#include "t3k/Library.h"
+#include "t3k/Service.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 
@@ -75,6 +78,36 @@ public:
     void removeMappings(const MidiTarget& target);
     std::vector<MidiMapping> mappingsFor(const MidiTarget& target) const;
 
+    //==========================================================================
+    // TONE3000
+
+    /** State of a slot whose file is missing but came from TONE3000. */
+    struct Recovery
+    {
+        enum class State
+        {
+            none,
+            downloading,
+            failed,          // see message (for example: not connected)
+            needsReplacement // private or deleted on TONE3000: Load Tone can offer a replacement
+        };
+
+        State state = State::none;
+        int toneId = 0;
+        juce::String message;
+    };
+
+    Recovery getRecovery(SlotKind kind, int slot) const;
+
+    /** Downloads again the TONE3000 models of missing slot files. Called after loading a preset or a project. */
+    void recoverMissingModels();
+
+    /** The library of downloaded TONE3000 models (for credits and lookups). */
+    const t3k::Library& getTone3000Library() const noexcept { return tone3000Library; }
+
+    /** The process-wide TONE3000 service, created on first use. */
+    t3k::Service& getTone3000();
+
     /** First use: no amp in the preset and nothing loaded, so the setup wizard should show. */
     bool needsSetup() const;
 
@@ -108,6 +141,12 @@ private:
 
     bool lastModified = false;
     int lastScene = -1;
+
+    t3k::Library tone3000Library;
+    std::unique_ptr<juce::SharedResourcePointer<t3k::Service>> tone3000;
+    std::array<Recovery, Preset::numSlots> ampRecovery, cabRecovery;
+    std::shared_ptr<int> recoveryGeneration = std::make_shared<int>(0); // a newer preset cancels older recoveries
+    bool recoveryChanged = false;
 };
 
 } // namespace dsg

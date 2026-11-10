@@ -112,6 +112,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/RigPanels.cpp
     src/plugin/PedalboardView.cpp
     src/plugin/PluginEditor.cpp
+    src/plugin/Tone3000Page.cpp
     src/ui/DesignSheet.cpp
     src/ui/Painters.cpp)
 

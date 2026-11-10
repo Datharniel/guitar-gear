@@ -6,6 +6,7 @@
 #include "plugin/Controls.h"
 #include "plugin/PedalboardView.h"
 #include "plugin/RigPanels.h"
+#include "plugin/Tone3000Page.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -71,6 +72,9 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
 
+    /** The row's TONE3000 button: browse for this slot (toneId 0), or find a replacement for a missing tone. */
+    std::function<void(SlotKind kind, int slot, int replaceToneId)> onTone3000;
+
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
@@ -80,7 +84,7 @@ public:
 private:
     struct Row
     {
-        juce::TextButton select, load { "Load..." }, clear { "Clear" };
+        juce::TextButton select, load { "Load..." }, clear { "Clear" }, tone3000 { "T3K" };
         juce::Label name, detail;
     };
 
@@ -120,8 +124,9 @@ private:
 };
 
 /**
-    Provisional editor (milestones 2 to 4): presets and scenes on top, then
-    two pages: Rig (tuner, input, amp and cab slots, output, MIDI) and Pedals.
+    Provisional editor (milestones 2 to 5): presets and scenes on top, then
+    three pages: Rig (tuner, input, amp and cab slots, output, MIDI), Pedals
+    and TONE3000.
     The real interface (themes, pages, pedal visuals) is milestone 6.
 */
 class PluginEditor final : public juce::AudioProcessorEditor,
@@ -134,8 +139,14 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
-    /** Rig page (false) or Pedals page (true). */
-    void showPage(bool pedals);
+    enum class Page
+    {
+        rig,
+        pedals,
+        tone3000
+    };
+
+    void showPage(Page page);
 
 private:
     void timerCallback() override;
@@ -184,8 +195,9 @@ private:
 
     // Pages
     PedalboardView pedalboardView;
-    juce::TextButton rigPageButton { "Rig" }, pedalsPageButton { "Pedals" };
-    bool showingPedals = false;
+    Tone3000Page tone3000Page;
+    juce::TextButton rigPageButton { "Rig" }, pedalsPageButton { "Pedals" }, tone3000PageButton { "TONE3000" };
+    Page currentPage = Page::rig;
 
     int lastStatusVersion = -1;
     juce::uint32 faultVisibleUntil = 0;

@@ -382,3 +382,72 @@ TEST_CASE("A preset without pedal values (milestone 3) switches every pedal back
     REQUIRE(rig.plain(dsg::params::id::tempo) == Catch::Approx(120.0f).margin(1.0e-3)); // no tempo stored: the default
     REQUIRE(rig.plain(id::ampGain) == Catch::Approx(3.0f).margin(1.0e-4));
 }
+
+namespace
+{
+/** Runs audio and the message-thread update until no slot is loading. */
+void waitForLoads(Rig& rig)
+{
+    for (int i = 0; i < 2000; ++i)
+    {
+        rig.block();
+        rig.processor.updateFromEngine();
+
+        if (! rig.processor.getEngine().isLoading())
+            break;
+
+        juce::Thread::sleep(2);
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        rig.block();
+        rig.processor.updateFromEngine();
+    }
+}
+} // namespace
+
+TEST_CASE("TONE3000 models: the preset keeps their ids, and finds them again in the library", "[scenes][preset][t3k]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    const auto& library = r.getTone3000Library();
+
+    // A model "downloaded" into the library (the NAM example capture stands in for it).
+    dsg::t3k::Tone tone;
+    tone.id = 4242;
+    tone.title = "Test Amp";
+    tone.format = "nam";
+    tone.gear = dsg::t3k::Gear::amp;
+    tone.license = "cc-by";
+    tone.creator.username = "someone";
+    dsg::t3k::Model model;
+    model.id = 99;
+    model.name = "Standard";
+    juce::MemoryBlock bytes;
+    REQUIRE(juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile("lstm.nam").loadFileAsData(bytes));
+    juce::String error;
+    const auto stored = library.store(tone, model, bytes, error);
+    REQUIRE(stored.has_value());
+
+    rig.processor.getEngine().requestLoad(dsg::SlotKind::amp, 0, *stored);
+    waitForLoads(rig);
+    REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == dsg::Engine::SlotStatus::State::loaded);
+
+    REQUIRE(r.saveAsNew("T3K Test", error));
+    auto saved = dsg::Preset::fromJson(r.getPresetFile().loadFileAsString()).preset;
+    REQUIRE(saved->amps[0].toneId == "4242");
+    REQUIRE(saved->amps[0].modelId == "99");
+    r.getPresetFile().deleteFile();
+
+    // The preset points at an old path (the folder was renamed): the model is found by its ids, without the network.
+    saved->amps[0].path = stored->getParentDirectory().getSiblingFile("old name").getChildFile(stored->getFileName()).getFullPathName();
+    r.loadPreset(*saved, {});
+    waitForLoads(rig);
+    const auto status = rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0);
+    REQUIRE(status.state == dsg::Engine::SlotStatus::State::loaded);
+    REQUIRE(status.file == *stored);
+    REQUIRE(r.getRecovery(dsg::SlotKind::amp, 0).state == dsg::Rig::Recovery::State::none);
+
+    library.getRoot().deleteRecursively();
+}

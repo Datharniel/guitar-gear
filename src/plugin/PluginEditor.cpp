@@ -257,6 +257,14 @@ SlotList::SlotList(PluginProcessor& processorToUse, SlotKind slotKind, const cha
             processor.getEngine().requestLoad(kind, i, {});
             refresh();
         };
+        row.tone3000.setTooltip("Choose on TONE3000");
+        row.tone3000.onClick = [this, i]
+        {
+            const auto recovery = processor.getRig().getRecovery(kind, i);
+
+            if (onTone3000)
+                onTone3000(kind, i, recovery.state == Rig::Recovery::State::needsReplacement ? recovery.toneId : 0);
+        };
 
         row.name.setFont(uiFont(14.0f));
         row.name.setColour(juce::Label::textColourId, colours::text);
@@ -266,8 +274,8 @@ SlotList::SlotList(PluginProcessor& processorToUse, SlotKind slotKind, const cha
         row.detail.setInterceptsMouseClicks(false, false);
 
         for (juce::Component* c : { (juce::Component*) &row.select, (juce::Component*) &row.load,
-                                    (juce::Component*) &row.clear, (juce::Component*) &row.name,
-                                    (juce::Component*) &row.detail })
+                                    (juce::Component*) &row.clear, (juce::Component*) &row.tone3000,
+                                    (juce::Component*) &row.name, (juce::Component*) &row.detail })
             addAndMakeVisible(c);
     }
 
@@ -352,7 +360,34 @@ void SlotList::refresh()
                 break;
         }
 
-        if (status.error.isNotEmpty())
+        // A model from TONE3000: its title and creator (the API's design requirements).
+        if (status.state == State::loaded)
+        {
+            if (const auto entry = processor.getRig().getTone3000Library().find(status.file))
+            {
+                name = entry->toneTitle + (entry->modelName.isNotEmpty() ? " - " + entry->modelName : juce::String());
+                detail = "TONE3000  |  by " + entry->creator + "  |  " + t3k::licenseLabel(entry->license) + "  |  " + status.detail;
+            }
+        }
+
+        const auto recovery = processor.getRig().getRecovery(kind, i);
+        row.tone3000.setButtonText(recovery.state == Rig::Recovery::State::needsReplacement ? "Find" : "T3K");
+        row.tone3000.setTooltip(recovery.state == Rig::Recovery::State::needsReplacement
+                                    ? "Find this tone (or a replacement) on TONE3000"
+                                    : "Choose on TONE3000");
+
+        if (recovery.state == Rig::Recovery::State::downloading)
+        {
+            name = "Downloading from TONE3000...";
+            nameColour = colours::warning;
+        }
+
+        if (recovery.state == Rig::Recovery::State::failed || recovery.state == Rig::Recovery::State::needsReplacement)
+        {
+            detail = recovery.message + (recovery.state == Rig::Recovery::State::needsReplacement ? " Click Find for a replacement." : "");
+            row.detail.setColour(juce::Label::textColourId, colours::bad);
+        }
+        else if (status.error.isNotEmpty())
         {
             detail = status.error;
             row.detail.setColour(juce::Label::textColourId, colours::bad);
@@ -383,9 +418,11 @@ void SlotList::resized()
         auto r = area.removeFromTop(rowHeight).reduced(0, 3);
         row.select.setBounds(r.removeFromLeft(34));
         r.removeFromLeft(8);
-        row.clear.setBounds(r.removeFromRight(54).reduced(0, 4));
+        row.clear.setBounds(r.removeFromRight(50).reduced(0, 4));
         r.removeFromRight(4);
-        row.load.setBounds(r.removeFromRight(64).reduced(0, 4));
+        row.tone3000.setBounds(r.removeFromRight(44).reduced(0, 4));
+        r.removeFromRight(4);
+        row.load.setBounds(r.removeFromRight(60).reduced(0, 4));
         r.removeFromRight(6);
         row.name.setBounds(r.removeFromTop(r.getHeight() / 2 + 2));
         row.detail.setBounds(r);
@@ -583,7 +620,8 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
       tunerReference(processorToUse, params::id::tunerReference, "A4 (Hz)"),
       tunerDisplay(processorToUse),
       midiPanel(processorToUse),
-      pedalboardView(processorToUse)
+      pedalboardView(processorToUse),
+      tone3000Page(processorToUse)
 {
     // The combo box items must exist before the attachment syncs, so set them and resync.
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(params::id::inputChannel)))
@@ -604,7 +642,7 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
     clearMidiButton.onClick = [this] { midiView.clear(); };
 
     // Page switch in the header.
-    for (auto* button : { &rigPageButton, &pedalsPageButton })
+    for (auto* button : { &rigPageButton, &pedalsPageButton, &tone3000PageButton })
     {
         button->setClickingTogglesState(false);
         button->setColour(juce::TextButton::buttonOnColourId, colours::accent);
@@ -612,10 +650,27 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
         addAndMakeVisible(button);
     }
 
-    rigPageButton.onClick = [this] { showPage(false); };
-    pedalsPageButton.onClick = [this] { showPage(true); };
+    rigPageButton.onClick = [this] { showPage(Page::rig); };
+    pedalsPageButton.onClick = [this] { showPage(Page::pedals); };
+    tone3000PageButton.onClick = [this] { showPage(Page::tone3000); };
     addChildComponent(pedalboardView);
-    showPage(false);
+    addChildComponent(tone3000Page);
+
+    // A slot's TONE3000 button opens the TONE3000 page and the browser.
+    for (auto* slots : { &ampSlots, &cabSlots })
+    {
+        slots->onTone3000 = [this](SlotKind kind, int slot, int replaceToneId)
+        {
+            showPage(Page::tone3000);
+
+            if (replaceToneId > 0)
+                tone3000Page.findReplacement(kind, slot, replaceToneId);
+            else
+                tone3000Page.browseFor(kind, slot);
+        };
+    }
+
+    showPage(Page::rig);
 
     // While learning MIDI, a banner says what to do; clicking it cancels.
     learnBanner.setButtonText("Waiting for MIDI: press a footswitch or move a controller (click here to cancel)");
@@ -660,19 +715,24 @@ std::vector<juce::Component*> PluginEditor::rigPageComponents()
              &midiPanel, &clearMidiButton, &midiView };
 }
 
-void PluginEditor::showPage(bool pedals)
+void PluginEditor::showPage(Page page)
 {
-    showingPedals = pedals;
+    currentPage = page;
 
     for (auto* c : rigPageComponents())
-        c->setVisible(! pedals);
+        c->setVisible(page == Page::rig);
 
-    pedalboardView.setVisible(pedals);
-    rigPageButton.setToggleState(! pedals, juce::dontSendNotification);
-    pedalsPageButton.setToggleState(pedals, juce::dontSendNotification);
+    pedalboardView.setVisible(page == Page::pedals);
+    tone3000Page.setVisible(page == Page::tone3000);
+    rigPageButton.setToggleState(page == Page::rig, juce::dontSendNotification);
+    pedalsPageButton.setToggleState(page == Page::pedals, juce::dontSendNotification);
+    tone3000PageButton.setToggleState(page == Page::tone3000, juce::dontSendNotification);
 
-    if (pedals)
+    if (page == Page::pedals)
         pedalboardView.refresh();
+
+    if (page == Page::tone3000)
+        tone3000Page.pageShown();
 
     repaint();
 }
@@ -709,7 +769,7 @@ void PluginEditor::timerCallback()
 
     learnBanner.setVisible(pluginProcessor.isLearningMidi());
 
-    if (showingPedals)
+    if (currentPage == Page::pedals)
         pedalboardView.refresh();
 
     const auto newCpu = "CPU " + juce::String(pluginProcessor.getCpuLoad() * 100.0, 1) + "%";
@@ -751,10 +811,10 @@ void PluginEditor::paint(juce::Graphics& g)
                    + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz, " + juce::String(pluginProcessor.getBlockSize()) + " samples, latency "
                                        + juce::String(pluginProcessor.getLatencySamples()) + "   |   "
                                  : juce::String())
-                   + "v" + identity::version + " (milestone 4)",
+                   + "v" + identity::version + " (milestone 5)",
                header, juce::Justification::centredRight);
 
-    if (showingPedals)
+    if (currentPage != Page::rig)
         return;
 
     drawPanel(g, layout.tuner, "Tuner");
@@ -793,8 +853,10 @@ void PluginEditor::resized()
     presetBar.setBounds(layout.presets);
     sceneBar.setBounds(layout.scenes);
     pedalboardView.setBounds(16, layout.tuner.getY(), editorWidth - 32, editorHeight - layout.tuner.getY() - 12);
+    tone3000Page.setBounds(pedalboardView.getBounds());
     rigPageButton.setBounds(250, 12, 80, 28);
     pedalsPageButton.setBounds(336, 12, 80, 28);
+    tone3000PageButton.setBounds(422, 12, 96, 28);
     learnBanner.setBounds(layout.header.reduced(16, 8));
 
     if (wizard != nullptr)

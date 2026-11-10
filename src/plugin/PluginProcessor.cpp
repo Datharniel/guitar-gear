@@ -617,6 +617,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // because replaceState only touches the parameters it finds.
     parameters.replaceState(state);
     engine.restoreSlots(slots.isValid() ? slots : juce::ValueTree(Engine::slotsTreeType));
+    rig->recoverMissingModels(); // TONE3000 models of the project that are no longer on disk
     bumpStatusVersion();
 }
 

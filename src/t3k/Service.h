@@ -41,6 +41,24 @@ public:
 
     void disconnect();
 
+    /** A model on disk, with the tone and model it came from. */
+    struct Fetched
+    {
+        Tone tone;
+        Model model;
+        juce::File file;
+    };
+
+    /** Downloads a model into the library (or reuses the copy already there). */
+    void download(const Tone& tone, const Model& model, std::function<void(Result<Fetched>)> done);
+
+    /**
+        A preset's model that is no longer on disk: asks TONE3000 for the tone and
+        the model again and downloads it. A 403/404 error means the tone became
+        private or was deleted (offer Load Tone for a replacement).
+    */
+    void recover(int toneId, int modelId, std::function<void(Result<Fetched>)> done);
+
     /** The "uses TONE3000" notice was shown once (saved in the library folder). */
     bool hasSeenIntroduction() const;
     void markIntroductionSeen();
@@ -62,6 +80,7 @@ public:
     }
 
 private:
+    Result<Fetched> downloadNow(const Tone& tone, const Model& model);
     void sessionChanged();
     void writeDeprecationNotes();
 
