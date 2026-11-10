@@ -18,8 +18,7 @@ Service::Service()
     : library(supportFolder().getChildFile("TONE3000"))
 {
     client = std::make_unique<Client>(identity::t3kApiOrigin, identity::t3kClientId, std::make_shared<UrlTransport>(),
-                                      std::make_shared<KeychainTokenStore>(juce::String(identity::bundleId) + ".tone3000",
-                                                                           KeychainTokenStore::accountForThisProcess()));
+                                      std::make_shared<FileTokenStore>(library.getRoot().getChildFile(FileTokenStore::fileNameForThisProcess())));
 
     std::weak_ptr<bool> alive(aliveToken);
     client->onSessionChanged = [this, alive]

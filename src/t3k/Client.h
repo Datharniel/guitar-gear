@@ -29,7 +29,7 @@ struct Tokens
     Every request method blocks and must run on a background thread (never the
     message or audio thread); Service runs them on its pool.
 
-    - Tokens live in the TokenStore; refreshed 60 s before expiry, one refresh
+    - Tokens live in the TokenStore (a private file per app); refreshed 60 s before expiry, one refresh
       at a time; one retry after a 401.
     - A 400/401 from the token endpoint ends the session (tokens cleared);
       network errors and 5xx keep the tokens.

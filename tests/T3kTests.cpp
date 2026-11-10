@@ -9,6 +9,8 @@
 #include <atomic>
 #include <thread>
 
+#include <sys/stat.h>
+
 namespace
 {
 
@@ -493,4 +495,27 @@ TEST_CASE("Tone images do not count towards the API's rate limit", "[t3k]")
     const auto started = juce::Time::getMillisecondCounterHiRes();
     REQUIRE(f.client->fetchPublic("https://images.tone3000.com/a.png").ok());
     REQUIRE(juce::Time::getMillisecondCounterHiRes() - started < 100.0);
+}
+
+TEST_CASE("The login file is private to the user and round-trips", "[t3k]")
+{
+    const juce::TemporaryFile folder;
+    FileTokenStore store(folder.getFile().getChildFile("login-test.json"));
+    REQUIRE(store.load().isEmpty());
+
+    REQUIRE(store.save("{\"access_token\":\"a\"}"));
+    REQUIRE(store.load() == "{\"access_token\":\"a\"}");
+
+    struct stat info {};
+    REQUIRE(::stat(store.getFile().getFullPathName().toRawUTF8(), &info) == 0);
+    REQUIRE((info.st_mode & 0777) == 0600); // only the user can read or write it
+
+    REQUIRE(store.save("second"));
+    REQUIRE(store.load() == "second");
+    REQUIRE(::stat(store.getFile().getFullPathName().toRawUTF8(), &info) == 0);
+    REQUIRE((info.st_mode & 0777) == 0600);
+
+    store.remove();
+    REQUIRE_FALSE(store.getFile().exists());
+    folder.getFile().deleteRecursively();
 }

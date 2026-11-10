@@ -18,26 +18,30 @@ public:
 };
 
 /**
-    The macOS login keychain (Security.framework SecItem, generic password).
+    A file only the player's user account can read (permissions 600), one per app:
+    login-standalone.json, login-<host>.json in the TONE3000 folder.
 
-    One item per app, as the player chose: inside REAPER the item belongs to
-    REAPER, in the standalone to the standalone, so macOS never asks for
-    permission. Each signs in once.
+    the player chose this over the Keychain (10 Nov 2026): the locally signed
+    standalone is a new app to macOS after every build, so the Keychain asked
+    for his password again each time. The token only reaches his TONE3000
+    library and can be revoked on tone3000.com.
 */
-class KeychainTokenStore final : public TokenStore
+class FileTokenStore final : public TokenStore
 {
 public:
-    KeychainTokenStore(juce::String service, juce::String account);
+    explicit FileTokenStore(juce::File file);
 
     juce::String load() override;
     bool save(const juce::String& secret) override;
     void remove() override;
 
-    /** "oauth-tokens.standalone" or "oauth-tokens.<host name>" for this process. */
-    static juce::String accountForThisProcess();
+    const juce::File& getFile() const noexcept { return file; }
+
+    /** "login-standalone.json" or "login-<host name>.json" for this process. */
+    static juce::String fileNameForThisProcess();
 
 private:
-    juce::String service, account;
+    juce::File file;
     std::mutex mutex;
 };
 

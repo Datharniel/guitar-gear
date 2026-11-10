@@ -63,7 +63,7 @@ The **Pedals** page (button at the top) shows the pedalboard: the pedals before 
 Amps, cabs (and later pedal captures and spaces) come from [TONE3000](https://www.tone3000.com). Powered by TONE3000.
 
 - **Set up once:** the plugin needs a TONE3000 publishable key, made at tone3000.com > Settings > API Keys (it starts with `t3k_pub_`). Copy `.env.example` to `.env`, put the key in it and rebuild. `.env` is never committed. Never use the secret key (`t3k_cs_`).
-- **Connect:** on the **TONE3000** page, *Connect...* opens tone3000.com in your web browser; sign in there. The plugin in REAPER and the standalone app each sign in once (each keeps its own login in the macOS Keychain, so macOS never asks for permission).
+- **Connect:** on the **TONE3000** page, *Connect...* opens tone3000.com in your web browser; sign in there. The plugin in REAPER and the standalone app each sign in once; each keeps its login in a private file (readable only by your user) in `~/Library/Application Support/DsGuitarGear/TONE3000`. *Disconnect* deletes it.
 - **Choose a tone:** *Browse TONE3000...* (or the **T3K** button on an amp or cab slot) opens the TONE3000 catalogue in the browser, filtered to what the slot loads. Pick a tone, come back, choose a model and *Download and load*.
 - **Your lists:** favorites, created, downloaded, trending and latest, with each tone's creator and licence.
 - **Downloaded models** live in `~/Library/Application Support/DsGuitarGear/TONE3000`. Presets remember which TONE3000 tone and model each slot uses: if the file is gone, the plugin downloads it again; if the tone became private or was deleted, the slot's **Find** button lets TONE3000 offer a replacement.
