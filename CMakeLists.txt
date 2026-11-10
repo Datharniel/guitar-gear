@@ -144,6 +144,16 @@ if(DSG_INSTALL_STANDALONE)
 endif()
 
 # ------------------------------------------------------------------------------
+# Tools
+# ------------------------------------------------------------------------------
+add_executable(dsg_snapshot tools/snapshot/SnapshotMain.cpp)
+target_link_libraries(dsg_snapshot PRIVATE
+    dsg_shared
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+target_compile_definitions(dsg_snapshot PRIVATE DSG_NAM_EXAMPLES_DIR="${NAM_ROOT}/example_models")
+
+# ------------------------------------------------------------------------------
 # Tests
 # ------------------------------------------------------------------------------
 if(DSG_BUILD_TESTS)

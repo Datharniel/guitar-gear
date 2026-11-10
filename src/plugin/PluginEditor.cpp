@@ -15,17 +15,20 @@ namespace colours
 {
 const juce::Colour background { 0xff0b0b0d };
 const juce::Colour surface { 0xff17171b };
+const juce::Colour raised { 0xff222228 };
 const juce::Colour accent { 0xffff2e93 };
 const juce::Colour text { 0xffffffff };
 const juce::Colour dimText { 0xffb4b4bc };
-const juce::Colour meterGreen { 0xff2ee59d };
-const juce::Colour meterAmber { 0xffffc23d };
-const juce::Colour meterRed { 0xffff4d4d };
+const juce::Colour good { 0xff2ee59d };
+const juce::Colour warning { 0xffffc23d };
+const juce::Colour bad { 0xffff4d4d };
 } // namespace colours
 
-constexpr int editorWidth = 760;
-constexpr int editorHeight = 480;
+constexpr int editorWidth = 1180;
+constexpr int editorHeight = 730;
 constexpr int refreshRateHz = 30;
+constexpr int knobWidth = 78;
+constexpr int knobHeight = 96;
 
 juce::Font uiFont(float height, int style = juce::Font::plain)
 {
@@ -41,6 +44,29 @@ float gainToDb(float gain)
 {
     return juce::Decibels::gainToDecibels(gain, -100.0f);
 }
+
+void drawPanel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title)
+{
+    g.setColour(colours::surface);
+    g.fillRoundedRectangle(area.toFloat(), 8.0f);
+    g.setColour(colours::accent);
+    g.setFont(uiFont(15.0f, juce::Font::bold));
+    g.drawText(title, area.reduced(14, 8).removeFromTop(20), juce::Justification::centredLeft);
+}
+
+/** The editor's fixed layout, shared by paint() and resized(). */
+struct Layout
+{
+    juce::Rectangle<int> header { 0, 0, editorWidth, 56 };
+    juce::Rectangle<int> tuner { 16, 64, editorWidth - 32, 92 };
+    juce::Rectangle<int> input { 16, 166, 300, 400 };
+    juce::Rectangle<int> amp { 326, 166, 440, 400 };
+    juce::Rectangle<int> cab { 776, 166, 388, 400 };
+    juce::Rectangle<int> output { 16, 576, 300, 138 };
+    juce::Rectangle<int> midi { 326, 576, 838, 138 };
+};
+
+const Layout layout;
 } // namespace
 
 //==============================================================================
@@ -76,23 +102,20 @@ void LevelMeter::paint(juce::Graphics& g)
 
     g.setColour(colours::dimText);
     g.setFont(uiFont(13.0f));
-    g.drawText(label, area.removeFromLeft(56.0f), juce::Justification::centredLeft);
+    g.drawText(label, area.removeFromLeft(32.0f), juce::Justification::centredLeft);
 
     const auto valueText = displayedDb <= minDb ? juce::String("-inf") : juce::String(displayedDb, 1);
-    g.drawText(valueText + " dB", area.removeFromRight(72.0f), juce::Justification::centredRight);
+    g.drawText(valueText + " dB", area.removeFromRight(64.0f), juce::Justification::centredRight);
 
-    auto bar = area.reduced(4.0f, 6.0f);
-    g.setColour(colours::surface);
+    auto bar = area.reduced(4.0f, 5.0f);
+    g.setColour(colours::raised);
     g.fillRoundedRectangle(bar, 3.0f);
 
     const auto proportion = [](float db) { return juce::jlimit(0.0f, 1.0f, (db - minDb) / -minDb); };
-    const float level = proportion(displayedDb);
-    const auto colour = displayedDb > -1.0f ? colours::meterRed
-                      : displayedDb > -12.0f ? colours::meterAmber
-                                             : colours::meterGreen;
+    const auto colour = displayedDb > -1.0f ? colours::bad : displayedDb > -12.0f ? colours::warning : colours::good;
 
     g.setColour(colour);
-    g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * level), 3.0f);
+    g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * proportion(displayedDb)), 3.0f);
 
     if (heldDb > minDb)
     {
@@ -131,76 +154,452 @@ void MidiMonitorView::setDroppedCount(std::uint32_t count)
 
 void MidiMonitorView::paint(juce::Graphics& g)
 {
-    auto area = getLocalBounds().toFloat();
-
-    g.setColour(colours::surface);
-    g.fillRoundedRectangle(area, 6.0f);
-
-    auto content = getLocalBounds().reduced(12, 10);
+    g.setColour(colours::raised);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
+    auto content = getLocalBounds().reduced(10, 6);
 
     if (lines.empty())
     {
         g.setColour(colours::dimText);
-        g.setFont(uiFont(14.0f));
-        g.drawFittedText("No MIDI received yet.\nPress a footswitch or move a controller.",
-                         content, juce::Justification::centred, 2);
+        g.setFont(uiFont(13.0f));
+        g.drawFittedText("No MIDI received yet. Press a footswitch or move a controller.", content,
+                         juce::Justification::centred, 2);
         return;
     }
 
-    g.setFont(monoFont(13.0f));
-    constexpr int lineHeight = 19;
+    g.setFont(monoFont(12.5f));
+    constexpr int lineHeight = 17;
+    constexpr int columnWidth = 270;
+    const int rowsPerColumn = juce::jmax(1, content.getHeight() / lineHeight);
+    int row = 0;
 
+    // Newest first, filling columns left to right.
     for (const auto& line : lines)
     {
-        if (content.getHeight() < lineHeight)
+        const int column = row / rowsPerColumn;
+        const int y = content.getY() + (row % rowsPerColumn) * lineHeight;
+        const int x = content.getX() + column * columnWidth;
+
+        if (x + columnWidth > content.getRight() + 40)
             break;
 
-        auto row = content.removeFromTop(lineHeight);
         g.setColour(colours::dimText);
-        g.drawText(line.time, row.removeFromLeft(76), juce::Justification::centredLeft);
+        g.drawText(line.time, x, y, 68, lineHeight, juce::Justification::centredLeft);
         g.setColour(colours::text);
-        g.drawText(line.text, row, juce::Justification::centredLeft);
+        g.drawText(line.text, x + 70, y, columnWidth - 74, lineHeight, juce::Justification::centredLeft);
+        ++row;
     }
 
     if (dropped > 0)
     {
-        g.setColour(colours::meterAmber);
+        g.setColour(colours::warning);
         g.setFont(uiFont(12.0f));
-        g.drawText(juce::String(dropped) + " messages dropped (too many at once)",
-                   getLocalBounds().reduced(12, 6), juce::Justification::bottomRight);
+        g.drawText(juce::String(dropped) + " messages dropped", getLocalBounds().reduced(10, 4),
+                   juce::Justification::bottomRight);
     }
+}
+
+//==============================================================================
+Knob::Knob(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name)
+    : attachment(state, parameterId, slider)
+{
+    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, knobWidth, 18);
+    slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
+    slider.setColour(juce::Slider::rotarySliderOutlineColourId, colours::raised);
+    slider.setColour(juce::Slider::thumbColourId, colours::text);
+    slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    slider.setColour(juce::Slider::textBoxTextColourId, colours::text);
+
+    // Double-click returns to the parameter's default.
+    if (auto* parameter = state.getParameter(parameterId))
+        slider.setDoubleClickReturnValue(true, parameter->convertFrom0to1(parameter->getDefaultValue()));
+
+    label.setText(name, juce::dontSendNotification);
+    label.setJustificationType(juce::Justification::centred);
+    label.setFont(uiFont(13.0f));
+    label.setColour(juce::Label::textColourId, colours::dimText);
+
+    addAndMakeVisible(slider);
+    addAndMakeVisible(label);
+}
+
+void Knob::resized()
+{
+    auto area = getLocalBounds();
+    label.setBounds(area.removeFromTop(16));
+    slider.setBounds(area);
+}
+
+Toggle::Toggle(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name)
+    : button(name),
+      attachment(state, parameterId, button)
+{
+    button.setColour(juce::ToggleButton::textColourId, colours::text);
+    button.setColour(juce::ToggleButton::tickColourId, colours::accent);
+    addAndMakeVisible(button);
+}
+
+//==============================================================================
+SlotList::SlotList(PluginProcessor& processorToUse, SlotKind slotKind, const char* slotParameterId)
+    : processor(processorToUse),
+      kind(slotKind),
+      slotParameter(processorToUse.getParameters().getParameter(slotParameterId))
+{
+    for (int i = 0; i < Engine::numSlots; ++i)
+    {
+        auto& row = rows[(size_t) i];
+        row.select.setButtonText(params::slotNames[i]);
+        row.select.setClickingTogglesState(false);
+        row.select.setColour(juce::TextButton::buttonOnColourId, colours::accent);
+        row.select.onClick = [this, i] { selectSlot(i); };
+        row.load.onClick = [this, i] { choose(i); };
+        row.clear.onClick = [this, i]
+        {
+            processor.getEngine().requestLoad(kind, i, {});
+            refresh();
+        };
+
+        row.name.setFont(uiFont(14.0f));
+        row.name.setColour(juce::Label::textColourId, colours::text);
+        row.detail.setFont(uiFont(11.5f));
+        row.detail.setColour(juce::Label::textColourId, colours::dimText);
+        row.name.setInterceptsMouseClicks(false, false);
+        row.detail.setInterceptsMouseClicks(false, false);
+
+        for (juce::Component* c : { (juce::Component*) &row.select, (juce::Component*) &row.load,
+                                    (juce::Component*) &row.clear, (juce::Component*) &row.name,
+                                    (juce::Component*) &row.detail })
+            addAndMakeVisible(c);
+    }
+
+    refresh();
+}
+
+void SlotList::selectSlot(int slot)
+{
+    if (slotParameter == nullptr)
+        return;
+
+    slotParameter->beginChangeGesture();
+    slotParameter->setValueNotifyingHost(slotParameter->convertTo0to1((float) slot));
+    slotParameter->endChangeGesture();
+    refresh();
+}
+
+bool SlotList::accepts(const juce::File& file) const
+{
+    return kind == SlotKind::amp ? file.hasFileExtension(".nam") : file.hasFileExtension(".wav;.aif;.aiff;.flac");
+}
+
+void SlotList::choose(int slot)
+{
+    static juce::File lastAmpFolder = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads");
+    static juce::File lastCabFolder = lastAmpFolder;
+    auto& folder = kind == SlotKind::amp ? lastAmpFolder : lastCabFolder;
+
+    chooser = std::make_unique<juce::FileChooser>(
+        kind == SlotKind::amp ? "Load an amp capture (.nam) into slot " + params::slotNames[slot]
+                              : "Load a cab impulse response into slot " + params::slotNames[slot],
+        folder, kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this, slot, &folder](const juce::FileChooser& fc)
+                         {
+                             const auto file = fc.getResult();
+
+                             if (! file.existsAsFile())
+                                 return;
+
+                             folder = file.getParentDirectory();
+                             processor.getEngine().requestLoad(kind, slot, file);
+                             refresh();
+                         });
+}
+
+void SlotList::refresh()
+{
+    const int selected = slotParameter != nullptr ? juce::roundToInt(slotParameter->convertFrom0to1(slotParameter->getValue())) : 0;
+
+    for (int i = 0; i < Engine::numSlots; ++i)
+    {
+        auto& row = rows[(size_t) i];
+        const auto status = processor.getEngine().getSlotStatus(kind, i);
+        juce::String name, detail;
+        auto nameColour = colours::text;
+
+        using State = Engine::SlotStatus::State;
+
+        switch (status.state)
+        {
+            case State::empty:
+                name = "Empty";
+                nameColour = colours::dimText;
+                break;
+            case State::loading:
+                name = "Loading " + status.pendingFile.getFileName() + "...";
+                nameColour = colours::warning;
+                break;
+            case State::loaded:
+                name = status.file.getFileNameWithoutExtension();
+                detail = status.detail;
+                break;
+            case State::failed:
+                name = "Could not load";
+                nameColour = colours::bad;
+                break;
+            case State::missing:
+                name = "Missing: " + status.file.getFileName();
+                nameColour = colours::bad;
+                break;
+        }
+
+        if (status.error.isNotEmpty())
+        {
+            detail = status.error;
+            row.detail.setColour(juce::Label::textColourId, colours::bad);
+        }
+        else
+        {
+            row.detail.setColour(juce::Label::textColourId, colours::dimText);
+        }
+
+        row.name.setText(name, juce::dontSendNotification);
+        row.name.setColour(juce::Label::textColourId, nameColour);
+        row.detail.setText(detail, juce::dontSendNotification);
+        row.detail.setTooltip(detail);
+        row.select.setToggleState(i == selected, juce::dontSendNotification);
+        row.clear.setEnabled(status.state != State::empty);
+    }
+
+    repaint();
+}
+
+void SlotList::resized()
+{
+    auto area = getLocalBounds();
+    const int rowHeight = area.getHeight() / Engine::numSlots;
+
+    for (auto& row : rows)
+    {
+        auto r = area.removeFromTop(rowHeight).reduced(0, 3);
+        row.select.setBounds(r.removeFromLeft(34));
+        r.removeFromLeft(8);
+        row.clear.setBounds(r.removeFromRight(54).reduced(0, 4));
+        r.removeFromRight(4);
+        row.load.setBounds(r.removeFromRight(64).reduced(0, 4));
+        r.removeFromRight(6);
+        row.name.setBounds(r.removeFromTop(r.getHeight() / 2 + 2));
+        row.detail.setBounds(r);
+    }
+}
+
+void SlotList::paint(juce::Graphics& g)
+{
+    if (dragRow < 0)
+        return;
+
+    const int rowHeight = getHeight() / Engine::numSlots;
+    g.setColour(colours::accent.withAlpha(0.25f));
+    g.fillRoundedRectangle(juce::Rectangle<int>(0, dragRow * rowHeight, getWidth(), rowHeight).toFloat(), 6.0f);
+}
+
+int SlotList::rowAt(int y) const
+{
+    return juce::jlimit(0, Engine::numSlots - 1, y / juce::jmax(1, getHeight() / Engine::numSlots));
+}
+
+bool SlotList::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return files.size() == 1 && accepts(juce::File(files[0]));
+}
+
+void SlotList::fileDragEnter(const juce::StringArray&, int, int y)
+{
+    dragRow = rowAt(y);
+    repaint();
+}
+
+void SlotList::fileDragMove(const juce::StringArray&, int, int y)
+{
+    if (rowAt(y) != dragRow)
+    {
+        dragRow = rowAt(y);
+        repaint();
+    }
+}
+
+void SlotList::fileDragExit(const juce::StringArray&)
+{
+    dragRow = -1;
+    repaint();
+}
+
+void SlotList::filesDropped(const juce::StringArray& files, int, int y)
+{
+    dragRow = -1;
+    processor.getEngine().requestLoad(kind, rowAt(y), juce::File(files[0]));
+    refresh();
+}
+
+//==============================================================================
+TunerDisplay::TunerDisplay(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+}
+
+void TunerDisplay::update(bool tunerOn, float referenceA4)
+{
+    if (! tunerOn)
+    {
+        if (active)
+        {
+            active = false;
+            hasReading = false;
+            recent.clear();
+            repaint();
+        }
+
+        return;
+    }
+
+    active = true;
+    auto& input = processor.getEngine().getTunerInput();
+    const double rate = input.getDecimatedRate();
+
+    if (std::abs(rate - detectorRate) > 0.5)
+    {
+        detector.prepare(rate);
+        detectorRate = rate;
+        window.assign((size_t) detector.getRequiredSamples(), 0.0f);
+    }
+
+    bool found = false;
+
+    if (input.readLatest(window.data(), (int) window.size()))
+    {
+        const auto result = detector.detect(window.data());
+
+        if (result.valid && result.clarity > 0.8f)
+        {
+            recent.push_back(result.frequency);
+
+            while (recent.size() > 5)
+                recent.pop_front();
+
+            auto sorted = std::vector<float>(recent.begin(), recent.end());
+            std::sort(sorted.begin(), sorted.end());
+            reading = TunerReading::fromFrequency(sorted[sorted.size() / 2], referenceA4);
+            hasReading = true;
+            framesWithoutPitch = 0;
+            found = true;
+        }
+    }
+
+    if (! found && ++framesWithoutPitch > refreshRateHz / 2)
+    {
+        hasReading = false;
+        recent.clear();
+    }
+
+    repaint();
+}
+
+void TunerDisplay::paint(juce::Graphics& g)
+{
+    auto area = getLocalBounds().toFloat();
+    g.setColour(colours::raised);
+    g.fillRoundedRectangle(area, 6.0f);
+
+    if (! active)
+    {
+        g.setColour(colours::dimText);
+        g.setFont(uiFont(15.0f));
+        g.drawText("Tuner off", area, juce::Justification::centred);
+        return;
+    }
+
+    if (! hasReading)
+    {
+        g.setColour(colours::dimText);
+        g.setFont(uiFont(15.0f));
+        g.drawText("Play a single string", area, juce::Justification::centred);
+        return;
+    }
+
+    const float absCents = std::abs(reading.cents);
+    const auto colour = absCents < 2.0f ? colours::good : absCents < 10.0f ? colours::warning : colours::bad;
+
+    auto noteArea = area.removeFromLeft(140.0f);
+    g.setColour(colour);
+    g.setFont(uiFont(44.0f, juce::Font::bold));
+    g.drawText(reading.noteName, noteArea.removeFromLeft(90.0f), juce::Justification::centredRight);
+    g.setFont(uiFont(20.0f));
+    g.drawText(juce::String(reading.octave), noteArea.reduced(4.0f, 0.0f), juce::Justification::centredLeft);
+
+    auto centsArea = area.removeFromRight(120.0f);
+    g.setFont(uiFont(18.0f));
+    g.drawText((reading.cents >= 0.0f ? "+" : "") + juce::String(reading.cents, 1) + " cents", centsArea,
+               juce::Justification::centred);
+
+    // Needle on a -50..+50 cent scale.
+    auto scale = area.reduced(16.0f, 22.0f);
+    g.setColour(colours::surface);
+    g.fillRoundedRectangle(scale, 4.0f);
+    g.setColour(colours::dimText);
+    g.fillRect(juce::Rectangle<float>(scale.getCentreX() - 1.0f, scale.getY() - 6.0f, 2.0f, scale.getHeight() + 12.0f));
+
+    const float x = scale.getCentreX() + scale.getWidth() * 0.5f * juce::jlimit(-1.0f, 1.0f, reading.cents / 50.0f);
+    g.setColour(colour);
+    g.fillRoundedRectangle(juce::Rectangle<float>(x - 4.0f, scale.getY() - 8.0f, 8.0f, scale.getHeight() + 16.0f), 3.0f);
 }
 
 //==============================================================================
 PluginEditor::PluginEditor(PluginProcessor& processorToUse)
     : AudioProcessorEditor(processorToUse),
-      pluginProcessor(processorToUse)
+      pluginProcessor(processorToUse),
+      state(processorToUse.getParameters()),
+      inputChannelAttachment(state, params::id::inputChannel, inputChannelBox),
+      inputGain(state, params::id::inputGain, "Input"),
+      gateOn(state, params::id::gateOn, "Gate"),
+      gateThreshold(state, params::id::gateThreshold, "Threshold"),
+      gateRelease(state, params::id::gateRelease, "Release"),
+      gateHysteresis(state, params::id::gateHysteresis, "Hysteresis"),
+      ampSlots(processorToUse, SlotKind::amp, params::id::ampSlot),
+      ampGain(state, params::id::ampGain, "Gain"),
+      ampBass(state, params::id::ampBass, "Bass"),
+      ampMiddle(state, params::id::ampMiddle, "Middle"),
+      ampTreble(state, params::id::ampTreble, "Treble"),
+      ampLevel(state, params::id::ampLevel, "Level"),
+      ampNormalise(state, params::id::ampNormalise, "Normalise volume"),
+      cabSlots(processorToUse, SlotKind::cab, params::id::cabSlot),
+      cabOn(state, params::id::cabOn, "Cab on"),
+      cabHighPass(state, params::id::cabHighPass, "High-pass"),
+      cabLowPass(state, params::id::cabLowPass, "Low-pass"),
+      cabLevel(state, params::id::cabLevel, "Level"),
+      outputVolume(state, params::id::outputVolume, "Volume"),
+      tunerOn(state, params::id::tunerOn, "Tuner"),
+      tunerMute(state, params::id::tunerMute, "Mute while tuning"),
+      tunerReference(state, params::id::tunerReference, "A4 (Hz)"),
+      tunerDisplay(processorToUse)
 {
-    inputLabel.setText("Guitar input", juce::dontSendNotification);
-    inputLabel.setFont(uiFont(14.0f));
-    inputLabel.setColour(juce::Label::textColourId, colours::dimText);
-    addAndMakeVisible(inputLabel);
-
-    // Items must exist before the attachment connects the parameter.
-    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(
-            pluginProcessor.getParameters().getParameter(params::id::inputChannel)))
+    // The combo box items must exist before the attachment syncs, so set them and resync.
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(params::id::inputChannel)))
+    {
         inputChannelBox.addItemList(choice->choices, 1);
+        inputChannelBox.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
+    }
 
-    inputChannelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        pluginProcessor.getParameters(), params::id::inputChannel, inputChannelBox);
-    addAndMakeVisible(inputChannelBox);
-
-    addAndMakeVisible(inputMeter);
-    addAndMakeVisible(outputMeter);
-
-    midiTitle.setText("MIDI monitor", juce::dontSendNotification);
-    midiTitle.setFont(uiFont(15.0f, juce::Font::bold));
-    midiTitle.setColour(juce::Label::textColourId, colours::text);
-    addAndMakeVisible(midiTitle);
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &inputChannelBox, &inputGain, &gateOn, &gateThreshold, &gateRelease, &gateHysteresis, &inputMeter,
+             &ampSlots, &ampGain, &ampBass, &ampMiddle, &ampTreble, &ampLevel, &ampNormalise,
+             &cabSlots, &cabOn, &cabHighPass, &cabLowPass, &cabLevel,
+             &outputVolume, &outputMeter,
+             &tunerOn, &tunerMute, &tunerReference, &tunerDisplay,
+             &clearMidiButton, &midiView })
+        addAndMakeVisible(c);
 
     clearMidiButton.onClick = [this] { midiView.clear(); };
-    addAndMakeVisible(clearMidiButton);
-    addAndMakeVisible(midiView);
 
     setSize(editorWidth, editorHeight);
     startTimerHz(refreshRateHz);
@@ -219,15 +618,39 @@ void PluginEditor::timerCallback()
     pluginProcessor.getMidiMonitorQueue().popAll([this](const MidiEvent& event) { midiView.add(event); });
     midiView.setDroppedCount(pluginProcessor.getMidiMonitorQueue().getDroppedCount());
 
+    const bool tuning = state.getRawParameterValue(params::id::tunerOn)->load() > 0.5f;
+    tunerDisplay.update(tuning, state.getRawParameterValue(params::id::tunerReference)->load());
+
+    // Slot names and the selected slot (which automation or a scene may change).
+    const int version = pluginProcessor.getSlotStatusVersion();
+
+    if (version != lastSlotVersion || juce::Time::getApproximateMillisecondCounter() % 500 < 40)
+    {
+        lastSlotVersion = version;
+        ampSlots.refresh();
+        cabSlots.refresh();
+    }
+
+    const auto newCpu = "CPU " + juce::String(pluginProcessor.getCpuLoad() * 100.0, 1) + "%";
+    const float reduction = pluginProcessor.getLimiterReductionDb();
+    const auto newLimiter = reduction < -0.1f ? "Limiter " + juce::String(reduction, 1) + " dB" : juce::String("Limiter idle");
+
+    if (newCpu != cpuText || newLimiter != limiterText)
+    {
+        cpuText = newCpu;
+        limiterText = newLimiter;
+        repaint(layout.header);
+    }
+
     if (pluginProcessor.takeOutputFault())
     {
         faultVisibleUntil = juce::Time::getMillisecondCounter() + 3000;
-        repaint();
+        repaint(layout.output);
     }
     else if (faultVisibleUntil != 0 && juce::Time::getMillisecondCounter() > faultVisibleUntil)
     {
         faultVisibleUntil = 0;
-        repaint();
+        repaint(layout.output);
     }
 }
 
@@ -235,60 +658,113 @@ void PluginEditor::paint(juce::Graphics& g)
 {
     g.fillAll(colours::background);
 
-    auto header = getLocalBounds().removeFromTop(64).reduced(24, 0);
+    auto header = layout.header.reduced(20, 0);
     g.setColour(colours::accent);
-    g.setFont(uiFont(26.0f, juce::Font::bold));
+    g.setFont(uiFont(24.0f, juce::Font::bold));
     g.drawText(juce::CharPointer_UTF8(identity::pluginName), header, juce::Justification::centredLeft);
 
     g.setColour(colours::dimText);
     g.setFont(uiFont(13.0f));
-    g.drawText(juce::String("v") + identity::version + "  |  milestone 1: clean pass-through",
+    const auto rate = pluginProcessor.getSampleRate();
+    g.drawText(cpuText + "   |   " + limiterText + "   |   "
+                   + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz, " + juce::String(pluginProcessor.getBlockSize()) + " samples, latency "
+                                       + juce::String(pluginProcessor.getLatencySamples()) + "   |   "
+                                 : juce::String())
+                   + "v" + identity::version + " (milestone 2)",
                header, juce::Justification::centredRight);
 
-    g.setColour(colours::accent.withAlpha(0.6f));
-    g.fillRect(24, 64, getWidth() - 48, 2);
+    drawPanel(g, layout.tuner, "Tuner");
+    drawPanel(g, layout.input, "Input & gate");
+    drawPanel(g, layout.amp, "Amp (NAM capture)");
+    drawPanel(g, layout.cab, "Cab (impulse response)");
+    drawPanel(g, layout.output, "Output");
+    drawPanel(g, layout.midi, "MIDI monitor");
 
-    // Engine info, left column under the meters.
-    auto info = juce::Rectangle<int>(24, 250, 330, 90);
     g.setColour(colours::dimText);
-    g.setFont(uiFont(13.0f));
-
-    const auto sampleRate = pluginProcessor.getSampleRate();
-    const auto rateText = sampleRate > 0.0 ? juce::String(sampleRate / 1000.0, 1) + " kHz" : juce::String("not running");
-    g.drawText("Sample rate: " + rateText, info.removeFromTop(22), juce::Justification::centredLeft);
-    g.drawText("Block size: " + juce::String(pluginProcessor.getBlockSize()) + " samples", info.removeFromTop(22),
-               juce::Justification::centredLeft);
-    g.drawText("Latency added: " + juce::String(pluginProcessor.getLatencySamples()) + " samples", info.removeFromTop(22),
-               juce::Justification::centredLeft);
+    g.setFont(uiFont(12.0f));
+    g.drawText("Drop a .nam file on a slot, or use Load", layout.amp.reduced(14, 10).removeFromTop(20),
+               juce::Justification::centredRight);
+    g.drawText("Drop a .wav file on a slot, or use Load", layout.cab.reduced(14, 10).removeFromTop(20),
+               juce::Justification::centredRight);
 
     if (faultVisibleUntil != 0)
     {
-        auto banner = getLocalBounds().removeFromBottom(40).reduced(24, 6);
-        g.setColour(colours::meterRed);
+        auto banner = layout.output.reduced(12).removeFromBottom(28);
+        g.setColour(colours::bad);
         g.fillRoundedRectangle(banner.toFloat(), 5.0f);
         g.setColour(colours::text);
-        g.setFont(uiFont(14.0f, juce::Font::bold));
-        g.drawText("Output muted: the signal contained invalid values (NaN). Please report this.",
-                   banner, juce::Justification::centred);
+        g.setFont(uiFont(12.5f, juce::Font::bold));
+        g.drawText("Invalid audio was silenced", banner, juce::Justification::centred);
     }
 }
 
 void PluginEditor::resized()
 {
-    auto left = juce::Rectangle<int>(24, 88, 330, 150);
-    inputLabel.setBounds(left.removeFromTop(24));
-    inputChannelBox.setBounds(left.removeFromTop(30).withWidth(200));
-    left.removeFromTop(16);
-    inputMeter.setBounds(left.removeFromTop(32));
-    left.removeFromTop(6);
-    outputMeter.setBounds(left.removeFromTop(32));
+    const auto placeKnobs = [](juce::Rectangle<int> row, std::initializer_list<juce::Component*> knobs)
+    {
+        for (auto* knob : knobs)
+            knob->setBounds(row.removeFromLeft(knobWidth).withHeight(knobHeight));
+    };
 
-    auto right = juce::Rectangle<int>(380, 84, getWidth() - 404, getHeight() - 140);
-    auto titleRow = right.removeFromTop(32);
-    clearMidiButton.setBounds(titleRow.removeFromRight(70).reduced(0, 3));
-    midiTitle.setBounds(titleRow);
-    right.removeFromTop(6);
-    midiView.setBounds(right);
+    // Tuner
+    {
+        auto area = layout.tuner.reduced(14, 8).withTrimmedTop(18);
+        auto controls = area.removeFromLeft(330);
+        auto toggles = controls.removeFromLeft(170);
+        tunerOn.setBounds(toggles.removeFromTop(toggles.getHeight() / 2));
+        tunerMute.setBounds(toggles);
+        tunerReference.setBounds(controls.removeFromLeft(110).withY(layout.tuner.getY() + 2).withHeight(88));
+        tunerDisplay.setBounds(area.withTrimmedLeft(10).withTrimmedTop(-14));
+    }
+
+    // Input & gate
+    {
+        auto area = layout.input.reduced(14, 10).withTrimmedTop(26);
+        inputChannelBox.setBounds(area.removeFromTop(28).withWidth(150));
+        area.removeFromTop(8);
+        placeKnobs(area.removeFromTop(knobHeight), { &inputGain });
+        inputMeter.setBounds(area.removeFromTop(28));
+        area.removeFromTop(14);
+        gateOn.setBounds(area.removeFromTop(26).withWidth(120));
+        area.removeFromTop(6);
+        placeKnobs(area.removeFromTop(knobHeight), { &gateThreshold, &gateRelease, &gateHysteresis });
+    }
+
+    // Amp
+    {
+        auto area = layout.amp.reduced(14, 10).withTrimmedTop(26);
+        ampSlots.setBounds(area.removeFromTop(176));
+        area.removeFromTop(14);
+        placeKnobs(area.removeFromTop(knobHeight).withTrimmedLeft(12), { &ampGain, &ampBass, &ampMiddle, &ampTreble, &ampLevel });
+        area.removeFromTop(10);
+        ampNormalise.setBounds(area.removeFromTop(26).withWidth(200));
+    }
+
+    // Cab
+    {
+        auto area = layout.cab.reduced(14, 10).withTrimmedTop(26);
+        cabSlots.setBounds(area.removeFromTop(176));
+        area.removeFromTop(14);
+        placeKnobs(area.removeFromTop(knobHeight).withTrimmedLeft(30), { &cabHighPass, &cabLowPass, &cabLevel });
+        area.removeFromTop(10);
+        cabOn.setBounds(area.removeFromTop(26).withWidth(120));
+    }
+
+    // Output
+    {
+        auto area = layout.output.reduced(14, 10).withTrimmedTop(18);
+        outputVolume.setBounds(area.removeFromLeft(knobWidth).withHeight(knobHeight));
+        area.removeFromLeft(8);
+        outputMeter.setBounds(area.removeFromTop(28).withY(layout.output.getY() + 46));
+    }
+
+    // MIDI
+    {
+        auto area = layout.midi.reduced(14, 10);
+        clearMidiButton.setBounds(area.removeFromTop(22).removeFromRight(64));
+        area.removeFromTop(4);
+        midiView.setBounds(area);
+    }
 }
 
 } // namespace dsg
