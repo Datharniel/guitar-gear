@@ -14,12 +14,12 @@ D's Guitar Gear is a personal, non-distributed project. This file keeps the lice
 | nlohmann/json | 3.12.0 | MIT, © 2013-2025 Niels Lohmann | inside NAM Core |
 | AudioDSPTools (ResamplingContainer, LanczosResampler) | v0.1.1 | MIT, © 2023 Steven Atkinson; iPlug2 zlib-style notice in the headers (altered versions must be marked; we include them unmodified); the Lanczos code derives from Surge's sst-basic-blocks (GPL-3.0-or-later) with an explicit file-only exception allowing MIT/BSD use, quoted in `LanczosResampler.h` | inside NAM Core |
 | WDL heapbuf/ptrlist (used by AudioDSPTools) | as shipped | zlib-style, © Cockos | inside AudioDSPTools |
+| TONE3000 API Integration Guide, JUCE example (`tone-3000/t3k-api`, commit `cc37a11`) | — | MIT, © 2026 TONE3000. `src/t3k/` adapts its OAuth, loopback, HTTP, client and Keychain code | https://github.com/tone-3000/t3k-api |
 
 Coming in later milestones, with their notices added here when they enter the build:
 
 | Component | Licence | Notes |
 |---|---|---|
-| TONE3000 JUCE example (t3k-api) | MIT | Milestone 5, code adapted from `juce/Source/T3K/` |
 | Signalsmith Stretch 1.4.0 and Signalsmith Linear | MIT | Milestone 7, only if it meets the latency target |
 
 ## Used only for building and testing
@@ -31,7 +31,7 @@ Coming in later milestones, with their notices added here when they enter the bu
 
 ## Tones
 
-Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone.
+Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DsGuitarGear/TONE3000`).
 
 ## Licence texts
 
