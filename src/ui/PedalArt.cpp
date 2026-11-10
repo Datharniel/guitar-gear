@@ -531,6 +531,27 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
             }
             break;
 
+        case PedalIcon::litter:
+            // A big cat and two kittens: the note and its octaves.
+            for (int k = 0; k < 3; ++k)
+            {
+                const float size = k == 1 ? 0.42f : 0.26f;
+                const float cx = k == 0 ? 0.17f : (k == 1 ? 0.5f : 0.83f);
+                const float base = k == 1 ? 0.85f : 0.8f;
+                stroke(arc(a, { cx, base - size * 0.45f }, size * 0.5f, size * 0.42f, 0.9f * pi, 0.1f * pi), k == 1 ? 0.9f : 0.6f);
+                stroke(line(a, { cx - size * 0.45f, base - size * 0.45f }, { cx - size * 0.38f, base - size * 1.05f }), k == 1 ? 0.8f : 0.55f);
+                stroke(line(a, { cx + size * 0.45f, base - size * 0.45f }, { cx + size * 0.38f, base - size * 1.05f }), k == 1 ? 0.8f : 0.55f);
+            }
+            break;
+
+        case PedalIcon::yowl:
+            // An open mouth with sound rising out of it.
+            stroke(arc(a, { 0.3f, 0.6f }, 0.2f, 0.26f, 0.0f, 2.0f * pi), 0.9f, true);
+
+            for (int k = 0; k < 3; ++k)
+                stroke(arc(a, { 0.3f, 0.6f }, 0.34f + 0.16f * (float) k, 0.4f + 0.16f * (float) k, -0.35f * pi, 0.05f * pi), 0.8f - 0.12f * (float) k);
+            break;
+
         case PedalIcon::tiptoe:
             for (int k = 0; k < 3; ++k)
             {

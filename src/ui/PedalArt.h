@@ -32,7 +32,9 @@ enum class PedalIcon
     tape,     // Scratch Tape
     sun,      // Savanna
     stripes,  // Stripes
-    tiptoe    // Tiptoe
+    tiptoe,   // Tiptoe
+    litter,   // Litter (octaver, milestone 7)
+    yowl      // Yowl (pitch shifter, milestone 7)
 };
 
 struct PedalFinish
