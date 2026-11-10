@@ -325,6 +325,9 @@ TEST_CASE("Latency is reported only when a scene uses an oversampled pedal", "[s
 
     auto preset = r.getPreset();
     preset.scenes[1].values["dist_on"] = 1.0f;
+    auto withDistortion = dsg::BoardLayout::fromVar(preset.pedalboard);
+    withDistortion.place(dsg::PedalType::distortion, dsg::PedalZone::pre, 0);
+    preset.pedalboard = withDistortion.toVar();
     r.loadPreset(preset, {});
     rig.processor.updateFromEngine();
     const int distortionLatency = rig.processor.getEngine().getPedalboard().getPedalLatency(dsg::PedalType::distortion);

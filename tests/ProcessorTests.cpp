@@ -273,10 +273,13 @@ TEST_CASE("Every MIDI message reaches the monitor, including repeated CC 0", "[p
 TEST_CASE("The plugin reports zero latency when no pedal with latency is in use, and the reverb's tail", "[processor]")
 {
     Harness h(makeLayout(juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo()), 48000.0, 128);
-    h.processor.getRig().loadPreset(dsg::Preset {}, {}); // default board, every pedal off in every scene
+    h.processor.getRig().loadPreset(dsg::Preset {}, {}); // a new preset: no pedals
     h.processor.updateFromEngine();
     REQUIRE(h.processor.getLatencySamples() == 0);
-    REQUIRE(h.processor.getTailLengthSeconds() > 10.0); // the default board has the reverb
+    REQUIRE(h.processor.getTailLengthSeconds() == 0.0);
+
+    h.processor.getRig().loadPreset(dsg::Preset::starterRig(), {}); // its board has the reverb
+    REQUIRE(h.processor.getTailLengthSeconds() > 10.0);
 }
 
 TEST_CASE("State saves and restores the input channel", "[processor][state]")

@@ -26,8 +26,11 @@ struct BoardLayout
     std::array<std::int8_t, numPedalTypes> pre {}, post {};
     int numPre = 0, numPost = 0;
 
-    /** Every pedal in its default zone and order. */
+    /** What a new preset starts with: no pedals (the player picks the ones he wants). */
     static BoardLayout defaultLayout();
+
+    /** Every pedal in its default zone and order (the engine's own default, tools and tests). */
+    static BoardLayout allPedals();
 
     bool contains(PedalType type) const noexcept;
     std::optional<PedalZone> zoneOf(PedalType type) const noexcept;
@@ -45,7 +48,7 @@ struct BoardLayout
     /** {"pre": ["wah", ...], "post": [...]} for presets. */
     juce::var toVar() const;
 
-    /** Unknown names are skipped; a void or malformed value gives the default layout. */
+    /** Unknown names are skipped; a void or malformed value gives the default (empty) layout. */
     static BoardLayout fromVar(const juce::var& value);
 
     bool operator==(const BoardLayout& other) const noexcept;

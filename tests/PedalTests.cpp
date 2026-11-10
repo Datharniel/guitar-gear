@@ -280,7 +280,8 @@ size_t firstAbove(const std::vector<float>& v, float threshold, size_t from = 0)
 
 TEST_CASE("Board layout: placing, removing, saving and loading", "[pedals][board]")
 {
-    auto layout = dsg::BoardLayout::defaultLayout();
+    REQUIRE(dsg::BoardLayout::defaultLayout().numPre + dsg::BoardLayout::defaultLayout().numPost == 0); // new presets: no pedals
+    auto layout = dsg::BoardLayout::allPedals();
     REQUIRE(layout.numPre + layout.numPost == dsg::numPedalTypes);
     REQUIRE(layout.zoneOf(PedalType::chorus) == dsg::PedalZone::post);
 
@@ -296,14 +297,14 @@ TEST_CASE("Board layout: placing, removing, saving and loading", "[pedals][board
     const auto partial = dsg::BoardLayout::fromVar(juce::JSON::parse(R"({"pre":["wah","laser"],"post":["reverb"]})"));
     REQUIRE(partial.numPre == 1);
     REQUIRE(partial.numPost == 1);
-    REQUIRE(dsg::BoardLayout::fromVar(juce::var()) == dsg::BoardLayout::defaultLayout());
+    REQUIRE(dsg::BoardLayout::fromVar(juce::var()) == dsg::BoardLayout::defaultLayout()); // older presets: no pedals
     REQUIRE(dsg::BoardLayout::fromVar(juce::var(juce::Array<juce::var>())) == dsg::BoardLayout::defaultLayout());
 }
 
 TEST_CASE("A pedal off the board does nothing, even when switched on", "[pedals][board]")
 {
     Board b;
-    auto layout = dsg::BoardLayout::defaultLayout();
+    auto layout = dsg::BoardLayout::allPedals();
     layout.remove(PedalType::boost);
     b.board.setLayout(layout);
     b.board.prepare(48000.0, 512); // takes the layout at once (no fade)
@@ -528,7 +529,7 @@ TEST_CASE("The extra gate closes on the clean signal wherever it sits", "[pedals
 
     Board b;
     b.on(PedalType::gate, true);
-    auto layout = dsg::BoardLayout::defaultLayout();
+    auto layout = dsg::BoardLayout::allPedals();
     layout.place(PedalType::gate, dsg::PedalZone::post, 99); // after the amp
     b.board.setLayout(layout);
     b.board.prepare(48000.0, 512);

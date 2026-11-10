@@ -12,6 +12,11 @@ constexpr double layoutFadeSeconds = 0.005;
 //==============================================================================
 BoardLayout BoardLayout::defaultLayout()
 {
+    return {};
+}
+
+BoardLayout BoardLayout::allPedals()
+{
     BoardLayout layout;
 
     for (auto type : { PedalType::wah, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
@@ -168,7 +173,7 @@ Pedalboard::Pedalboard()
     for (int t = 0; t < numPedalTypes; ++t)
         pedals[(size_t) t] = createPedal((PedalType) t);
 
-    requestedLayout = active.layout = BoardLayout::defaultLayout();
+    requestedLayout = active.layout = BoardLayout::allPedals();
 }
 
 Pedalboard::~Pedalboard() = default;

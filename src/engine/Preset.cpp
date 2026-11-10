@@ -218,7 +218,14 @@ Preset Preset::starterRig()
     for (int i = 3; i < numScenes; ++i)
         preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values, {} };
 
-    preset.pedalboard = BoardLayout::defaultLayout().toVar();
+    // Only the pedals the scenes use; the others are one "Add pedal" away.
+    BoardLayout layout;
+    layout.place(PedalType::compressor, PedalZone::pre, numPedalTypes);
+    layout.place(PedalType::overdrive, PedalZone::pre, numPedalTypes);
+    layout.place(PedalType::chorus, PedalZone::post, numPedalTypes);
+    layout.place(PedalType::digitalDelay, PedalZone::post, numPedalTypes);
+    layout.place(PedalType::reverb, PedalZone::post, numPedalTypes);
+    preset.pedalboard = layout.toVar();
     return preset;
 }
 
