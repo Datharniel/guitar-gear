@@ -26,6 +26,7 @@ class NoiseGate
 public:
     struct Settings
     {
+        bool enabled = true;      // when off, the gate opens (in 0.5 ms, no click) and stays open
         float thresholdDb = -60.0f;
         float releaseMs = 60.0f;
         float hysteresisDb = 6.0f;
@@ -41,12 +42,13 @@ public:
         reset();
     }
 
+    /** Starts open, so the first note is never cut; with no signal it closes over the release time. */
     void reset() noexcept
     {
         envelope = 0.0f;
         holdCounter = 0;
         open = false;
-        gain = 0.0f;
+        gain = 1.0f;
     }
 
     void setSettings(const Settings& newSettings) noexcept
@@ -103,7 +105,7 @@ private:
 
     float nextGain() noexcept
     {
-        if (open)
+        if (open || ! settings.enabled)
             gain = std::min(1.0f, gain + attackStep);
         else
             gain = std::max(0.0f, gain - releaseStep);
@@ -121,7 +123,7 @@ private:
     float openLevel = 0.001f, closeLevel = 0.0005f;
     float attackStep = 0.04f, releaseStep = 0.0003f;
     bool open = false;
-    float gain = 0.0f;
+    float gain = 1.0f;
 };
 
 /**

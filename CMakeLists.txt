@@ -58,7 +58,10 @@ target_sources(dsg_shared INTERFACE
     src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
     src/dsp/Tuner.cpp
+    src/engine/AmpStage.cpp
+    src/engine/Engine.cpp
     src/engine/MidiMonitor.cpp
+    src/engine/SlotLoader.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
     src/plugin/PluginEditor.cpp)
@@ -152,6 +155,7 @@ if(DSG_BUILD_TESTS)
     add_executable(dsg_tests
         tests/CabTests.cpp
         tests/DspBlockTests.cpp
+        tests/EngineTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp

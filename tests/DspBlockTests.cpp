@@ -148,9 +148,10 @@ TEST_CASE("Noise gate stays shut on silence and opens fast", "[dsp][gate]")
     constexpr double fs = 48000.0;
     dsg::NoiseGate gate;
     gate.prepare(fs);
-    gate.setSettings({ -50.0f, 60.0f, 6.0f });
+    gate.setSettings({ true, -50.0f, 60.0f, 6.0f });
 
-    std::vector<float> noise(4800);
+    // It starts open and closes over the release time when only noise arrives.
+    std::vector<float> noise(9600);
     juce::Random random(1);
 
     for (auto& s : noise)
@@ -158,7 +159,7 @@ TEST_CASE("Noise gate stays shut on silence and opens fast", "[dsp][gate]")
 
     gate.process(noise.data(), noise.data(), (int) noise.size());
     REQUIRE_FALSE(gate.isOpen());
-    REQUIRE(dsg::test::rmsDb(noise) < -120.0f);
+    REQUIRE(dsg::test::rmsDb(noise, 4800) < -120.0f); // silent after 100 ms
 
     auto note = sine(110.0, fs, 4800, 0.3f);
     gate.process(note.data(), note.data(), (int) note.size());
@@ -173,7 +174,7 @@ TEST_CASE("Noise gate does not chatter on a sustained low E1", "[dsp][gate]")
     const double fs = GENERATE(44100.0, 48000.0, 96000.0);
     dsg::NoiseGate gate;
     gate.prepare(fs);
-    gate.setSettings({ -50.0f, 60.0f, 6.0f });
+    gate.setSettings({ true, -50.0f, 60.0f, 6.0f });
 
     // A 30 Hz note at -30 dBFS for one second: the gate must stay fully open.
     auto note = sine(30.0, fs, (int) fs, 0.0316f);
@@ -191,7 +192,7 @@ TEST_CASE("Noise gate closes after the note ends, and hysteresis holds it", "[ds
     constexpr double fs = 48000.0;
     dsg::NoiseGate gate;
     gate.prepare(fs);
-    gate.setSettings({ -50.0f, 50.0f, 10.0f });
+    gate.setSettings({ true, -50.0f, 50.0f, 10.0f });
 
     auto note = sine(82.4, fs, 9600, 0.1f);
     gate.process(note.data(), note.data(), (int) note.size());
@@ -212,6 +213,15 @@ TEST_CASE("Noise gate closes after the note ends, and hysteresis holds it", "[ds
     auto quiet = sine(82.4, fs, 9600, 0.00178f);
     gate.process(quiet.data(), quiet.data(), (int) quiet.size());
     REQUIRE_FALSE(gate.isOpen());
+
+    // Switching the gate off lets the signal through again within a millisecond, without a jump.
+    gate.setSettings({ false, -50.0f, 50.0f, 10.0f });
+    std::vector<float> ones(96, 1.0f);
+    gate.process(ones.data(), ones.data(), (int) ones.size());
+    REQUIRE(ones.back() == 1.0f);
+
+    for (size_t i = 1; i < ones.size(); ++i)
+        REQUIRE(ones[i] - ones[i - 1] < 0.1f);
 }
 
 TEST_CASE("Safety limiter keeps peaks under -1 dBFS and leaves normal levels alone", "[dsp][limiter]")

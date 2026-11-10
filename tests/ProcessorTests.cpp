@@ -1,3 +1,4 @@
+#include "dsp/SmallBlocks.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 
@@ -52,7 +53,11 @@ struct Harness
 float signal1(std::int64_t n, double sampleRate) { return 0.5f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 110.0 * (double) n / sampleRate); }
 float signal2(std::int64_t n, double sampleRate) { return 0.3f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 41.2 * (double) n / sampleRate); }
 
-/** Runs `totalSamples` through the processor in blocks of the given sizes (cycled) and checks every output sample. */
+/**
+    Runs `totalSamples` through the processor in blocks of the given sizes (cycled) and checks every
+    output sample. With empty slots the only thing the chain changes is the amp stage's 5 Hz DC
+    blocker, so the expected signal goes through one too.
+*/
 template <typename Expected>
 void runAndCheck(Harness& h, double sampleRate, const std::vector<int>& blockSizes, int totalSamples, Expected expected)
 {
@@ -60,6 +65,8 @@ void runAndCheck(Harness& h, double sampleRate, const std::vector<int>& blockSiz
     std::int64_t position = 0;
     size_t blockIndex = 0;
     const int numOutputs = h.processor.getTotalNumOutputChannels();
+    dsg::DcBlocker dcBlocker;
+    dcBlocker.prepare(sampleRate);
 
     while (position < totalSamples)
     {
@@ -77,12 +84,19 @@ void runAndCheck(Harness& h, double sampleRate, const std::vector<int>& blockSiz
 
         h.processor.processBlock(buffer, midi);
 
+        std::vector<float> want((size_t) blockSize);
+
+        for (int i = 0; i < blockSize; ++i)
+            want[(size_t) i] = expected(position + i);
+
+        dcBlocker.process(want.data(), blockSize);
+
         for (int channel = 0; channel < numOutputs; ++channel)
             for (int i = 0; i < blockSize; ++i)
             {
                 const float out = buffer.getSample(channel, i);
                 REQUIRE(std::isfinite(out));
-                REQUIRE(out == expected(position + i));
+                REQUIRE(std::abs(out - want[(size_t) i]) < 1.0e-5f);
             }
 
         position += blockSize;
@@ -91,7 +105,7 @@ void runAndCheck(Harness& h, double sampleRate, const std::vector<int>& blockSiz
 
 } // namespace
 
-TEST_CASE("Pass-through copies input 1 to every output, at every rate and block size", "[processor]")
+TEST_CASE("With empty slots, input 1 reaches every output unchanged, at every rate and block size", "[processor]")
 {
     const double sampleRate = GENERATE(44100.0, 48000.0, 96000.0);
     const int blockSize = GENERATE(16, 128, 4096);
@@ -101,10 +115,10 @@ TEST_CASE("Pass-through copies input 1 to every output, at every rate and block 
                 [&](std::int64_t n) { return signal1(n, sampleRate); });
 }
 
-TEST_CASE("Pass-through handles variable block sizes up to the prepared maximum", "[processor]")
+TEST_CASE("Variable block sizes, and blocks larger than prepared, keep the signal intact", "[processor]")
 {
     constexpr double sampleRate = 48000.0;
-    Harness h(makeLayout(juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo()), sampleRate, 4096);
+    Harness h(makeLayout(juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo()), sampleRate, 1024);
     runAndCheck(h, sampleRate, { 16, 37, 128, 1, 4096, 500, 64, 2048 }, 20000,
                 [&](std::int64_t n) { return signal1(n, sampleRate); });
 }
@@ -190,8 +204,8 @@ TEST_CASE("Invalid input is silenced and reported, then audio recovers", "[proce
     buffer.clear();
     buffer.setSample(0, 0, 0.25f);
     h.processor.processBlock(buffer, midi);
-    REQUIRE(buffer.getSample(0, 0) == 0.25f);
-    REQUIRE(buffer.getSample(1, 0) == 0.25f);
+    REQUIRE(std::abs(buffer.getSample(0, 0) - 0.25f) < 1.0e-6f);
+    REQUIRE(std::abs(buffer.getSample(1, 0) - 0.25f) < 1.0e-6f);
     REQUIRE_FALSE(h.processor.takeOutputFault());
 }
 
@@ -205,8 +219,8 @@ TEST_CASE("Output never exceeds the safety ceiling", "[processor]")
         buffer.setSample(0, i, (i % 2 == 0) ? 8.0f : -8.0f);
 
     h.processor.processBlock(buffer, midi);
-    REQUIRE(buffer.getMagnitude(0, 32) <= dsg::OutputGuard::defaultCeiling);
-    REQUIRE(buffer.getMagnitude(1, 0, 32) <= dsg::OutputGuard::defaultCeiling);
+    REQUIRE(buffer.getMagnitude(0, 32) <= 0.8912510f); // safety limiter: -1 dBFS
+    REQUIRE(buffer.getMagnitude(1, 0, 32) <= 0.8912510f);
 }
 
 TEST_CASE("Every MIDI message reaches the monitor, including repeated CC 0", "[processor][midi]")

@@ -1,17 +1,105 @@
 #include "plugin/Parameters.h"
 
+#include "dsp/CabStage.h"
+
 namespace dsg::params
 {
+
+namespace
+{
+using Float = juce::AudioParameterFloat;
+using FloatAttributes = juce::AudioParameterFloatAttributes;
+
+juce::ParameterID pid(const char* name)
+{
+    return { name, firstVersion };
+}
+
+/** A range whose centre sits at `centre` (useful for frequencies and times). */
+juce::NormalisableRange<float> skewedRange(float start, float end, float interval, float centre)
+{
+    juce::NormalisableRange<float> range(start, end, interval);
+    range.setSkewForCentre(centre);
+    return range;
+}
+
+std::unique_ptr<Float> decibels(const char* name, const char* label, float min, float max, float defaultValue)
+{
+    return std::make_unique<Float>(pid(name), label, juce::NormalisableRange<float>(min, max, 0.1f), defaultValue,
+                                   FloatAttributes().withLabel("dB"));
+}
+
+std::unique_ptr<Float> knob(const char* name, const char* label)
+{
+    return std::make_unique<Float>(pid(name), label, juce::NormalisableRange<float>(0.0f, 10.0f, 0.01f), 5.0f,
+                                   FloatAttributes().withStringFromValueFunction(
+                                       [](float value, int) { return juce::String(value, 1); }));
+}
+
+std::unique_ptr<juce::AudioParameterBool> toggle(const char* name, const char* label, bool defaultValue)
+{
+    return std::make_unique<juce::AudioParameterBool>(pid(name), label, defaultValue);
+}
+
+juce::String frequencyText(float hz)
+{
+    return hz >= 1000.0f ? juce::String(hz / 1000.0f, 2) + " kHz" : juce::String(juce::roundToInt(hz)) + " Hz";
+}
+} // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
+    // Input
     layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID { id::inputChannel, firstVersion },
-        "Input Channel",
-        juce::StringArray { "Input 1", "Input 2", "Inputs 1+2" },
+        pid(id::inputChannel), "Input Channel", juce::StringArray { "Input 1", "Input 2", "Inputs 1+2" },
         (int) InputChannel::first));
+    layout.add(decibels(id::inputGain, "Input Gain", -24.0f, 24.0f, 0.0f));
+    layout.add(toggle(id::calibrationOn, "Input Calibration", false));
+    layout.add(std::make_unique<Float>(pid(id::calibrationInputDbu), "Interface Input Level",
+                                       juce::NormalisableRange<float>(0.0f, 30.0f, 0.1f), 12.0f,
+                                       FloatAttributes().withLabel("dBu")));
+
+    // Input noise gate (off by default; the factory scenes switch it on for high gain)
+    layout.add(toggle(id::gateOn, "Gate", false));
+    layout.add(decibels(id::gateThreshold, "Gate Threshold", -96.0f, -20.0f, -60.0f));
+    layout.add(std::make_unique<Float>(pid(id::gateRelease), "Gate Release", skewedRange(5.0f, 500.0f, 1.0f, 60.0f),
+                                       60.0f, FloatAttributes().withLabel("ms")));
+    layout.add(decibels(id::gateHysteresis, "Gate Hysteresis", 0.0f, 20.0f, 6.0f));
+
+    // Amp
+    layout.add(std::make_unique<juce::AudioParameterChoice>(pid(id::ampSlot), "Amp Slot", slotNames, 0));
+    layout.add(decibels(id::ampGain, "Amp Gain", -24.0f, 24.0f, 0.0f));
+    layout.add(knob(id::ampBass, "Amp Bass"));
+    layout.add(knob(id::ampMiddle, "Amp Middle"));
+    layout.add(knob(id::ampTreble, "Amp Treble"));
+    layout.add(decibels(id::ampLevel, "Amp Level", -24.0f, 24.0f, 0.0f));
+    layout.add(toggle(id::ampNormalise, "Amp Normalise", true));
+
+    // Cab
+    const auto highPassText = [](float hz, int) { return hz <= CabStage::highPassOffHz ? juce::String("Off") : frequencyText(hz); };
+    const auto lowPassText = [](float hz, int) { return hz >= CabStage::lowPassOffHz ? juce::String("Off") : frequencyText(hz); };
+
+    layout.add(std::make_unique<juce::AudioParameterChoice>(pid(id::cabSlot), "Cab Slot", slotNames, 0));
+    layout.add(toggle(id::cabOn, "Cab", true));
+    layout.add(std::make_unique<Float>(pid(id::cabHighPass), "Cab High-Pass",
+                                       skewedRange(CabStage::highPassOffHz, 300.0f, 1.0f, 80.0f), CabStage::highPassOffHz,
+                                       FloatAttributes().withStringFromValueFunction(highPassText)));
+    layout.add(std::make_unique<Float>(pid(id::cabLowPass), "Cab Low-Pass",
+                                       skewedRange(2000.0f, CabStage::lowPassOffHz, 10.0f, 7000.0f), CabStage::lowPassOffHz,
+                                       FloatAttributes().withStringFromValueFunction(lowPassText)));
+    layout.add(decibels(id::cabLevel, "Cab Level", -24.0f, 24.0f, 0.0f));
+
+    // Output
+    layout.add(decibels(id::outputVolume, "Output Volume", -60.0f, 12.0f, 0.0f));
+
+    // Tuner
+    layout.add(toggle(id::tunerOn, "Tuner", false));
+    layout.add(toggle(id::tunerMute, "Tuner Mute", true));
+    layout.add(std::make_unique<Float>(pid(id::tunerReference), "Tuner Reference",
+                                       juce::NormalisableRange<float>(430.0f, 450.0f, 1.0f), 440.0f,
+                                       FloatAttributes().withLabel("Hz")));
 
     return layout;
 }

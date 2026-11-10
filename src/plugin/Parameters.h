@@ -11,7 +11,41 @@ namespace dsg::params
 */
 namespace id
 {
+// Input
 inline constexpr const char* inputChannel = "input_channel";
+inline constexpr const char* inputGain = "input_gain";
+inline constexpr const char* calibrationOn = "cal_on";
+inline constexpr const char* calibrationInputDbu = "cal_input_dbu";
+
+// Input noise gate
+inline constexpr const char* gateOn = "gate_on";
+inline constexpr const char* gateThreshold = "gate_threshold";
+inline constexpr const char* gateRelease = "gate_release";
+inline constexpr const char* gateHysteresis = "gate_hysteresis";
+
+// Amp
+inline constexpr const char* ampSlot = "amp_slot";
+inline constexpr const char* ampGain = "amp_gain";
+inline constexpr const char* ampBass = "amp_bass";
+inline constexpr const char* ampMiddle = "amp_middle";
+inline constexpr const char* ampTreble = "amp_treble";
+inline constexpr const char* ampLevel = "amp_level";
+inline constexpr const char* ampNormalise = "amp_normalise";
+
+// Cab
+inline constexpr const char* cabSlot = "cab_slot";
+inline constexpr const char* cabOn = "cab_on";
+inline constexpr const char* cabHighPass = "cab_high_pass";
+inline constexpr const char* cabLowPass = "cab_low_pass";
+inline constexpr const char* cabLevel = "cab_level";
+
+// Output
+inline constexpr const char* outputVolume = "out_volume";
+
+// Tuner
+inline constexpr const char* tunerOn = "tuner_on";
+inline constexpr const char* tunerMute = "tuner_mute";
+inline constexpr const char* tunerReference = "tuner_reference";
 } // namespace id
 
 /**
@@ -29,5 +63,8 @@ enum class InputChannel
 };
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+/** Slot letters shown for amp_slot and cab_slot. */
+inline const juce::StringArray slotNames { "A", "B", "C", "D" };
 
 } // namespace dsg::params

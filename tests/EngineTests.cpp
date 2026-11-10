@@ -1,0 +1,423 @@
+#include "TestHelpers.h"
+
+#include "engine/AmpStage.h"
+#include "engine/Engine.h"
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <thread>
+
+namespace
+{
+
+using Status = dsg::Engine::SlotStatus::State;
+
+juce::File exampleModel(const char* name)
+{
+    return juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile(name);
+}
+
+/** The NAM example guitar clip, looped, starting where the playing starts (the file opens with silence). */
+std::vector<float> guitar(double seconds)
+{
+    auto clip = dsg::test::readMonoFile(juce::File(DSG_NAM_EXAMPLE_AUDIO));
+    REQUIRE(! clip.empty());
+
+    const auto start = (size_t) std::distance(clip.begin(), std::find_if(clip.begin(), clip.end(),
+                                                                         [](float s) { return std::abs(s) > 0.01f; }));
+    REQUIRE(start < clip.size());
+    clip.erase(clip.begin(), clip.begin() + (std::ptrdiff_t) start);
+
+    std::vector<float> out((size_t) (seconds * 48000.0));
+
+    for (size_t i = 0; i < out.size(); ++i)
+        out[i] = clip[i % clip.size()];
+
+    return out;
+}
+
+dsg::NamModel* loadModel(const char* name, double rate = 48000.0, int block = 128)
+{
+    auto result = dsg::NamModel::load(exampleModel(name), rate, block);
+    INFO(result.error.toStdString());
+    REQUIRE(result.model != nullptr);
+    return result.model.release();
+}
+
+float maxStep(const std::vector<float>& s, size_t from = 0, size_t to = SIZE_MAX)
+{
+    float worst = 0.0f;
+
+    for (size_t i = std::max<size_t>(from, 1); i < std::min(to, s.size()); ++i)
+        worst = std::max(worst, std::abs(s[i] - s[i - 1]));
+
+    return worst;
+}
+
+/** Renders `input` through an AmpStage, calling `beforeBlock(sampleIndex)` before each block. */
+template <typename Callback>
+std::vector<float> renderAmp(dsg::AmpStage& stage, const std::vector<float>& input, int block, Callback beforeBlock)
+{
+    std::vector<float> output(input);
+
+    for (size_t offset = 0; offset < output.size(); offset += (size_t) block)
+    {
+        beforeBlock(offset);
+        const int count = (int) std::min((size_t) block, output.size() - offset);
+        REQUIRE(stage.process(output.data() + offset, count));
+
+        while (auto* finished = stage.popDisposal())
+            delete finished;
+    }
+
+    return output;
+}
+
+/** Feeds silence and runs the message-thread update until `done` or the timeout. */
+template <typename Predicate>
+bool pump(dsg::Engine& engine, Predicate done, int timeoutMs = 10000)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    std::vector<float> silence(128);
+    const dsg::Engine::Settings settings;
+
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        std::fill(silence.begin(), silence.end(), 0.0f);
+        engine.process(silence.data(), 128, settings);
+        engine.update();
+
+        if (done())
+            return true;
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    return false;
+}
+
+void writeWav(const juce::File& file, const std::vector<float>& samples, double rate)
+{
+    juce::AudioBuffer<float> buffer(1, (int) samples.size());
+    buffer.copyFrom(0, 0, samples.data(), (int) samples.size());
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
+    REQUIRE(stream != nullptr);
+    auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(rate).withNumChannels(1).withBitsPerSample(24));
+    REQUIRE(writer != nullptr);
+    REQUIRE(writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples()));
+}
+
+std::vector<float> simpleCabIr()
+{
+    std::vector<float> ir(2400, 0.0f);
+
+    for (size_t i = 0; i < ir.size(); ++i)
+        ir[i] = std::exp(-(float) i / 200.0f) * (i % 7 == 0 ? 1.0f : -0.3f);
+
+    return ir;
+}
+
+} // namespace
+
+//==============================================================================
+TEST_CASE("Amp stage plays a capture and normalises its loudness", "[engine][amp]")
+{
+    const auto input = guitar(1.0);
+
+    dsg::AmpStage stage;
+    delete stage.installModel(0, loadModel("A2.nam"));
+    stage.prepare(48000.0, 128);
+
+    dsg::AmpStage::Settings settings;
+    settings.normalise = false;
+    stage.setSettings(settings);
+    const auto raw = renderAmp(stage, input, 128, [](size_t) {});
+
+    dsg::AmpStage normalised;
+    delete normalised.installModel(0, loadModel("A2.nam"));
+    normalised.prepare(48000.0, 128);
+    settings.normalise = true;
+    normalised.setSettings(settings);
+    const auto louder = renderAmp(normalised, input, 128, [](size_t) {});
+
+    REQUIRE(dsg::test::allFinite(raw));
+    REQUIRE(dsg::test::rmsDb(raw) > -60.0f);
+
+    // A2.nam reports a loudness of -26.38 dB: normalising to -18 dB adds about 8.4 dB.
+    REQUIRE(dsg::test::rmsDb(louder, 4800) - dsg::test::rmsDb(raw, 4800) == Catch::Approx(8.38f).margin(0.1));
+}
+
+TEST_CASE("Switching amp slots crossfades without clicks", "[engine][amp][clicks]")
+{
+    constexpr int block = 128;
+    const auto input = guitar(2.0);
+
+    const auto steadyStep = [&](const char* name)
+    {
+        dsg::AmpStage alone;
+        delete alone.installModel(0, loadModel(name));
+        alone.prepare(48000.0, block);
+        return maxStep(renderAmp(alone, input, block, [](size_t) {}), 4800);
+    };
+
+    const float steady = std::max(steadyStep("A2.nam"), steadyStep("wavenet.nam"));
+
+    dsg::AmpStage stage;
+    delete stage.installModel(0, loadModel("A2.nam"));
+    delete stage.installModel(1, loadModel("wavenet.nam"));
+    stage.prepare(48000.0, block);
+
+    // A -> B -> A -> C (empty: dry) -> A, every 250 ms, while the guitar plays.
+    const int order[] = { 0, 1, 0, 2, 0, 1, 0 };
+    dsg::AmpStage::Settings settings;
+
+    const auto output = renderAmp(stage, input, block, [&](size_t offset)
+    {
+        settings.activeSlot = order[std::min<size_t>(offset / 12000, 6)];
+        stage.setSettings(settings);
+    });
+
+    REQUIRE(dsg::test::allFinite(output));
+    INFO("steady " << steady << ", with switches " << maxStep(output, 4800));
+    REQUIRE(maxStep(output, 4800) <= steady * 1.5f);
+}
+
+TEST_CASE("Replacing the capture that is playing crossfades without clicks", "[engine][amp][clicks]")
+{
+    constexpr int block = 128;
+    const auto input = guitar(1.0);
+
+    dsg::AmpStage stage;
+    delete stage.installModel(0, loadModel("A2.nam"));
+    stage.prepare(48000.0, block);
+
+    float steady = 0.0f;
+    {
+        dsg::AmpStage alone;
+        delete alone.installModel(0, loadModel("lstm.nam"));
+        alone.prepare(48000.0, block);
+        steady = maxStep(renderAmp(alone, input, block, [](size_t) {}), 4800);
+    }
+    {
+        dsg::AmpStage alone;
+        delete alone.installModel(0, loadModel("A2.nam"));
+        alone.prepare(48000.0, block);
+        steady = std::max(steady, maxStep(renderAmp(alone, input, block, [](size_t) {}), 4800));
+    }
+
+    auto* replacement = loadModel("lstm.nam");
+    const auto output = renderAmp(stage, input, block, [&](size_t offset)
+    {
+        if (offset == 24064 && replacement != nullptr)
+        {
+            delete stage.installModel(0, std::exchange(replacement, nullptr)); // old one fades out
+        }
+    });
+
+    REQUIRE(dsg::test::allFinite(output));
+    REQUIRE(maxStep(output, 4800) <= steady * 1.5f);
+}
+
+TEST_CASE("Captures at another rate are aligned and the latency is reported", "[engine][amp]")
+{
+    dsg::AmpStage stage;
+    auto* model = loadModel("A2.nam", 44100.0, 256);
+    REQUIRE(model->getLatencySamples() > 0);
+    delete stage.installModel(0, model);
+    stage.prepare(44100.0, 256);
+    REQUIRE(stage.getLatencySamples() == model->getLatencySamples());
+}
+
+//==============================================================================
+TEST_CASE("Engine loads amps and cabs in the background", "[engine]")
+{
+    const juce::TemporaryFile cabFile(".wav");
+    writeWav(cabFile.getFile(), simpleCabIr(), 48000.0);
+
+    dsg::Engine engine;
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::amp, 0, exampleModel("A2.nam"));
+    engine.requestLoad(dsg::SlotKind::cab, 0, cabFile.getFile());
+
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::amp, 0).state == Status::loading);
+    REQUIRE(pump(engine, [&]
+    {
+        return engine.getSlotStatus(dsg::SlotKind::amp, 0).state == Status::loaded
+            && engine.getSlotStatus(dsg::SlotKind::cab, 0).state == Status::loaded;
+    }));
+
+    const auto ampStatus = engine.getSlotStatus(dsg::SlotKind::amp, 0);
+    REQUIRE(ampStatus.file == exampleModel("A2.nam"));
+    REQUIRE(ampStatus.detail.contains("48.0 kHz"));
+    REQUIRE(ampStatus.error.isEmpty());
+
+    // It plays: the guitar comes out through the amp and the cab.
+    auto audio = guitar(0.5);
+    dsg::Engine::Settings settings;
+
+    for (size_t offset = 0; offset < audio.size(); offset += 128)
+        engine.process(audio.data() + offset, 128, settings);
+
+    REQUIRE(dsg::test::allFinite(audio));
+    REQUIRE(dsg::test::rmsDb(audio, 4800) > -40.0f);
+}
+
+TEST_CASE("Engine reports bad and missing files and keeps the previous sound", "[engine]")
+{
+    dsg::Engine engine;
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::amp, 1, exampleModel("lstm.nam"));
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded; }));
+
+    const juce::TemporaryFile broken(".nam");
+    REQUIRE(broken.getFile().replaceWithText("{ not a capture"));
+    engine.requestLoad(dsg::SlotKind::amp, 1, broken.getFile());
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::amp, 1).state != Status::loading; }));
+
+    auto status = engine.getSlotStatus(dsg::SlotKind::amp, 1);
+    REQUIRE(status.state == Status::loaded);              // the LSTM keeps playing
+    REQUIRE(status.file == exampleModel("lstm.nam"));
+    REQUIRE(status.error.isNotEmpty());
+
+    // A saved state pointing at files that are gone: reported, never fatal.
+    juce::ValueTree slots(dsg::Engine::slotsTreeType);
+    juce::ValueTree slot("Slot");
+    slot.setProperty("kind", "amp", nullptr);
+    slot.setProperty("index", 1, nullptr);
+    slot.setProperty("path", "/no/such/capture.nam", nullptr);
+    slots.appendChild(slot, nullptr);
+    engine.restoreSlots(slots);
+
+    status = engine.getSlotStatus(dsg::SlotKind::amp, 1);
+    REQUIRE(status.state == Status::missing);
+    REQUIRE(status.error.contains("/no/such/capture.nam"));
+
+    // The missing path is kept, so saving does not lose it.
+    const auto saved = engine.saveSlots();
+    REQUIRE(saved.getNumChildren() == 1);
+    REQUIRE(saved.getChild(0).getProperty("path").toString() == "/no/such/capture.nam");
+}
+
+TEST_CASE("Changing the session rate re-prepares loaded captures", "[engine]")
+{
+    dsg::Engine engine;
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::amp, 0, exampleModel("A2.nam"));
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::amp, 0).state == Status::loaded; }));
+    REQUIRE(engine.getLatencySamples() == 0);
+
+    engine.prepare(44100.0, 256);
+    REQUIRE(engine.getLatencySamples() > 0); // now resampling 48k -> 44.1k
+
+    auto audio = dsg::test::resampleLinear(guitar(0.5), 48000.0, 44100.0);
+    dsg::Engine::Settings settings;
+
+    for (size_t offset = 0; offset + 256 <= audio.size(); offset += 256)
+        engine.process(audio.data() + offset, 256, settings);
+
+    REQUIRE(dsg::test::allFinite(audio));
+    REQUIRE(dsg::test::rmsDb(audio, 4410) > -40.0f);
+}
+
+TEST_CASE("Loading and swapping captures while audio runs (stress)", "[engine][stress]")
+{
+    dsg::Engine engine;
+    engine.prepare(48000.0, 64);
+
+    std::atomic<bool> running { true };
+    std::atomic<int> blocks { 0 };
+    std::atomic<bool> allFinite { true };
+
+    // The "audio thread": processes continuously and switches slots.
+    std::thread audio([&]
+    {
+        auto clip = guitar(1.0);
+        dsg::Engine::Settings settings;
+        std::vector<float> block(64);
+        size_t position = 0;
+
+        while (running.load())
+        {
+            for (auto& s : block)
+            {
+                s = clip[position];
+                position = (position + 1) % clip.size();
+            }
+
+            settings.amp.activeSlot = (blocks.load() / 50) % 4;
+            settings.cab.activeSlot = (blocks.load() / 70) % 4;
+            engine.process(block.data(), 64, settings);
+
+            for (auto s : block)
+                if (! std::isfinite(s))
+                    allFinite.store(false);
+
+            ++blocks;
+        }
+    });
+
+    // The "message thread": keeps loading, replacing and clearing slots.
+    const juce::TemporaryFile cabFile(".wav");
+    writeWav(cabFile.getFile(), simpleCabIr(), 44100.0);
+    const char* models[] = { "A2.nam", "lstm.nam", "wavenet.nam", "wavenet_a1_standard.nam" };
+
+    for (int round = 0; round < 24; ++round)
+    {
+        const int slot = round % 4;
+        engine.requestLoad(dsg::SlotKind::amp, slot, round % 7 == 6 ? juce::File() : exampleModel(models[round % 4]));
+        engine.requestLoad(dsg::SlotKind::cab, (slot + 1) % 4, cabFile.getFile());
+        engine.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+
+    REQUIRE(std::chrono::steady_clock::now().time_since_epoch().count() > 0);
+
+    // Let the last loads land, then stop.
+    for (int i = 0; i < 200 && engine.isLoading(); ++i)
+    {
+        engine.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    running.store(false);
+    audio.join();
+    engine.update();
+
+    REQUIRE(allFinite.load());
+    REQUIRE(blocks.load() > 100);
+}
+
+//==============================================================================
+TEST_CASE("Plugin state saves and restores the slot files", "[engine][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    juce::MemoryBlock saved;
+
+    {
+        dsg::PluginProcessor source;
+        source.prepareToPlay(48000.0, 128);
+        source.getEngine().requestLoad(dsg::SlotKind::amp, 1, exampleModel("wavenet.nam"));
+        REQUIRE(pump(source.getEngine(), [&]
+        {
+            return source.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded;
+        }));
+        source.getStateInformation(saved);
+    }
+
+    dsg::PluginProcessor restored;
+    restored.prepareToPlay(48000.0, 128);
+    restored.setStateInformation(saved.getData(), (int) saved.getSize());
+
+    REQUIRE(pump(restored.getEngine(), [&]
+    {
+        return restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded;
+    }));
+    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).file == exampleModel("wavenet.nam"));
+    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == Status::empty);
+}
+
