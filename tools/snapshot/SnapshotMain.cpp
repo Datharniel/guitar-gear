@@ -17,6 +17,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "FontSheet.h"
+#include "PedalSheet.h"
 #include "ui/DesignSheet.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -166,6 +167,24 @@ int main(int argc, char** argv)
     if (args.size() >= 2 && args[0] == "design")
         return renderDesignSheets(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                                   args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
+
+    if (args.size() >= 2 && args[0] == "pedalart")
+    {
+        for (const auto& theme : { dsg::ui::Theme::dark(), dsg::ui::Theme::light() })
+        {
+            PedalSheet sheet(theme);
+            const auto image = sheet.createComponentSnapshot(sheet.getLocalBounds(), true, args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
+            const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(args[1]);
+            const auto file = folder.getChildFile("design-sheet-3-pedals-" + theme.name.toLowerCase() + ".png");
+
+            if (! writePng(image, file))
+                return 1;
+
+            std::cout << "Wrote " << file.getFullPathName() << std::endl;
+        }
+
+        return 0;
+    }
 
     if (args.size() >= 3 && args[0] == "fonts")
         return renderFontSheet(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),

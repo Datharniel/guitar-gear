@@ -1,0 +1,660 @@
+#include "ui/PedalArt.h"
+
+#include "ui/Fonts.h"
+
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <numbers>
+#include <tuple>
+
+namespace dsg::ui
+{
+
+namespace
+{
+constexpr float pi = std::numbers::pi_v<float>;
+const juce::Point<float> lightDirection { -0.6f, -0.8f }; // from the top left
+
+juce::Rectangle<float> circle(juce::Point<float> c, float r)
+{
+    return { c.x - r, c.y - r, 2.0f * r, 2.0f * r };
+}
+
+/** 0..1: how much a surface facing `angle` (0 = up, clockwise) faces the light. */
+float lit(float angle)
+{
+    const juce::Point<float> normal { std::sin(angle), -std::cos(angle) };
+    return 0.5f + 0.5f * (normal.x * lightDirection.x + normal.y * lightDirection.y);
+}
+
+void softShadow(juce::Graphics& g, const juce::Path& shape, float radius, juce::Point<int> offset, float alpha)
+{
+    juce::DropShadow(juce::Colours::black.withAlpha(alpha), std::max(1, (int) radius), offset).drawForPath(g, shape);
+}
+
+//==============================================================================
+// Brush strokes for the screen-printed icons
+
+/** A tapered, slightly ragged brush stroke along `points`. */
+void brush(juce::Graphics& g, const std::vector<juce::Point<float>>& points, float width, juce::Colour ink, juce::Colour paint,
+           juce::Random& random, bool closed = false)
+{
+    if (points.size() < 2)
+        return;
+
+    const size_t n = points.size();
+    std::vector<juce::Point<float>> left, right;
+
+    for (size_t i = 0; i < n; ++i)
+    {
+        const auto prev = points[i == 0 ? (closed ? n - 1 : 0) : i - 1];
+        const auto next = points[i == n - 1 ? (closed ? 0 : n - 1) : i + 1];
+        auto tangent = next - prev;
+        const float length = std::max(0.001f, tangent.getDistanceFromOrigin());
+        tangent /= length;
+        const juce::Point<float> normal { -tangent.y, tangent.x };
+
+        const float t = (float) i / (float) (n - 1);
+        const float taper = closed ? 1.0f : std::max(0.18f, std::pow(std::sin(pi * t), 0.45f));
+        const float w = width * taper * (0.88f + 0.24f * random.nextFloat());
+        left.push_back(points[i] + normal * (w * 0.5f));
+        right.push_back(points[i] - normal * (w * 0.5f));
+    }
+
+    juce::Path stroke;
+    stroke.startNewSubPath(left[0]);
+
+    for (size_t i = 1; i < n; ++i)
+        stroke.lineTo(left[i]);
+
+    for (size_t i = n; i-- > 0;)
+        stroke.lineTo(right[i]);
+
+    stroke.closeSubPath();
+
+    if (closed)
+    {
+        // A ring: outer outline minus inner one.
+        juce::Path ring;
+        ring.startNewSubPath(left[0]);
+
+        for (size_t i = 1; i < n; ++i)
+            ring.lineTo(left[i]);
+
+        ring.closeSubPath();
+        ring.startNewSubPath(right[0]);
+
+        for (size_t i = 1; i < n; ++i)
+            ring.lineTo(right[i]);
+
+        ring.closeSubPath();
+        ring.setUsingNonZeroWinding(false);
+        stroke = ring;
+    }
+
+    g.setColour(ink);
+    g.fillPath(stroke.createPathWithRoundedCorners(width * 0.25f));
+
+    // Dry-brush gaps: specks of the paint showing through.
+    for (int k = 0; k < (int) n * 2; ++k)
+    {
+        const auto& p = points[(size_t) random.nextInt((int) n)];
+        const auto speck = p + juce::Point<float>((random.nextFloat() - 0.5f) * width, (random.nextFloat() - 0.5f) * width);
+        g.setColour(paint.withAlpha(0.35f + 0.4f * random.nextFloat()));
+        g.fillEllipse(circle(speck, width * (0.03f + 0.06f * random.nextFloat())));
+    }
+}
+
+/** Points of a parametric curve in unit coordinates, mapped into `area`. */
+template <typename Fn>
+std::vector<juce::Point<float>> curve(juce::Rectangle<float> area, int steps, Fn&& fn)
+{
+    std::vector<juce::Point<float>> points;
+
+    for (int i = 0; i <= steps; ++i)
+    {
+        const auto p = fn((float) i / (float) steps);
+        points.push_back({ area.getX() + p.x * area.getWidth(), area.getY() + p.y * area.getHeight() });
+    }
+
+    return points;
+}
+
+std::vector<juce::Point<float>> line(juce::Rectangle<float> area, juce::Point<float> a, juce::Point<float> b, float bend = 0.0f)
+{
+    return curve(area, 16, [=](float t)
+    {
+        const auto p = a + (b - a) * t;
+        const juce::Point<float> normal { -(b - a).y, (b - a).x };
+        return p + normal * (bend * std::sin(pi * t));
+    });
+}
+
+std::vector<juce::Point<float>> arc(juce::Rectangle<float> area, juce::Point<float> centre, float rx, float ry, float from, float to)
+{
+    return curve(area, 28, [=](float t)
+    {
+        const float a = from + (to - from) * t;
+        return juce::Point<float> { centre.x + rx * std::cos(a), centre.y + ry * std::sin(a) };
+    });
+}
+
+/** A rough filled blob (paw pads, rosette spots). */
+void blob(juce::Graphics& g, juce::Point<float> centre, float rx, float ry, juce::Colour ink, juce::Random& random)
+{
+    juce::Path p;
+
+    for (int i = 0; i < 18; ++i)
+    {
+        const float a = 2.0f * pi * (float) i / 18.0f;
+        const float r = 0.88f + 0.2f * random.nextFloat();
+        const juce::Point<float> q { centre.x + rx * r * std::cos(a), centre.y + ry * r * std::sin(a) };
+
+        if (i == 0)
+            p.startNewSubPath(q);
+        else
+            p.lineTo(q);
+    }
+
+    p.closeSubPath();
+    g.setColour(ink);
+    g.fillPath(p.createPathWithRoundedCorners(std::min(rx, ry) * 0.6f));
+}
+
+//==============================================================================
+// Knob positions on the face, by knob count (unit coordinates of the face)
+
+struct KnobPlace
+{
+    juce::Point<float> centre;
+    float radius;      // relative to the face width
+    bool labelAbove;
+};
+
+std::vector<KnobPlace> knobPlaces(size_t count)
+{
+    switch (count)
+    {
+        case 1: return { { { 0.5f, 0.28f }, 0.19f, false } };
+        case 2: return { { { 0.26f, 0.2f }, 0.13f, true }, { { 0.74f, 0.2f }, 0.13f, true } };
+        case 3: return { { { 0.24f, 0.19f }, 0.125f, true }, { { 0.76f, 0.19f }, 0.125f, true }, { { 0.5f, 0.34f }, 0.125f, false } };
+        default: return { { { 0.26f, 0.185f }, 0.118f, true }, { { 0.74f, 0.185f }, 0.118f, true },
+                          { { 0.26f, 0.355f }, 0.118f, false }, { { 0.74f, 0.355f }, 0.118f, false } };
+    }
+}
+} // namespace
+
+//==============================================================================
+juce::Image paintedSurface(int width, int height, juce::Colour paint, float wear, juce::uint32 seed)
+{
+    static std::mutex mutex;
+    static std::map<std::tuple<int, int, juce::uint32, juce::uint32, int>, juce::Image> cache;
+    const auto key = std::make_tuple(width, height, paint.getARGB(), seed, (int) (wear * 100.0f));
+
+    const std::lock_guard<std::mutex> lock(mutex);
+
+    if (const auto it = cache.find(key); it != cache.end())
+        return it->second;
+
+    width = std::max(1, width);
+    height = std::max(1, height);
+    juce::Image image(juce::Image::ARGB, width, height, true);
+    juce::Random random((juce::int64) seed * 7919 + 13);
+
+    {
+        juce::Graphics g(image);
+        g.fillAll(paint);
+
+        // Mottling: a few large soft blotches, lighter and darker.
+        for (int i = 0; i < 26; ++i)
+        {
+            const float r = (0.15f + 0.35f * random.nextFloat()) * (float) std::max(width, height);
+            const juce::Point<float> c { random.nextFloat() * (float) width, random.nextFloat() * (float) height };
+            const auto tint = random.nextBool() ? juce::Colours::white : juce::Colours::black;
+            g.setGradientFill(juce::ColourGradient(tint.withAlpha(0.05f + 0.05f * random.nextFloat()), c.x, c.y,
+                                                   tint.withAlpha(0.0f), c.x + r, c.y, true));
+            g.fillEllipse(circle(c, r));
+        }
+
+        // Scratches: thin, mostly straight, lighter (bare metal) or darker.
+        const int scratches = (int) (40 + 160 * wear) * (width * height) / (300 * 450);
+
+        for (int i = 0; i < scratches; ++i)
+        {
+            const juce::Point<float> a { random.nextFloat() * (float) width, random.nextFloat() * (float) height };
+            const float angle = random.nextFloat() * 2.0f * pi;
+            const float length = (0.05f + 0.35f * random.nextFloat() * random.nextFloat()) * (float) width;
+            const juce::Point<float> b = a + juce::Point<float>(std::cos(angle), std::sin(angle)) * length;
+            const auto bend = juce::Point<float>(-(b - a).y, (b - a).x) * ((random.nextFloat() - 0.5f) * 0.2f);
+            juce::Path p;
+            p.startNewSubPath(a);
+            p.quadraticTo((a + b) * 0.5f + bend, b);
+            const bool light = random.nextFloat() < 0.75f;
+            const auto scratchColour = light ? paint.interpolatedWith(juce::Colours::white, 0.55f) : paint.darker(0.9f);
+            g.setColour(scratchColour.withAlpha(0.1f + 0.32f * random.nextFloat() * (0.4f + wear)));
+            g.strokePath(p, juce::PathStrokeType(0.4f + 0.7f * random.nextFloat()));
+        }
+
+        // Edge wear: specks of bare metal near the borders.
+        const int specks = (int) (400 * wear) * (width + height) / 750;
+
+        for (int i = 0; i < specks; ++i)
+        {
+            const float edge = std::pow(random.nextFloat(), 3.0f) * 0.08f;
+            juce::Point<float> p;
+
+            switch (random.nextInt(4))
+            {
+                case 0: p = { random.nextFloat() * (float) width, edge * (float) height }; break;
+                case 1: p = { random.nextFloat() * (float) width, (1.0f - edge) * (float) height }; break;
+                case 2: p = { edge * (float) width, random.nextFloat() * (float) height }; break;
+                default: p = { (1.0f - edge) * (float) width, random.nextFloat() * (float) height }; break;
+            }
+
+            g.setColour(juce::Colour(0xffb9b9be).withAlpha(0.15f + 0.5f * random.nextFloat()));
+            g.fillEllipse(circle(p, 0.3f + 1.4f * random.nextFloat() * random.nextFloat()));
+        }
+    }
+
+    // Fine grain, per pixel.
+    {
+        juce::Image::BitmapData data(image, juce::Image::BitmapData::readWrite);
+
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                const auto c = data.getPixelColour(x, y);
+                const float n = (random.nextFloat() - 0.5f) * 0.06f;
+                data.setPixelColour(x, y, n > 0.0f ? c.brighter(n * 2.0f) : c.darker(-n * 2.0f));
+            }
+        }
+    }
+
+    if (cache.size() > 64)
+        cache.clear();
+
+    cache[key] = image;
+    return image;
+}
+
+//==============================================================================
+void drawPedalKnob(juce::Graphics& g, juce::Point<float> c, float r, float value)
+{
+    // Cast shadow, down and to the right.
+    juce::Path disc;
+    disc.addEllipse(circle(c, r));
+    softShadow(g, disc, r * 0.7f, { (int) (r * 0.22f), (int) (r * 0.38f) }, 0.75f);
+
+    // Knurled skirt: ridges that catch the light on the top-left side.
+    g.setColour(juce::Colour(0xff0c0c0e));
+    g.fillEllipse(circle(c, r));
+    constexpr int ridges = 56;
+
+    for (int i = 0; i < ridges; ++i)
+    {
+        const float a0 = 2.0f * pi * (float) i / ridges;
+        const float a1 = a0 + 2.0f * pi / ridges * 0.55f;
+        const float light = lit(a0 + pi * 0.5f / ridges);
+        juce::Path ridge;
+        ridge.addPieSegment(circle(c, r), a0, a1, 0.8f);
+        g.setColour(juce::Colour(0xff1a1a1d).interpolatedWith(juce::Colour(0xff5a5a62), light * light));
+        g.fillPath(ridge);
+    }
+
+    // Top cap: dark satin with a soft highlight.
+    const float capR = r * 0.8f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3a40), c.x - capR * 0.6f, c.y - capR * 0.7f,
+                                           juce::Colour(0xff050506), c.x + capR * 0.7f, c.y + capR * 0.8f, false));
+    g.fillEllipse(circle(c, capR));
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawEllipse(circle(c, capR), r * 0.04f);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.28f), c.x - capR * 0.35f, c.y - capR * 0.45f,
+                                           juce::Colours::white.withAlpha(0.0f), c.x - capR * 0.35f + capR * 0.7f, c.y - capR * 0.45f, true));
+    g.fillEllipse(circle(c.translated(-capR * 0.25f, -capR * 0.3f), capR * 0.62f));
+
+    // Pointer dot.
+    const float angle = (-0.75f + 1.5f * juce::jlimit(0.0f, 1.0f, value)) * pi;
+    const juce::Point<float> dot { c.x + capR * 0.66f * std::sin(angle), c.y - capR * 0.66f * std::cos(angle) };
+    g.setColour(juce::Colour(0xfff4f4f4));
+    g.fillEllipse(circle(dot, r * 0.1f));
+}
+
+void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pressed)
+{
+    // Hex nut with lit facets.
+    juce::Path hex;
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a = pi / 6.0f + (float) i * pi / 3.0f;
+        const juce::Point<float> p { c.x + r * std::sin(a), c.y - r * std::cos(a) };
+
+        if (i == 0)
+            hex.startNewSubPath(p);
+        else
+            hex.lineTo(p);
+    }
+
+    hex.closeSubPath();
+    softShadow(g, hex, r * 0.5f, { (int) (r * 0.15f), (int) (r * 0.3f) }, 0.7f);
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a0 = pi / 6.0f + (float) i * pi / 3.0f;
+        const float a1 = a0 + pi / 3.0f;
+        juce::Path facet;
+        facet.startNewSubPath(c);
+        facet.lineTo({ c.x + r * std::sin(a0), c.y - r * std::cos(a0) });
+        facet.lineTo({ c.x + r * std::sin(a1), c.y - r * std::cos(a1) });
+        facet.closeSubPath();
+        const float light = lit((a0 + a1) * 0.5f);
+        g.setColour(juce::Colour(0xff3e3e44).interpolatedWith(juce::Colour(0xffcfcfd6), light * light));
+        g.fillPath(facet);
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.strokePath(hex, juce::PathStrokeType(r * 0.03f));
+
+    // Washer and threads.
+    const float washer = r * 0.74f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff9a9aa2), c.x - washer, c.y - washer, juce::Colour(0xff2a2a30), c.x + washer,
+                                           c.y + washer, false));
+    g.fillEllipse(circle(c, washer));
+
+    for (int i = 0; i < 4; ++i)
+    {
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.drawEllipse(circle(c, washer * (0.98f - 0.07f * (float) i)), r * 0.015f);
+    }
+
+    // Chrome button.
+    const float cap = r * (pressed ? 0.5f : 0.54f);
+    juce::Path button;
+    button.addEllipse(circle(c, cap));
+    softShadow(g, button, r * 0.2f, { 0, (int) (r * 0.06f) }, 0.6f);
+    juce::ColourGradient chrome(juce::Colour(0xfff2f2f5), c.x - cap * 0.5f, c.y - cap * 0.7f, juce::Colour(0xff3a3a40), c.x + cap * 0.4f,
+                                c.y + cap * 0.9f, false);
+    chrome.addColour(0.45, juce::Colour(0xff9c9ca4));
+    chrome.addColour(0.55, juce::Colour(0xff6d6d75));
+    g.setGradientFill(chrome);
+    g.fillEllipse(circle(c, cap));
+    g.setColour(juce::Colours::white.withAlpha(0.55f));
+    g.fillEllipse(circle(c.translated(-cap * 0.3f, -cap * 0.35f), cap * 0.22f));
+    g.setColour(juce::Colours::black.withAlpha(0.5f));
+    g.drawEllipse(circle(c, cap), r * 0.025f);
+}
+
+void drawJewelLed(juce::Graphics& g, juce::Point<float> c, float r, bool on, juce::Colour glow)
+{
+    if (on)
+    {
+        g.setGradientFill(juce::ColourGradient(glow.withAlpha(0.55f), c.x, c.y, glow.withAlpha(0.0f), c.x + r * 4.0f, c.y, true));
+        g.fillEllipse(circle(c, r * 4.0f));
+    }
+
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe6e6ea), c.x - r, c.y - r, juce::Colour(0xff3a3a40), c.x + r, c.y + r, false));
+    g.fillEllipse(circle(c, r));
+
+    const float lens = r * 0.68f;
+
+    if (on)
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white, c.x - lens * 0.2f, c.y - lens * 0.2f, glow, c.x + lens, c.y + lens, true));
+    else
+        g.setGradientFill(juce::ColourGradient(glow.darker(1.6f).withSaturation(0.4f), c.x - lens * 0.3f, c.y - lens * 0.3f,
+                                               juce::Colour(0xff120a0e), c.x + lens, c.y + lens, true));
+
+    g.fillEllipse(circle(c, lens));
+    g.setColour(juce::Colours::white.withAlpha(on ? 0.8f : 0.35f));
+    g.fillEllipse(circle(c.translated(-lens * 0.3f, -lens * 0.35f), lens * 0.25f));
+}
+
+//==============================================================================
+void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, juce::Colour ink, juce::Colour paint, juce::uint32 seed)
+{
+    juce::Random random((juce::int64) seed * 31 + 7);
+    const float w = a.getWidth() * 0.075f; // brush width
+    const auto stroke = [&](std::vector<juce::Point<float>> p, float scale = 1.0f, bool closed = false)
+    { brush(g, p, w * scale, ink, paint, random, closed); };
+    const auto unit = [&](float u, float v) { return juce::Point<float> { a.getX() + u * a.getWidth(), a.getY() + v * a.getHeight() }; };
+
+    switch (icon)
+    {
+        case PedalIcon::catHead:
+            stroke(line(a, { 0.2f, 0.5f }, { 0.24f, 0.08f }, 0.05f));
+            stroke(line(a, { 0.24f, 0.1f }, { 0.44f, 0.3f }, -0.05f));
+            stroke(line(a, { 0.8f, 0.5f }, { 0.76f, 0.08f }, -0.05f));
+            stroke(line(a, { 0.76f, 0.1f }, { 0.56f, 0.3f }, 0.05f));
+            stroke(arc(a, { 0.5f, 0.52f }, 0.33f, 0.36f, 0.95f * pi, 0.05f * pi)); // the face, under the ears
+            stroke(line(a, { 0.33f, 0.5f }, { 0.43f, 0.55f }), 0.7f);
+            stroke(line(a, { 0.67f, 0.5f }, { 0.57f, 0.55f }), 0.7f);
+            break;
+
+        case PedalIcon::claw:
+            for (int k = 0; k < 3; ++k)
+                stroke(line(a, { 0.36f + 0.2f * (float) k, 0.05f }, { 0.16f + 0.2f * (float) k, 0.95f }, 0.08f), 1.2f);
+            break;
+
+        case PedalIcon::paw:
+            blob(g, unit(0.5f, 0.66f), a.getWidth() * 0.2f, a.getHeight() * 0.17f, ink, random);
+
+            for (int k = 0; k < 4; ++k)
+            {
+                const float u = 0.2f + 0.2f * (float) k;
+                const float v = k == 0 || k == 3 ? 0.38f : 0.22f;
+                blob(g, unit(u, v), a.getWidth() * 0.075f, a.getHeight() * 0.1f, ink, random);
+            }
+            break;
+
+        case PedalIcon::hairball:
+            stroke(curve(a, 90, [](float t)
+            {
+                const float angle = t * 7.0f * pi;
+                const float r = 0.1f + 0.33f * t;
+                return juce::Point<float> { 0.5f + r * std::cos(angle) * (1.0f + 0.15f * std::sin(5.0f * angle)),
+                                            0.5f + r * std::sin(angle) };
+            }), 0.55f);
+            break;
+
+        case PedalIcon::pounce:
+            stroke(arc(a, { 0.5f, 0.85f }, 0.38f, 0.65f, pi * 1.05f, pi * 1.95f));
+            stroke(line(a, { 0.88f, 0.86f }, { 0.68f, 0.72f }), 0.8f);
+            stroke(line(a, { 0.88f, 0.86f }, { 0.92f, 0.62f }), 0.8f);
+            break;
+
+        case PedalIcon::prowl:
+            stroke(line(a, { 0.08f, 0.35f }, { 0.42f, 0.55f }, 0.06f));
+            stroke(line(a, { 0.92f, 0.35f }, { 0.58f, 0.55f }, -0.06f));
+            stroke(arc(a, { 0.5f, 0.5f }, 0.42f, 0.32f, 0.15f * pi, 0.85f * pi), 0.7f);
+            break;
+
+        case PedalIcon::hush:
+            stroke(arc(a, { 0.5f, 0.35f }, 0.38f, 0.28f, 0.1f * pi, 0.9f * pi));
+
+            for (int k = 0; k < 5; ++k)
+            {
+                const float angle = (0.2f + 0.15f * (float) k) * pi;
+                const juce::Point<float> base { 0.5f + 0.38f * std::cos(angle), 0.35f + 0.28f * std::sin(angle) };
+                stroke(line(a, base, base + juce::Point<float>(std::cos(angle), std::sin(angle)) * 0.18f), 0.5f);
+            }
+            break;
+
+        case PedalIcon::mane:
+            for (int k = 0; k < 3; ++k)
+                stroke(curve(a, 40, [k](float t)
+                {
+                    return juce::Point<float> { 0.05f + 0.9f * t, 0.3f + 0.2f * (float) k + 0.12f * std::sin(t * 2.0f * pi + (float) k * 0.9f) };
+                }), 0.8f);
+            break;
+
+        case PedalIcon::rosette:
+            for (int k = 0; k < 6; ++k)
+            {
+                const float angle = (float) k * pi / 3.0f + 0.3f;
+                blob(g, unit(0.5f + 0.33f * std::cos(angle), 0.5f + 0.33f * std::sin(angle)), a.getWidth() * 0.11f,
+                     a.getHeight() * 0.075f, ink, random);
+            }
+
+            blob(g, unit(0.5f, 0.5f), a.getWidth() * 0.07f, a.getHeight() * 0.07f, ink, random);
+            break;
+
+        case PedalIcon::whiskers:
+            for (int side = 0; side < 2; ++side)
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float s = side == 0 ? -1.0f : 1.0f;
+                    stroke(line(a, { 0.5f + s * 0.08f, 0.45f + 0.05f * (float) k }, { 0.5f + s * 0.48f, 0.25f + 0.25f * (float) k },
+                                0.05f * s), 0.55f);
+                }
+            break;
+
+        case PedalIcon::tail:
+            stroke(curve(a, 50, [](float t)
+            {
+                return juce::Point<float> { 0.25f + 0.5f * t + 0.18f * std::sin(t * 2.5f * pi), 0.92f - 0.85f * t };
+            }), 1.1f);
+            break;
+
+        case PedalIcon::nine:
+            stroke(arc(a, { 0.5f, 0.32f }, 0.24f, 0.24f, 0.0f, 2.0f * pi), 0.9f, true);
+            stroke(line(a, { 0.73f, 0.36f }, { 0.4f, 0.95f }, -0.05f), 0.9f);
+            break;
+
+        case PedalIcon::echo:
+            for (int k = 0; k < 3; ++k)
+                stroke(arc(a, { 0.18f, 0.5f }, 0.22f + 0.24f * (float) k, 0.18f + 0.22f * (float) k, -0.38f * pi, 0.38f * pi),
+                       1.0f - 0.15f * (float) k);
+            break;
+
+        case PedalIcon::tape:
+            stroke(arc(a, { 0.28f, 0.42f }, 0.2f, 0.2f, 0.0f, 2.0f * pi), 0.8f, true);
+            stroke(arc(a, { 0.72f, 0.42f }, 0.2f, 0.2f, 0.0f, 2.0f * pi), 0.8f, true);
+            stroke(line(a, { 0.12f, 0.82f }, { 0.88f, 0.82f }), 0.7f);
+            break;
+
+        case PedalIcon::sun:
+            stroke(arc(a, { 0.5f, 0.42f }, 0.26f, 0.26f, pi, 2.0f * pi), 1.0f);
+
+            for (int k = 0; k < 3; ++k)
+                stroke(line(a, { 0.12f + 0.12f * (float) k, 0.58f + 0.15f * (float) k }, { 0.88f - 0.12f * (float) k, 0.58f + 0.15f * (float) k }),
+                       0.75f);
+            break;
+
+        case PedalIcon::stripes:
+            for (int k = 0; k < 7; ++k)
+            {
+                const float h = 0.25f + 0.6f * (0.5f + 0.5f * std::sin((float) k * 1.3f + 0.4f));
+                stroke(line(a, { 0.08f + 0.14f * (float) k, 0.95f }, { 0.08f + 0.14f * (float) k, 0.95f - h }), 0.9f);
+            }
+            break;
+
+        case PedalIcon::tiptoe:
+            for (int k = 0; k < 3; ++k)
+            {
+                const auto c = unit(0.22f + 0.28f * (float) k, 0.8f - 0.3f * (float) k);
+                blob(g, c, a.getWidth() * 0.08f, a.getHeight() * 0.07f, ink, random);
+
+                for (int t = 0; t < 3; ++t)
+                    blob(g, c + juce::Point<float>((-0.06f + 0.06f * (float) t) * a.getWidth(), -0.1f * a.getHeight()),
+                         a.getWidth() * 0.025f, a.getHeight() * 0.03f, ink, random);
+            }
+            break;
+    }
+}
+
+//==============================================================================
+juce::Rectangle<float> pedalFace(juce::Rectangle<float> b)
+{
+    return b.withTrimmedLeft(b.getWidth() * 0.06f)
+        .withTrimmedRight(b.getWidth() * 0.06f)
+        .withTrimmedTop(b.getHeight() * 0.025f)
+        .withTrimmedBottom(b.getHeight() * 0.11f);
+}
+
+void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook& look)
+{
+    const auto face = pedalFace(bounds);
+    const float fw = face.getWidth();
+    const float corner = fw * 0.04f;
+    const float depth = bounds.getHeight() * 0.045f;
+    const auto& finish = look.finish;
+
+    // Shadow of the whole enclosure, then its side wall (the enclosure's thickness).
+    juce::Path enclosure;
+    enclosure.addRoundedRectangle(face.withHeight(face.getHeight() + depth), corner);
+    softShadow(g, enclosure, fw * 0.22f, { (int) (fw * 0.07f), (int) (fw * 0.13f) }, 0.9f);
+
+    g.setGradientFill(juce::ColourGradient(finish.paint.darker(0.9f), face.getX(), face.getBottom(), finish.paint.darker(1.6f), face.getX(),
+                                           face.getBottom() + depth, false));
+    g.fillPath(enclosure);
+
+    // The painted top face.
+    juce::Path top;
+    top.addRoundedRectangle(face, corner);
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(top);
+        const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        const auto surface = paintedSurface((int) std::ceil(face.getWidth() * scale), (int) std::ceil(face.getHeight() * scale),
+                                            finish.paint, finish.wear, finish.seed);
+        g.drawImage(surface, face, juce::RectanglePlacement::stretchToFit);
+
+        // Light from the top left; darker towards the bottom right.
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.12f), face.getX(), face.getY(),
+                                               juce::Colours::black.withAlpha(0.22f), face.getRight(), face.getBottom(), false));
+        g.fillRect(face);
+    }
+
+    // Bevelled edge: highlight on top, dark line around.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.35f), face.getX(), face.getY(), juce::Colours::white.withAlpha(0.0f),
+                                           face.getX(), face.getY() + face.getHeight() * 0.3f, false));
+    g.strokePath(top, juce::PathStrokeType(fw * 0.006f));
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.drawRoundedRectangle(face.expanded(fw * 0.003f), corner, fw * 0.006f);
+    g.setColour(finish.paint.brighter(0.35f).withAlpha(0.35f));
+    g.drawRoundedRectangle(face.reduced(fw * 0.018f), corner * 0.7f, fw * 0.004f);
+    g.setColour(juce::Colours::black.withAlpha(0.18f));
+    g.drawRoundedRectangle(face.reduced(fw * 0.022f), corner * 0.7f, fw * 0.004f);
+
+    // Jack and power legend along the top edge.
+    g.setColour(finish.ink.withAlpha(0.7f));
+    g.setFont(font(fw * 0.03f, Weight::semibold, 0.14f));
+    g.drawText(juce::String::fromUTF8("\xe2\x96\xb2   9V DC   \xe2\x96\xbc"), face.withHeight(fw * 0.06f).translated(0.0f, fw * 0.012f),
+               juce::Justification::centred);
+
+    // Knobs with their labels.
+    const auto places = knobPlaces(std::min<size_t>(4, std::max<size_t>(1, look.knobs.size())));
+
+    for (size_t i = 0; i < places.size() && i < look.knobs.size(); ++i)
+    {
+        const auto& place = places[i];
+        const juce::Point<float> centre { face.getX() + place.centre.x * fw, face.getY() + place.centre.y * face.getHeight() };
+        const float radius = place.radius * fw;
+        drawPedalKnob(g, centre, radius, look.knobs[i].value);
+
+        const float labelHeight = fw * 0.06f;
+        const auto label = juce::Rectangle<float>(centre.x - fw * 0.25f, place.labelAbove ? centre.y - radius - labelHeight * 1.5f
+                                                                                         : centre.y + radius + labelHeight * 0.4f,
+                                                  fw * 0.5f, labelHeight);
+        g.setColour(finish.ink);
+        g.setFont(font(fw * 0.05f, Weight::semibold, 0.14f));
+        g.drawText(look.knobs[i].label.toUpperCase(), label, juce::Justification::centred);
+    }
+
+    // The icon, screen-printed in the middle.
+    const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
+    drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
+
+    // Stomp switch, LED and the short name.
+    const juce::Point<float> stomp { face.getCentreX(), face.getY() + face.getHeight() * 0.8f };
+    drawStompSwitch(g, stomp, fw * 0.12f, look.on);
+    drawJewelLed(g, stomp.translated(fw * 0.21f, 0.0f), fw * 0.032f, look.on, juce::Colour(0xffff2e93));
+
+    g.setColour(finish.ink);
+    g.setFont(font(fw * 0.07f, Weight::semibold, 0.16f));
+    g.drawText(look.name.toUpperCase(), juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, fw, fw * 0.09f),
+               juce::Justification::centred);
+}
+
+} // namespace dsg::ui

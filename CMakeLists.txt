@@ -77,6 +77,16 @@ configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity
 # An INTERFACE library: every final binary compiles it, together with the JUCE
 # modules, exactly once.
 # ------------------------------------------------------------------------------
+# Fonts and other assets compiled into every binary (Inter, SIL OFL 1.1).
+juce_add_binary_data(dsg_assets
+    HEADER_NAME DsgAssets.h
+    NAMESPACE dsg_assets
+    SOURCES
+        assets/fonts/Inter-Regular.ttf
+        assets/fonts/Inter-Medium.ttf
+        assets/fonts/Inter-SemiBold.ttf
+        assets/fonts/Inter-Bold.ttf)
+
 add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
@@ -114,7 +124,9 @@ target_sources(dsg_shared INTERFACE
     src/plugin/PluginEditor.cpp
     src/plugin/Tone3000Page.cpp
     src/ui/DesignSheet.cpp
-    src/ui/Painters.cpp)
+    src/ui/Fonts.cpp
+    src/ui/Painters.cpp
+    src/ui/PedalArt.cpp)
 
 target_include_directories(dsg_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -123,6 +135,7 @@ target_include_directories(dsg_shared INTERFACE
 target_link_libraries(dsg_shared INTERFACE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam_core>"   # keeps every NAM architecture registered
     nam_resampler
+    dsg_assets
     juce::juce_audio_utils
     juce::juce_cryptography     # SHA-256 for the OAuth PKCE challenge (part of JUCE)
     juce::juce_dsp
