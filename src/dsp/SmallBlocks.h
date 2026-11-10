@@ -8,6 +8,12 @@
 namespace dsg
 {
 
+/** Exact float comparison without -Wfloat-equal noise (for "did the target change?" checks). */
+constexpr bool sameFloat(float a, float b) noexcept
+{
+    return ! (a < b) && ! (a > b);
+}
+
 /** One-pole high-pass at a few hertz: removes the DC offset some captures add. */
 class DcBlocker
 {
@@ -57,7 +63,7 @@ public:
 
     void setTarget(float newTarget) noexcept
     {
-        if (newTarget == target)
+        if (sameFloat(newTarget, target))
             return;
 
         target = newTarget;
@@ -81,7 +87,7 @@ public:
     {
         if (remaining == 0)
         {
-            if (current != 1.0f)
+            if (! sameFloat(current, 1.0f))
                 for (int i = 0; i < numSamples; ++i)
                     samples[i] *= current;
 

@@ -54,6 +54,8 @@ configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity
 add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
+    src/dsp/CabImpulse.cpp
+    src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
     src/dsp/Tuner.cpp
     src/engine/MidiMonitor.cpp
@@ -148,6 +150,7 @@ if(DSG_BUILD_TESTS)
     include(Catch)
 
     add_executable(dsg_tests
+        tests/CabTests.cpp
         tests/DspBlockTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp

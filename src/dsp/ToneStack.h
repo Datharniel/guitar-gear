@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/Biquad.h"
+#include "dsp/SmallBlocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,8 +52,8 @@ public:
 
         while (done < numSamples)
         {
-            const bool moving = current.bass != target.bass || current.middle != target.middle
-                             || current.treble != target.treble;
+            const bool moving = ! sameFloat(current.bass, target.bass) || ! sameFloat(current.middle, target.middle)
+                             || ! sameFloat(current.treble, target.treble);
 
             if (moving)
             {
