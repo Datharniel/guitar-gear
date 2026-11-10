@@ -1,6 +1,8 @@
 #include "ui/PedalArt.h"
 
 #include "ui/Fonts.h"
+#include "ui/Painters.h"
+#include "ui/Theme.h"
 
 #include <cmath>
 #include <map>
@@ -176,11 +178,11 @@ std::vector<KnobPlace> knobPlaces(size_t count)
 {
     switch (count)
     {
-        case 1: return { { { 0.5f, 0.28f }, 0.19f, false } };
-        case 2: return { { { 0.26f, 0.2f }, 0.13f, true }, { { 0.74f, 0.2f }, 0.13f, true } };
-        case 3: return { { { 0.24f, 0.19f }, 0.125f, true }, { { 0.76f, 0.19f }, 0.125f, true }, { { 0.5f, 0.34f }, 0.125f, false } };
-        default: return { { { 0.26f, 0.185f }, 0.118f, true }, { { 0.74f, 0.185f }, 0.118f, true },
-                          { { 0.26f, 0.355f }, 0.118f, false }, { { 0.74f, 0.355f }, 0.118f, false } };
+        case 1: return { { { 0.5f, 0.28f }, 0.16f, false } };
+        case 2: return { { { 0.26f, 0.2f }, 0.11f, true }, { { 0.74f, 0.2f }, 0.11f, true } };
+        case 3: return { { { 0.25f, 0.195f }, 0.105f, true }, { { 0.75f, 0.195f }, 0.105f, true }, { { 0.5f, 0.345f }, 0.105f, false } };
+        default: return { { { 0.26f, 0.19f }, 0.1f, true }, { { 0.74f, 0.19f }, 0.1f, true },
+                          { { 0.26f, 0.36f }, 0.1f, false }, { { 0.74f, 0.36f }, 0.1f, false } };
     }
 }
 } // namespace
@@ -212,7 +214,7 @@ juce::Image paintedSurface(int width, int height, juce::Colour paint, float wear
             const float r = (0.15f + 0.35f * random.nextFloat()) * (float) std::max(width, height);
             const juce::Point<float> c { random.nextFloat() * (float) width, random.nextFloat() * (float) height };
             const auto tint = random.nextBool() ? juce::Colours::white : juce::Colours::black;
-            g.setGradientFill(juce::ColourGradient(tint.withAlpha(0.05f + 0.05f * random.nextFloat()), c.x, c.y,
+            g.setGradientFill(juce::ColourGradient(tint.withAlpha(0.03f + 0.035f * random.nextFloat()), c.x, c.y,
                                                    tint.withAlpha(0.0f), c.x + r, c.y, true));
             g.fillEllipse(circle(c, r));
         }
@@ -282,43 +284,19 @@ juce::Image paintedSurface(int width, int height, juce::Colour paint, float wear
 //==============================================================================
 void drawPedalKnob(juce::Graphics& g, juce::Point<float> c, float r, float value)
 {
-    // Cast shadow, down and to the right.
+    // Contact shadow on the paint, then the cast shadow, down and to the right.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.5f), c.x, c.y, juce::Colours::black.withAlpha(0.0f), c.x + r * 1.45f,
+                                           c.y, true));
+    g.fillEllipse(circle(c.translated(r * 0.08f, r * 0.12f), r * 1.45f));
+
     juce::Path disc;
     disc.addEllipse(circle(c, r));
-    softShadow(g, disc, r * 0.7f, { (int) (r * 0.22f), (int) (r * 0.38f) }, 0.75f);
+    softShadow(g, disc, r * 0.8f, { (int) (r * 0.25f), (int) (r * 0.42f) }, 0.8f);
 
-    // Knurled skirt: ridges that catch the light on the top-left side.
-    g.setColour(juce::Colour(0xff0c0c0e));
-    g.fillEllipse(circle(c, r));
-    constexpr int ridges = 56;
-
-    for (int i = 0; i < ridges; ++i)
-    {
-        const float a0 = 2.0f * pi * (float) i / ridges;
-        const float a1 = a0 + 2.0f * pi / ridges * 0.55f;
-        const float light = lit(a0 + pi * 0.5f / ridges);
-        juce::Path ridge;
-        ridge.addPieSegment(circle(c, r), a0, a1, 0.8f);
-        g.setColour(juce::Colour(0xff1a1a1d).interpolatedWith(juce::Colour(0xff5a5a62), light * light));
-        g.fillPath(ridge);
-    }
-
-    // Top cap: dark satin with a soft highlight.
-    const float capR = r * 0.8f;
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3a40), c.x - capR * 0.6f, c.y - capR * 0.7f,
-                                           juce::Colour(0xff050506), c.x + capR * 0.7f, c.y + capR * 0.8f, false));
-    g.fillEllipse(circle(c, capR));
-    g.setColour(juce::Colours::black.withAlpha(0.8f));
-    g.drawEllipse(circle(c, capR), r * 0.04f);
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.28f), c.x - capR * 0.35f, c.y - capR * 0.45f,
-                                           juce::Colours::white.withAlpha(0.0f), c.x - capR * 0.35f + capR * 0.7f, c.y - capR * 0.45f, true));
-    g.fillEllipse(circle(c.translated(-capR * 0.25f, -capR * 0.3f), capR * 0.62f));
-
-    // Pointer dot.
-    const float angle = (-0.75f + 1.5f * juce::jlimit(0.0f, 1.0f, value)) * pi;
-    const juce::Point<float> dot { c.x + capR * 0.66f * std::sin(angle), c.y - capR * 0.66f * std::cos(angle) };
-    g.setColour(juce::Colour(0xfff4f4f4));
-    g.fillEllipse(circle(dot, r * 0.1f));
+    // The knob the player chose (fluted skirt, brushed metal cap, glowing pink ticks).
+    // Its skirt is 0.735 of the drawing radius without the numbered scale.
+    static const auto knobTheme = Theme::dark();
+    drawKnob(g, circle(c, r / 0.735f), value, knobTheme, false);
 }
 
 void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pressed)
@@ -576,7 +554,7 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
 {
     const auto face = pedalFace(bounds);
     const float fw = face.getWidth();
-    const float corner = fw * 0.04f;
+    const float corner = fw * 0.028f;
     const float depth = bounds.getHeight() * 0.045f;
     const auto& finish = look.finish;
 
@@ -585,8 +563,11 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
     enclosure.addRoundedRectangle(face.withHeight(face.getHeight() + depth), corner);
     softShadow(g, enclosure, fw * 0.22f, { (int) (fw * 0.07f), (int) (fw * 0.13f) }, 0.9f);
 
-    g.setGradientFill(juce::ColourGradient(finish.paint.darker(0.9f), face.getX(), face.getBottom(), finish.paint.darker(1.6f), face.getX(),
-                                           face.getBottom() + depth, false));
+    // The side wall: bare dark metal, a little lighter where it catches the light at the top.
+    juce::ColourGradient wall(juce::Colour(0xff3a3a3f), face.getX(), face.getBottom(), juce::Colour(0xff0e0e10), face.getX(),
+                              face.getBottom() + depth, false);
+    wall.addColour(0.25, juce::Colour(0xff26262a));
+    g.setGradientFill(wall);
     g.fillPath(enclosure);
 
     // The painted top face.
@@ -598,12 +579,24 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
         const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
         const auto surface = paintedSurface((int) std::ceil(face.getWidth() * scale), (int) std::ceil(face.getHeight() * scale),
                                             finish.paint, finish.wear, finish.seed);
+        g.setOpacity(1.0f); // drawImage uses the current colour's opacity
         g.drawImage(surface, face, juce::RectanglePlacement::stretchToFit);
 
         // Light from the top left; darker towards the bottom right.
         g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.12f), face.getX(), face.getY(),
-                                               juce::Colours::black.withAlpha(0.22f), face.getRight(), face.getBottom(), false));
+                                               juce::Colours::black.withAlpha(0.2f), face.getRight(), face.getBottom(), false));
         g.fillRect(face);
+
+        // A soft diagonal sheen across the paint.
+        juce::ColourGradient sheen(juce::Colours::white.withAlpha(0.0f), face.getX(), face.getY() + face.getHeight() * 0.1f,
+                                   juce::Colours::white.withAlpha(0.0f), face.getRight(), face.getY() + face.getHeight() * 0.55f, false);
+        sheen.addColour(0.42, juce::Colours::white.withAlpha(0.0f));
+        sheen.addColour(0.5, juce::Colours::white.withAlpha(0.07f));
+        sheen.addColour(0.58, juce::Colours::white.withAlpha(0.0f));
+        g.setGradientFill(sheen);
+        g.fillRect(face);
+
+
     }
 
     // Bevelled edge: highlight on top, dark line around.
@@ -612,10 +605,7 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
     g.strokePath(top, juce::PathStrokeType(fw * 0.006f));
     g.setColour(juce::Colours::black.withAlpha(0.55f));
     g.drawRoundedRectangle(face.expanded(fw * 0.003f), corner, fw * 0.006f);
-    g.setColour(finish.paint.brighter(0.35f).withAlpha(0.35f));
-    g.drawRoundedRectangle(face.reduced(fw * 0.018f), corner * 0.7f, fw * 0.004f);
-    g.setColour(juce::Colours::black.withAlpha(0.18f));
-    g.drawRoundedRectangle(face.reduced(fw * 0.022f), corner * 0.7f, fw * 0.004f);
+
 
     // Jack and power legend along the top edge.
     g.setColour(finish.ink.withAlpha(0.7f));
@@ -634,8 +624,9 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
         drawPedalKnob(g, centre, radius, look.knobs[i].value);
 
         const float labelHeight = fw * 0.06f;
-        const auto label = juce::Rectangle<float>(centre.x - fw * 0.25f, place.labelAbove ? centre.y - radius - labelHeight * 1.5f
-                                                                                         : centre.y + radius + labelHeight * 0.4f,
+        const float ring = radius / 0.735f; // the knob's glowing scale reaches this far
+        const auto label = juce::Rectangle<float>(centre.x - fw * 0.25f, place.labelAbove ? centre.y - ring - labelHeight * 1.05f
+                                                                                         : centre.y + ring + labelHeight * 0.05f,
                                                   fw * 0.5f, labelHeight);
         g.setColour(finish.ink);
         g.setFont(font(fw * 0.05f, Weight::semibold, 0.14f));
@@ -648,6 +639,9 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
 
     // Stomp switch, LED and the short name.
     const juce::Point<float> stomp { face.getCentreX(), face.getY() + face.getHeight() * 0.8f };
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), stomp.x, stomp.y, juce::Colours::black.withAlpha(0.0f),
+                                           stomp.x + fw * 0.2f, stomp.y, true));
+    g.fillEllipse(circle(stomp.translated(fw * 0.01f, fw * 0.02f), fw * 0.2f));
     drawStompSwitch(g, stomp, fw * 0.12f, look.on);
     drawJewelLed(g, stomp.translated(fw * 0.21f, 0.0f), fw * 0.032f, look.on, juce::Colour(0xffff2e93));
 
