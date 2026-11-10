@@ -126,7 +126,8 @@ target_sources(dsg_shared INTERFACE
     src/ui/DesignSheet.cpp
     src/ui/Fonts.cpp
     src/ui/Painters.cpp
-    src/ui/PedalArt.cpp)
+    src/ui/PedalArt.cpp
+    src/ui/PedalLooks.cpp)
 
 target_include_directories(dsg_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"

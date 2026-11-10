@@ -49,12 +49,31 @@ struct PedalKnobInfo
     float value = 0.5f; // 0..1
 };
 
+/** A choice shown as a bat toggle switch (2 or 3 positions); more choices step through the positions. */
+struct PedalToggleInfo
+{
+    juce::String label;       // "MODE"
+    juce::String selected;    // "HALL"
+    int position = 0;         // 0 = up, 1 = middle (3 positions) or down, 2 = down
+    int positions = 2;
+};
+
+enum class PedalForm
+{
+    stomp,     // a stompbox
+    expression // a treadle pedal (wah, volume)
+};
+
 struct PedalLook
 {
     juce::String name;      // printed under the switch, e.g. "PURR"
     PedalIcon icon = PedalIcon::catHead;
     PedalFinish finish;
-    std::vector<PedalKnobInfo> knobs; // 1 to 4 drawn on the face
+    std::vector<PedalKnobInfo> knobs;     // 1 to 4 drawn on the face
+    std::vector<PedalToggleInfo> toggles; // 0 to 2
+    std::vector<PedalKnobInfo> sliders;   // faders instead of knobs (graphic EQ)
+    PedalForm form = PedalForm::stomp;
+    float treadle = 0.5f;                 // expression pedals: 0 = heel down, 1 = toe down
     bool on = false;
 };
 
@@ -69,6 +88,12 @@ void drawPedalKnob(juce::Graphics& g, juce::Point<float> centre, float radius, f
 
 /** Chrome stomp switch on a hex nut, seen from above. */
 void drawStompSwitch(juce::Graphics& g, juce::Point<float> centre, float radius, bool pressed);
+
+/** A bat toggle switch on a small nut, seen from above. `position` 0..positions-1, top to bottom. */
+void drawToggleSwitch(juce::Graphics& g, juce::Point<float> centre, float size, int position, int positions);
+
+/** A fader in a slot; `value` 0..1 bottom to top. */
+void drawFader(juce::Graphics& g, juce::Rectangle<float> slot, float value, juce::Colour ink);
 
 /** A small jewel LED in a chrome ring; pink glow when on. */
 void drawJewelLed(juce::Graphics& g, juce::Point<float> centre, float radius, bool on, juce::Colour glow);

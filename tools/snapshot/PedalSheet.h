@@ -2,6 +2,7 @@
 
 #include "ui/Fonts.h"
 #include "ui/PedalArt.h"
+#include "ui/PedalLooks.h"
 #include "ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -13,7 +14,7 @@ public:
     explicit PedalSheet(dsg::ui::Theme themeToUse)
         : theme(std::move(themeToUse))
     {
-        setSize(1640, 720);
+        setSize(1640, 1320);
     }
 
     void paint(juce::Graphics& g) override
@@ -30,41 +31,43 @@ public:
         g.setFont(font(15.0f, Weight::semibold, 0.12f));
         g.drawText("DESIGN SHEET 3  -  PEDALS  (" + theme.name.toUpperCase() + ")", 30, 18, 800, 24, juce::Justification::centredLeft);
 
-        struct Item
+        // Every pedal, at its defaults, a few switched on.
+        const juce::Colour pink(0xffff2e93);
+        const float h = 330.0f, w = h * 0.62f, gap = 12.0f;
+        float x = 30.0f, y = 56.0f;
+
+        for (int t = 0; t < dsg::numPedalTypes; ++t)
         {
-            PedalLook look;
-        };
+            const auto type = (dsg::PedalType) t;
+            const float width = w * widthFactor(type);
 
-        const juce::Colour white(0xfff6f1f3), pink(0xffff2e93), black(0xff161417);
-        std::vector<PedalLook> pedals {
-            { "Purr", PedalIcon::catHead, { juce::Colour(0xffd8357c), white, 0.55f, 3 }, { { "Drive", 0.4f }, { "Level", 0.7f }, { "Tone", 0.55f } }, true },
-            { "Claw", PedalIcon::claw, { juce::Colour(0xff1d1b1f), pink, 0.6f, 5 }, { { "Gain", 0.65f }, { "Level", 0.5f }, { "Tone", 0.45f } }, false },
-            { "Velvet", PedalIcon::paw, { juce::Colour(0xff5b1f3e), juce::Colour(0xffffc4dc), 0.45f, 8 },
-              { { "Sustain", 0.5f }, { "Attack", 0.3f }, { "Level", 0.5f }, { "Blend", 0.8f } }, true },
-            { "Pride", PedalIcon::mane, { juce::Colour(0xffb7798b), white, 0.5f, 11 }, { { "Rate", 0.3f }, { "Depth", 0.5f }, { "Mix", 0.5f } }, false },
-            { "Savanna", PedalIcon::sun, { juce::Colour(0xffe6ddd1), black, 0.4f, 13 },
-              { { "Decay", 0.4f }, { "Mix", 0.3f }, { "Pre-Delay", 0.2f }, { "Damping", 0.5f } }, true },
-            { "Echo", PedalIcon::echo, { juce::Colour(0xff3b393e), juce::Colour(0xffff6cb0), 0.5f, 17 },
-              { { "Time", 0.45f }, { "Feedback", 0.35f }, { "Mix", 0.3f }, { "Filter", 0.6f } }, false },
-        };
+            if (x + width > (float) getWidth() - 20.0f)
+            {
+                x = 30.0f;
+                y += h + 26.0f;
+            }
 
-        const float w = 250.0f, h = 404.0f;
-
-        for (size_t i = 0; i < pedals.size(); ++i)
-            drawPedal(g, { 30.0f + (float) i * (w + 12.0f), 60.0f, w, h }, pedals[i]);
+            drawPedal(g, { x, y, width, h }, lookFor(type, nullptr, t % 3 == 0));
+            g.setColour(theme.dimText);
+            g.setFont(font(12.0f, Weight::medium, 0.08f));
+            g.drawText(juce::String(dsg::describe(type).displayName) + "  (" + dsg::describe(type).typeName + ")",
+                       juce::Rectangle<float>(x, y + h - 14.0f, width, 16.0f), juce::Justification::centred);
+            x += width + gap;
+        }
 
         // Close-ups: knob, stomp switch, LEDs.
-        const float y = 540.0f;
+        y += h + 30.0f;
         drawPedalKnob(g, { 120.0f, y + 60.0f }, 52.0f, 0.62f);
         drawStompSwitch(g, { 320.0f, y + 60.0f }, 62.0f, false);
         drawJewelLed(g, { 470.0f, y + 60.0f }, 16.0f, true, pink);
         drawJewelLed(g, { 540.0f, y + 60.0f }, 16.0f, false, pink);
+        drawToggleSwitch(g, { 610.0f, y + 60.0f }, 16.0f, 0, 3);
 
         g.setColour(theme.dimText);
         g.setFont(font(14.0f, Weight::regular));
         g.drawFittedText("Vector and procedural textures only (paint, grain, scratches, edge wear): sharp at any size, no images.\n"
                          "Each pedal has its own colour in our tones and its own hand-drawn icon; the knobs, switch and LED are shared.",
-                         640, (int) y + 20, 960, 80, juce::Justification::topLeft, 3);
+                         680, (int) y + 20, 920, 80, juce::Justification::topLeft, 3);
     }
 
 private:
