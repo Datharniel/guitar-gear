@@ -8,6 +8,7 @@
 #include "engine/ParameterOverrides.h"
 #include "engine/SceneTable.h"
 #include "engine/SpscQueue.h"
+#include "engine/TapTempo.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -24,8 +25,9 @@ class Rig;
 /**
     The plugin's AudioProcessor.
 
-    Signal flow: chosen input channel -> Engine (gain, tuner, gate, amp, cab,
-    volume) -> every output channel -> safety limiter -> output guard.
+    Signal flow: chosen input channel -> Engine (gain, tuner, gate, pre pedals,
+    amp, cab, post pedals in stereo, volume) -> outputs -> safety limiter ->
+    output guard.
 
     MIDI: every message goes to the monitor, then to the MidiRouter, which can
     switch scenes on the next block (through ParameterOverrides), change
@@ -57,7 +59,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return engine.getTailSeconds(); }
 
     // Host programs are not used: presets and scenes live inside the plugin.
     int getNumPrograms() override { return 1; }
@@ -95,6 +97,12 @@ public:
     /** The scene the scene parameter currently selects (0-based). */
     int getActiveScene() const noexcept;
 
+    /** Message thread: a tap on the Tap button. Sets the tempo (and Free delay times) from the second tap. */
+    void tapTempo();
+
+    /** Message thread: the tempo the delays follow (the host's when following it, otherwise the Tempo parameter). */
+    double getEffectiveTempo() const noexcept;
+
     /** Message thread: the next MIDI message will be mapped to `target`. */
     void startMidiLearn(const MidiTarget& target);
     void cancelMidiLearn() noexcept { learning.store(false, std::memory_order_release); }
@@ -105,6 +113,9 @@ public:
         preset requests and latency changes. Runs on a timer; tests call it directly.
     */
     void updateFromEngine();
+
+    /** Message thread: reports the chain's latency to the host if it changed. */
+    void updateLatency();
 
     /** Increases whenever something the UI shows changes (slots, presets, scenes, mappings). */
     int getStatusVersion() const noexcept { return statusVersion.load(std::memory_order_relaxed); }
@@ -133,6 +144,7 @@ private:
     void switchSceneFromAudioThread(int scene) noexcept;
     void handleMidi(const juce::MidiBuffer& midi) noexcept;
     void handleAction(const MidiRouter::Action& action) noexcept;
+    void applyTappedTempoFromAudioThread(double bpm) noexcept;
     static void storePeak(std::atomic<float>& target, float blockPeak) noexcept;
 
     juce::AudioProcessorValueTreeState parameters;
@@ -140,6 +152,11 @@ private:
     std::vector<std::atomic<float>*> rawValues;
     std::map<juce::String, int> indexById;
     Indices idx {};
+    int tempoIndex = -1, tempoFollowsHostIndex = -1;
+    int delayTimeIndex = -1, delaySyncIndex = -1, tapeTimeIndex = -1, tapeSyncIndex = -1;
+    std::array<int, numPedalTypes> pedalOnIndex {};
+    std::array<std::array<int, Pedal::maxParameters>, numPedalTypes> pedalParameterIndex {};
+    std::array<int, numPedalTypes> pedalParameterCount {};
 
     Engine engine;
     SafetyLimiter limiter;
@@ -165,6 +182,8 @@ private:
     double currentSampleRate = 48000.0;
     int preparedBlockSize = 0;
     std::int64_t samplePosition = 0;
+    std::atomic<double> hostBpm { 0.0 }; // 0 = the host gives no tempo
+    TapTempo audioTap, messageTap;
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<float> outputPeak { 0.0f };
     std::atomic<bool> outputFault { false };

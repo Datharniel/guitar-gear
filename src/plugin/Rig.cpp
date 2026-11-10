@@ -14,6 +14,7 @@ namespace
 {
 const juce::Identifier presetJsonProperty { "preset" };
 const juce::Identifier presetFileProperty { "presetFile" };
+const juce::Identifier liveLayoutProperty { "pedalboard" };
 constexpr float valueTolerance = 1.0e-4f; // in normalised units
 
 juce::File settingsFile()
@@ -33,6 +34,7 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
         case MidiTarget::Kind::previousScene:
         case MidiTarget::Kind::nextPreset:
         case MidiTarget::Kind::previousPreset:
+        case MidiTarget::Kind::tapTempo:
             // Fire once per press: on press only, unless the controller only ever sends value 0.
             return isProgram || zeroValue ? SwitchMode::anyMessage : SwitchMode::onOff;
 
@@ -120,9 +122,22 @@ void Rig::applyScene(int scene)
     scene = juce::jlimit(0, Preset::numScenes - 1, scene);
     processor.setSceneChangeFromMessageThread(scene);
 
-    for (const auto& [id, value] : preset.scenes[(size_t) scene].values)
-        if (params::scopeOf(id) == params::Scope::scene)
-            setPlain(id, value);
+    // Every scene parameter: the stored value, or the default when the scene does not have it
+    // (an older preset), so nothing leaks over from the previous scene.
+    const auto& stored = preset.scenes[(size_t) scene].values;
+
+    for (const auto& id : params::sceneParameterIds())
+    {
+        if (const auto it = stored.find(id); it != stored.end())
+        {
+            setPlain(id, it->second);
+        }
+        else if (const int index = processor.parameterIndex(id); index >= 0)
+        {
+            auto* parameter = processor.parameterAt(index);
+            setPlain(id, parameter->convertFrom0to1(parameter->getDefaultValue()));
+        }
+    }
 
     setPlain(params::id::scene, (float) (scene + 1));
 }
@@ -215,9 +230,11 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
 
     // The scene table first, so the audio thread switches with the new values.
     publishSceneTable();
+    processor.getEngine().setBoardLayout(BoardLayout::fromVar(preset.pedalboard));
     applyPresetValues();
     requestSlots();
     applyScene(0);
+    updateLatencyCompensation();
     processor.bumpStatusVersion();
 }
 
@@ -255,6 +272,7 @@ void Rig::captureLive(int scene)
         preset.values[id] = livePlain(id);
 
     auto& engine = processor.getEngine();
+    preset.pedalboard = engine.getBoardLayout().toVar();
 
     for (int i = 0; i < Preset::numSlots; ++i)
     {
@@ -328,6 +346,49 @@ bool Rig::isSceneModified() const
     return false;
 }
 
+bool Rig::isLayoutModified() const
+{
+    return ! (processor.getEngine().getBoardLayout() == BoardLayout::fromVar(preset.pedalboard));
+}
+
+void Rig::setBoardLayout(const BoardLayout& layout)
+{
+    processor.getEngine().setBoardLayout(layout);
+    updateLatencyCompensation();
+    processor.bumpStatusVersion();
+}
+
+void Rig::updateLatencyCompensation()
+{
+    // A pedal with latency counts once some scene of the preset uses it, or it is on now.
+    auto& engine = processor.getEngine();
+    const auto& layout = engine.getBoardLayout();
+    std::uint32_t mask = 0;
+
+    for (const auto& pedal : pedalCatalog())
+    {
+        if (! layout.contains(pedal.type) || engine.getPedalboard().getPedalLatency(pedal.type) == 0)
+            continue;
+
+        bool used = livePlain(pedal.onId) > 0.5f;
+
+        for (const auto& scene : preset.scenes)
+            if (const auto it = scene.values.find(pedal.onId); it != scene.values.end() && it->second > 0.5f)
+                used = true;
+
+        if (used)
+            mask |= 1u << (unsigned) pedal.type;
+    }
+
+    engine.setLatencyCompensated(mask);
+    processor.updateLatency();
+}
+
+const BoardLayout& Rig::getBoardLayout() const
+{
+    return processor.getEngine().getBoardLayout();
+}
+
 bool Rig::slotsDiffer() const
 {
     auto& engine = processor.getEngine();
@@ -350,7 +411,7 @@ bool Rig::slotsDiffer() const
 
 bool Rig::isModified() const
 {
-    if (isSceneModified() || slotsDiffer())
+    if (isSceneModified() || slotsDiffer() || isLayoutModified())
         return true;
 
     for (const auto& [id, value] : preset.values)
@@ -504,6 +565,7 @@ bool Rig::needsSetup() const
 //==============================================================================
 bool Rig::update()
 {
+    updateLatencyCompensation();
     const bool modified = isModified();
     const int scene = getActiveScene();
     const bool changed = modified != lastModified || scene != lastScene;
@@ -517,6 +579,7 @@ juce::ValueTree Rig::toState() const
     juce::ValueTree state(stateType);
     state.setProperty(presetJsonProperty, preset.toJson(), nullptr);
     state.setProperty(presetFileProperty, presetFile.getFullPathName(), nullptr);
+    state.setProperty(liveLayoutProperty, juce::JSON::toString(getBoardLayout().toVar(), true), nullptr);
     return state;
 }
 
@@ -534,8 +597,10 @@ void Rig::fromState(const juce::ValueTree& state)
     const auto path = state.getProperty(presetFileProperty).toString();
     presetFile = juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
 
-    // The live parameter values and the slot files come from the project itself.
+    // The live parameter values, the slot files and the pedal layout (saved or not) come from the project itself.
     publishSceneTable();
+    const auto layout = state.getProperty(liveLayoutProperty).toString();
+    processor.getEngine().setBoardLayout(BoardLayout::fromVar(layout.isNotEmpty() ? juce::JSON::parse(layout) : preset.pedalboard));
     processor.bumpStatusVersion();
 }
 

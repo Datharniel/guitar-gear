@@ -1,5 +1,7 @@
 #include "engine/Preset.h"
 
+#include "engine/Pedalboard.h"
+
 #include "plugin/Parameters.h"
 
 namespace dsg
@@ -176,17 +178,47 @@ Preset Preset::starterRig()
     preset.number = 0;
     preset.values = { { params::id::inputGain, 0.0f }, { params::id::outputVolume, 0.0f }, { params::id::ampNormalise, 1.0f } };
 
-    // Distortion: amp A, gate on and fairly tight, slight low cut for a tight low end.
-    preset.scenes[0] = { "Distortion", sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f), {} };
-    // Clean: amp B, gate off, cab filters off.
-    preset.scenes[1] = { "Clean", sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f), {} };
-    // Ambient Clean: the same clean amp; chorus, delay and long reverb arrive with the pedals.
-    preset.scenes[2] = { "Ambient Clean", sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f), {} };
+    // Every pedal at its defaults (off), then the scene's own pedal settings.
+    const auto with = [](std::map<juce::String, float> sceneMap, std::initializer_list<std::pair<const char*, float>> pedals)
+    {
+        for (const auto& pedal : pedalCatalog())
+        {
+            sceneMap[pedal.onId] = 0.0f;
+
+            for (const auto& spec : pedal.parameters)
+                sceneMap[spec.id] = spec.defaultValue;
+        }
+
+        for (const auto& [id, value] : pedals)
+            sceneMap[id] = value;
+
+        return sceneMap;
+    };
+
+    // Distortion: amp A, gate on and fairly tight, slight low cut; the overdrive as a clean boost in front.
+    preset.scenes[0] = { "Distortion",
+                         with(sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f),
+                              { { "od_on", 1.0f }, { "od_drive", 1.0f }, { "od_tone", 6.0f }, { "od_level", 6.0f } }),
+                         {} };
+    // Clean: amp B, gate off, cab filters off; compressor and a short room.
+    preset.scenes[1] = { "Clean",
+                         with(sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f),
+                              { { "comp_on", 1.0f }, { "comp_sustain", 4.0f }, { "comp_attack", 15.0f }, { "comp_blend", 70.0f },
+                                { "reverb_on", 1.0f }, { "reverb_mode", 0.0f }, { "reverb_decay", 1.2f }, { "reverb_mix", 20.0f } }),
+                         {} };
+    // Ambient Clean: the same clean amp; chorus, delay and a long hall with a high mix.
+    preset.scenes[2] = { "Ambient Clean",
+                         with(sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f),
+                              { { "chorus_on", 1.0f }, { "chorus_rate", 0.5f }, { "chorus_mix", 40.0f },
+                                { "delay_on", 1.0f }, { "delay_time", 450.0f }, { "delay_feedback", 35.0f }, { "delay_mix", 25.0f },
+                                { "reverb_on", 1.0f }, { "reverb_mode", 1.0f }, { "reverb_decay", 6.0f },
+                                { "reverb_predelay", 30.0f }, { "reverb_mix", 35.0f } }),
+                         {} };
 
     for (int i = 3; i < numScenes; ++i)
         preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values, {} };
 
-    preset.pedalboard = juce::var(juce::Array<juce::var>());
+    preset.pedalboard = BoardLayout::defaultLayout().toVar();
     return preset;
 }
 

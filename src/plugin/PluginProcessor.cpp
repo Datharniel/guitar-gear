@@ -4,6 +4,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginEditor.h"
 #include "plugin/Rig.h"
+#include "engine/PedalCatalog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +48,24 @@ PluginProcessor::PluginProcessor()
             find(id::ampLevel), find(id::ampNormalise),
             find(id::cabSlot), find(id::cabOn), find(id::cabHighPass), find(id::cabLowPass), find(id::cabLevel),
             find(id::outputVolume), find(id::scene), find(id::tunerOn), find(id::tunerMute) };
+
+    for (const auto& pedal : pedalCatalog())
+    {
+        const auto t = (size_t) pedal.type;
+        pedalOnIndex[t] = find(pedal.onId);
+        pedalParameterCount[t] = (int) pedal.parameters.size();
+        jassert(pedal.parameters.size() <= (size_t) Pedal::maxParameters);
+
+        for (size_t k = 0; k < pedal.parameters.size(); ++k)
+            pedalParameterIndex[t][k] = find(pedal.parameters[k].id);
+    }
+
+    tempoIndex = find(id::tempo);
+    tempoFollowsHostIndex = find(id::tempoFollowsHost);
+    delayTimeIndex = find("delay_time");
+    delaySyncIndex = find("delay_sync");
+    tapeTimeIndex = find("tape_time");
+    tapeSyncIndex = find("tape_sync");
 
     overrides.resize(numParameters());
 
@@ -206,9 +225,70 @@ Engine::Settings PluginProcessor::readSettings() const noexcept
     s.cab.lowPassHz = value(idx.cabLowPass);
     s.cab.levelDb = value(idx.cabLevel);
 
+    for (size_t t = 0; t < (size_t) numPedalTypes; ++t)
+    {
+        s.pedals.on[t] = on(pedalOnIndex[t]);
+
+        for (int k = 0; k < pedalParameterCount[t]; ++k)
+            s.pedals.values[t][(size_t) k] = value(pedalParameterIndex[t][(size_t) k]);
+    }
+
+    const double host = hostBpm.load(std::memory_order_relaxed);
+    s.tempoBpm = host > 0.0 && on(tempoFollowsHostIndex) ? host : (double) value(tempoIndex);
     s.outputVolumeDb = value(idx.outputVolume);
     s.muted = on(idx.tunerOn) && on(idx.tunerMute);
     return s;
+}
+
+double PluginProcessor::getEffectiveTempo() const noexcept
+{
+    // Message thread: reads the parameters directly (the overrides belong to the audio thread).
+    const double host = hostBpm.load(std::memory_order_relaxed);
+
+    if (host > 0.0 && rawValues[(size_t) tempoFollowsHostIndex]->load() > 0.5f)
+        return host;
+
+    return rawValues[(size_t) tempoIndex]->load();
+}
+
+void PluginProcessor::applyTappedTempoFromAudioThread(double bpm) noexcept
+{
+    const auto normalisedFor = [this](int index, float plain) { return parameterAt(index)->convertTo0to1(plain); };
+    setFromAudioThread(tempoIndex, normalisedFor(tempoIndex, (float) bpm));
+
+    // Delays on Free time take the tapped quarter note too.
+    const float quarterMs = (float) (60000.0 / bpm);
+
+    if (juce::roundToInt(value(delaySyncIndex)) == 0)
+        setFromAudioThread(delayTimeIndex, normalisedFor(delayTimeIndex, quarterMs));
+
+    if (juce::roundToInt(value(tapeSyncIndex)) == 0)
+        setFromAudioThread(tapeTimeIndex, normalisedFor(tapeTimeIndex, quarterMs));
+}
+
+void PluginProcessor::tapTempo()
+{
+    const auto bpm = messageTap.tap(juce::Time::getMillisecondCounterHiRes() * 0.001);
+
+    if (! bpm)
+        return;
+
+    const auto set = [this](int index, float plain)
+    {
+        auto* parameter = parameterAt(index);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(plain));
+        parameter->endChangeGesture();
+    };
+
+    set(tempoIndex, (float) *bpm);
+    const float quarterMs = (float) (60000.0 / *bpm);
+
+    if (juce::roundToInt(rawValues[(size_t) delaySyncIndex]->load()) == 0)
+        set(delayTimeIndex, quarterMs);
+
+    if (juce::roundToInt(rawValues[(size_t) tapeSyncIndex]->load()) == 0)
+        set(tapeTimeIndex, quarterMs);
 }
 
 void PluginProcessor::setFromAudioThread(int index, float normalised) noexcept
@@ -266,6 +346,11 @@ void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
 
         case Type::toggleTuner: setFromAudioThread(idx.tunerOn, value(idx.tunerOn) > 0.5f ? 0.0f : 1.0f); break;
         case Type::setTuner: setFromAudioThread(idx.tunerOn, action.value); break;
+
+        case Type::tapTempo:
+            if (const auto bpm = audioTap.tap((double) samplePosition / currentSampleRate))
+                applyTappedTempoFromAudioThread(*bpm);
+            break;
     }
 }
 
@@ -341,6 +426,16 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         }
     }
 
+    // The host's tempo, when it gives one (REAPER always does; the standalone does not).
+    double bpm = 0.0;
+
+    if (auto* head = getPlayHead())
+        if (const auto position = head->getPosition())
+            if (const auto hostTempo = position->getBpm())
+                bpm = *hostTempo;
+
+    hostBpm.store(bpm, std::memory_order_relaxed);
+
     handleMidi(midi);
     midi.clear();
     samplePosition += numSamples;
@@ -375,6 +470,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     float* guitar = buffer.getWritePointer(0);
+    float* right = numOutputs >= 2 && buffer.getNumChannels() >= 2 ? buffer.getWritePointer(1) : nullptr;
 
     // Invalid input (NaN or infinity from the host) would poison every filter: silence it.
     if (! std::all_of(guitar, guitar + numSamples, [](float s) { return std::isfinite(s); }))
@@ -389,16 +485,18 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     const auto settings = readSettings();
 
     for (int offset = 0; offset < numSamples; offset += preparedBlockSize)
-        engine.process(guitar + offset, juce::jmin(preparedBlockSize, numSamples - offset), settings);
-
-    // Mono guitar to every output channel (stereo pedals arrive in milestone 4).
-    for (int channel = 1; channel < buffer.getNumChannels(); ++channel)
     {
-        if (channel < numOutputs)
-            buffer.copyFrom(channel, 0, buffer, 0, 0, numSamples);
+        const int n = juce::jmin(preparedBlockSize, numSamples - offset);
+
+        if (right != nullptr)
+            engine.process(guitar + offset, right + offset, n, settings);
         else
-            buffer.clear(channel, 0, numSamples);
+            engine.process(guitar + offset, n, settings); // mono output: both sides mixed
     }
+
+    // Stereo in the first two outputs; anything beyond is silent.
+    for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
+        buffer.clear(channel, 0, numSamples);
 
     limiter.process(buffer.getArrayOfWritePointers(), numOutputs, numSamples);
     limiterReduction.store(limiter.getGainReductionDb(), std::memory_order_relaxed);
@@ -460,6 +558,11 @@ void PluginProcessor::updateFromEngine()
     if (changed)
         bumpStatusVersion();
 
+    updateLatency();
+}
+
+void PluginProcessor::updateLatency()
+{
     const int latency = engine.getLatencySamples();
 
     if (latency != getLatencySamples())

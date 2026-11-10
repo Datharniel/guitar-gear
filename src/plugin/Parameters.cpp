@@ -1,6 +1,7 @@
 #include "plugin/Parameters.h"
 
 #include "dsp/CabStage.h"
+#include "engine/PedalCatalog.h"
 
 namespace dsg::params
 {
@@ -44,6 +45,55 @@ std::unique_ptr<juce::AudioParameterBool> toggle(const char* name, const char* l
 juce::String frequencyText(float hz)
 {
     return hz >= 1000.0f ? juce::String(hz / 1000.0f, 2) + " kHz" : juce::String(juce::roundToInt(hz)) + " Hz";
+}
+
+juce::String valueText(PedalParameterSpec::Unit unit, float value)
+{
+    using Unit = PedalParameterSpec::Unit;
+
+    switch (unit)
+    {
+        case Unit::knob: return juce::String(value, 1);
+        case Unit::decibels: return juce::String(value, 1) + " dB";
+        case Unit::percent: return juce::String(juce::roundToInt(value)) + "%";
+        case Unit::hertz: return value < 10.0f ? juce::String(value, 2) + " Hz" : juce::String(value, 1) + " Hz";
+        case Unit::milliseconds: return juce::String(juce::roundToInt(value)) + " ms";
+        case Unit::seconds: return juce::String(value, 2) + " s";
+        case Unit::bpm: return juce::String(value, 1) + " BPM";
+        case Unit::none: break;
+    }
+
+    return juce::String(value);
+}
+
+std::unique_ptr<juce::RangedAudioParameter> pedalParameter(const PedalDescriptor& pedal, const PedalParameterSpec& spec)
+{
+    using Kind = PedalParameterSpec::Kind;
+    const juce::ParameterID parameterId { spec.id, pedalsVersion };
+    const auto name = juce::String(pedal.typeName) + " " + spec.name;
+
+    if (spec.kind == Kind::toggle)
+        return std::make_unique<juce::AudioParameterBool>(parameterId, name, spec.defaultValue > 0.5f);
+
+    if (spec.kind == Kind::choice)
+    {
+        juce::StringArray options;
+
+        for (const auto* option : spec.choices)
+            options.add(option);
+
+        return std::make_unique<juce::AudioParameterChoice>(parameterId, name, options, juce::roundToInt(spec.defaultValue));
+    }
+
+    juce::NormalisableRange<float> range(spec.minimum, spec.maximum, spec.interval);
+
+    if (spec.centre > spec.minimum && spec.centre < spec.maximum)
+        range.setSkewForCentre(spec.centre);
+
+    const auto unit = spec.unit;
+    return std::make_unique<Float>(parameterId, name, range, spec.defaultValue,
+                                   FloatAttributes().withStringFromValueFunction(
+                                       [unit](float value, int) { return valueText(unit, value); }));
 }
 } // namespace
 
@@ -98,6 +148,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add(std::make_unique<juce::AudioParameterInt>(pid(id::scene), "Scene", 1, numScenes, 1,
                                                          juce::AudioParameterIntAttributes().withLabel("scene")));
 
+    // Pedals: an on/off switch and the controls of each, in catalog order.
+    for (const auto& pedal : pedalCatalog())
+    {
+        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pedal.onId, pedalsVersion },
+                                                              juce::String(pedal.typeName) + " On", false));
+
+        for (const auto& spec : pedal.parameters)
+            layout.add(pedalParameter(pedal, spec));
+    }
+
+    // Tempo
+    layout.add(std::make_unique<Float>(juce::ParameterID { id::tempo, pedalsVersion }, "Tempo",
+                                       juce::NormalisableRange<float>(40.0f, 240.0f, 0.1f), 120.0f,
+                                       FloatAttributes().withLabel("BPM")));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id::tempoFollowsHost, pedalsVersion },
+                                                          "Follow Host Tempo", true));
+
     // Tuner
     layout.add(toggle(id::tunerOn, "Tuner", false));
     layout.add(toggle(id::tunerMute, "Tuner Mute", true));
@@ -121,17 +188,31 @@ Scope scopeOf(const juce::String& parameterId)
 
 const juce::StringArray& sceneParameterIds()
 {
-    static const juce::StringArray ids {
-        id::gateOn, id::gateThreshold, id::gateRelease, id::gateHysteresis,
-        id::ampSlot, id::ampGain, id::ampBass, id::ampMiddle, id::ampTreble, id::ampLevel,
-        id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
-    };
+    static const juce::StringArray ids = []
+    {
+        juce::StringArray result {
+            id::gateOn, id::gateThreshold, id::gateRelease, id::gateHysteresis,
+            id::ampSlot, id::ampGain, id::ampBass, id::ampMiddle, id::ampTreble, id::ampLevel,
+            id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
+        };
+
+        // Every pedal switch and control changes with the scene.
+        for (const auto& pedal : pedalCatalog())
+        {
+            result.add(pedal.onId);
+
+            for (const auto& spec : pedal.parameters)
+                result.add(spec.id);
+        }
+
+        return result;
+    }();
     return ids;
 }
 
 const juce::StringArray& presetParameterIds()
 {
-    static const juce::StringArray ids { id::inputGain, id::outputVolume, id::ampNormalise };
+    static const juce::StringArray ids { id::inputGain, id::outputVolume, id::ampNormalise, id::tempo };
     return ids;
 }
 

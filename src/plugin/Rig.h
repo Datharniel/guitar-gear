@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/MidiMapping.h"
+#include "engine/Pedalboard.h"
 #include "engine/Preset.h"
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -54,6 +55,11 @@ public:
     /** Something differs from the saved preset (active scene, preset values or slot files). */
     bool isModified() const;
     bool isSceneModified() const;
+    bool isLayoutModified() const;
+
+    /** The pedal structure (part of the preset; saved with Save). */
+    void setBoardLayout(const BoardLayout& layout);
+    const BoardLayout& getBoardLayout() const;
 
     //==========================================================================
     int getActiveScene() const;
@@ -89,6 +95,7 @@ private:
     void requestSlots();
     void captureLive(int scene);
     void publishSceneTable();
+    void updateLatencyCompensation();
     void loadGlobalSettings();
     void saveGlobalSettings() const;
     bool slotsDiffer() const;

@@ -1,0 +1,38 @@
+#pragma once
+
+#include "dsp/pedals/Pedal.h"
+
+#include <memory>
+
+/** Factories for every pedal. The parameter order of each is in engine/PedalCatalog.cpp. */
+namespace dsg::pedals
+{
+
+// Dynamics.cpp
+std::unique_ptr<Pedal> makeCompressor();
+std::unique_ptr<Pedal> makeBoost();
+std::unique_ptr<Pedal> makeGate();
+std::unique_ptr<Pedal> makeVolume();
+std::unique_ptr<Pedal> makeGraphicEq();
+
+// Drive.cpp
+std::unique_ptr<Pedal> makeOverdrive();
+std::unique_ptr<Pedal> makeDistortion();
+std::unique_ptr<Pedal> makeFuzz();
+std::unique_ptr<Pedal> makeWah();
+
+// Modulation.cpp
+std::unique_ptr<Pedal> makeChorus();
+std::unique_ptr<Pedal> makePhaser();
+std::unique_ptr<Pedal> makeFlanger();
+std::unique_ptr<Pedal> makeTremolo();
+std::unique_ptr<Pedal> makeVibrato();
+
+// Delays.cpp
+std::unique_ptr<Pedal> makeDigitalDelay();
+std::unique_ptr<Pedal> makeTapeDelay();
+
+// Reverb.cpp
+std::unique_ptr<Pedal> makeReverb();
+
+} // namespace dsg::pedals

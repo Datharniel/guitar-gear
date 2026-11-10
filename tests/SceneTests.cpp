@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 
+#include "engine/PedalCatalog.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
@@ -35,6 +36,9 @@ struct Rig
             scene.values[id::ampBass] = 5.0f;   // flat tone stack in every scene, so only the level differs
             scene.values[id::ampMiddle] = 5.0f;
             scene.values[id::ampTreble] = 5.0f;
+
+            for (const auto& pedal : dsg::pedalCatalog()) // no pedals: only the amp level differs
+                scene.values[pedal.onId] = 0.0f;
         }
 
         preset.scenes[1].values[id::ampLevel] = -24.0f;

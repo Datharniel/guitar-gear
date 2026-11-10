@@ -1,6 +1,7 @@
 #include "dsp/SmallBlocks.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -269,11 +270,13 @@ TEST_CASE("Every MIDI message reaches the monitor, including repeated CC 0", "[p
     REQUIRE(received[0].sampleTime == 128 + 7);
 }
 
-TEST_CASE("The plugin reports zero latency and no tail", "[processor]")
+TEST_CASE("The plugin reports zero latency when no pedal with latency is in use, and the reverb's tail", "[processor]")
 {
     Harness h(makeLayout(juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo()), 48000.0, 128);
+    h.processor.getRig().loadPreset(dsg::Preset {}, {}); // default board, every pedal off in every scene
+    h.processor.updateFromEngine();
     REQUIRE(h.processor.getLatencySamples() == 0);
-    REQUIRE(h.processor.getTailLengthSeconds() == 0.0);
+    REQUIRE(h.processor.getTailLengthSeconds() > 10.0); // the default board has the reverb
 }
 
 TEST_CASE("State saves and restores the input channel", "[processor][state]")

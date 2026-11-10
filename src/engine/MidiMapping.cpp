@@ -29,6 +29,7 @@ const char* kindName(MidiTarget::Kind kind)
         case MidiTarget::Kind::parameter: return "parameter";
         case MidiTarget::Kind::expression: return "expression";
         case MidiTarget::Kind::tuner: return "tuner";
+        case MidiTarget::Kind::tapTempo: return "tapTempo";
     }
 
     return "scene";
@@ -124,6 +125,7 @@ juce::String MidiTarget::describe() const
         case Kind::parameter: return parameterId;
         case Kind::expression: return "Expression pedal";
         case Kind::tuner: return "Tuner";
+        case Kind::tapTempo: return "Tap tempo";
     }
 
     return {};
@@ -169,7 +171,7 @@ MidiSettings MidiSettings::fromVar(const juce::var& v)
     static constexpr std::array types { MidiSource::Type::programChange, MidiSource::Type::controlChange, MidiSource::Type::note };
     static constexpr std::array kinds { MidiTarget::Kind::scene, MidiTarget::Kind::nextScene, MidiTarget::Kind::previousScene,
                                         MidiTarget::Kind::nextPreset, MidiTarget::Kind::previousPreset, MidiTarget::Kind::parameter,
-                                        MidiTarget::Kind::expression, MidiTarget::Kind::tuner };
+                                        MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo };
     static constexpr std::array modes { SwitchMode::anyMessage, SwitchMode::onOff, SwitchMode::toggleEvery, SwitchMode::togglePress };
 
     if (const auto* list = v.getProperty("mappings", {}).getArray())

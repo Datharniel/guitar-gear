@@ -1,5 +1,6 @@
 // Performance measurement for PLANO.md's reference chain at 48 kHz, 128 samples:
-// one NAM capture, one cab and (from milestone 4) six pedals, on one core.
+// one NAM capture, one cab and six pedals (compressor, overdrive, chorus,
+// digital delay, reverb, graphic EQ), on one core.
 // The target is under 40% of real time.
 //
 //   dsg_bench <capture.nam> [seconds] [maxPercent]
@@ -87,6 +88,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    std::cout << "Pedals: compressor, overdrive (4x oversampled), chorus, digital delay, reverb (hall), graphic EQ" << std::endl;
     std::cout << "Capture: " << capture.getFileName() << " (" << engine.getSlotStatus(dsg::SlotKind::amp, 0).detail << ")" << std::endl;
 
     // A guitar-like test signal (decaying plucks with harmonics), level around -18 dBFS.
@@ -94,6 +96,16 @@ int main(int argc, char** argv)
     std::vector<float> buffer(block);
     dsg::Engine::Settings settings;
     settings.gate.enabled = true;
+
+    for (const char* id : { "comp_on", "od_on", "chorus_on", "delay_on", "reverb_on", "geq_on" })
+        settings.pedals.set(id, 1.0f);
+
+    settings.pedals.set("geq_800", 3.0f);
+    settings.pedals.set("geq_3200", -2.0f);
+    engine.setLatencyCompensated(1u << (unsigned) dsg::PedalType::overdrive);
+    engine.prepare(rate, block); // takes the compensation at once
+
+    std::vector<float> right(block);
     double phase = 0.0;
     std::int64_t n = 0;
     std::vector<double> blockTimes;
@@ -110,7 +122,7 @@ int main(int argc, char** argv)
         }
 
         const auto start = Clock::now();
-        engine.process(buffer.data(), block, settings);
+        engine.process(buffer.data(), right.data(), block, settings);
         blockTimes.push_back(std::chrono::duration<double>(Clock::now() - start).count());
     }
 

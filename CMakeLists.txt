@@ -58,10 +58,17 @@ target_sources(dsg_shared INTERFACE
     src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
     src/dsp/Tuner.cpp
+    src/dsp/pedals/Delays.cpp
+    src/dsp/pedals/Drive.cpp
+    src/dsp/pedals/Dynamics.cpp
+    src/dsp/pedals/Modulation.cpp
+    src/dsp/pedals/Reverb.cpp
     src/engine/AmpStage.cpp
     src/engine/Engine.cpp
     src/engine/MidiMapping.cpp
     src/engine/MidiMonitor.cpp
+    src/engine/PedalCatalog.cpp
+    src/engine/Pedalboard.cpp
     src/engine/Preset.cpp
     src/engine/SlotLoader.cpp
     src/plugin/Parameters.cpp
@@ -198,6 +205,7 @@ if(DSG_BUILD_TESTS)
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
+        tests/PedalTests.cpp
         tests/PresetMidiTests.cpp
         tests/SceneTests.cpp
         tests/TestEnvironment.cpp

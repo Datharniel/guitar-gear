@@ -47,7 +47,8 @@ struct MidiTarget
         previousPreset,
         parameter,      // any plugin parameter, by ID
         expression,     // the parameter the active scene assigns to the expression pedal
-        tuner
+        tuner,
+        tapTempo
     };
 
     Kind kind = Kind::scene;
@@ -134,7 +135,8 @@ public:
             toggleParameter,  // index = parameter index
             setExpression,    // value = normalised pedal position (after min/max/invert)
             toggleTuner,
-            setTuner          // value 0 or 1
+            setTuner,         // value 0 or 1
+            tapTempo
         };
 
         Type type = Type::selectScene;
@@ -259,6 +261,10 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
                 break;
             case MidiTarget::Kind::previousPreset:
                 if (fire) act(Action { Action::Type::previousPreset, 0, 0.0f });
+                break;
+
+            case MidiTarget::Kind::tapTempo:
+                if (fire) act(Action { Action::Type::tapTempo, 0, 0.0f });
                 break;
 
             case MidiTarget::Kind::tuner:

@@ -50,7 +50,7 @@ struct Preset
     std::array<Scene, numScenes> scenes;
     std::array<SlotFile, numSlots> amps, cabs;
     double tempoBpm = 120.0;
-    juce::var pedalboard; // pedal structure: which pedals, in which zone and order (milestone 4)
+    juce::var pedalboard; // pedal structure (BoardLayout::toVar); anything else means the default board
 
     juce::String toJson() const;
 

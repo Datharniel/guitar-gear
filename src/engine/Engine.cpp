@@ -69,6 +69,9 @@ void Engine::prepare(double newSampleRate, int maxBlockSize)
         delete finished;
 
     cab.prepare(sampleRate, maxBlock);
+    pedalboard.prepare(sampleRate, maxBlock);
+    cleanInput.assign((size_t) maxBlock, 0.0f);
+    rightScratch.assign((size_t) maxBlock, 0.0f);
     gate.prepare(sampleRate);
     tunerInput.prepare(sampleRate);
     inputGain.prepare(sampleRate, gainRampSeconds, inputGain.getTarget());
@@ -147,29 +150,63 @@ void Engine::applyInstall(SlotLoader::Install& install) noexcept
 
 void Engine::process(float* samples, int numSamples, const Settings& settings) noexcept
 {
+    process(samples, nullptr, numSamples, settings);
+
+    // Mono out: the average of both sides of the stereo pedals.
+    const float* right = rightScratch.data();
+
+    for (int i = 0; i < numSamples; ++i)
+        samples[i] = 0.5f * (samples[i] + right[i]);
+}
+
+void Engine::process(float* left, float* right, int numSamples, const Settings& settings) noexcept
+{
+    jassert(numSamples <= maxBlock);
+
+    if (right == nullptr)
+        right = rightScratch.data();
+
     while (auto install = loader.popInstall())
         applyInstall(*install);
 
-    inputGain.setTarget(juce::Decibels::decibelsToGain(settings.inputGainDb));
-    inputGain.apply(samples, numSamples);
+    pedalboard.beginBlock();
 
-    // The tuner listens to the clean input, before the gate.
-    tunerInput.push(samples, numSamples);
+    inputGain.setTarget(juce::Decibels::decibelsToGain(settings.inputGainDb));
+    inputGain.apply(left, numSamples);
+
+    // The tuner and the extra gate listen to the clean input, before the input gate.
+    tunerInput.push(left, numSamples);
+    std::copy(left, left + numSamples, cleanInput.data());
+
+    PedalContext context;
+    context.cleanInput = cleanInput.data();
+    context.tempoBpm = settings.tempoBpm;
 
     gate.setSettings(settings.gate);
-    gate.process(samples, samples, numSamples);
+    gate.process(left, left, numSamples);
+
+    pedalboard.processPre(left, numSamples, settings.pedals, context);
 
     amp.setSettings(settings.amp);
-    amp.process(samples, numSamples);
+    amp.process(left, numSamples);
 
     cab.setSettings(settings.cab);
-    cab.process(samples, numSamples);
+    cab.process(left, numSamples);
+
+    // From here on, stereo.
+    std::copy(left, left + numSamples, right);
+    float* channels[] = { left, right };
+    pedalboard.processPost(channels, 2, numSamples, settings.pedals, context);
 
     outputVolume.setTarget(juce::Decibels::decibelsToGain(settings.outputVolumeDb, -60.0f));
-    outputVolume.apply(samples, numSamples);
-
     muteGain.setTarget(settings.muted ? 0.0f : 1.0f);
-    muteGain.apply(samples, numSamples);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float g = outputVolume.next() * muteGain.next();
+        left[i] *= g;
+        right[i] *= g;
+    }
 
     while (auto* finished = amp.popDisposal())
         loader.dispose(finished);
@@ -180,6 +217,7 @@ void Engine::resetAfterFault() noexcept
     gate.reset();
     amp.resetFilters();
     cab.reset();
+    pedalboard.reset();
 }
 
 //==============================================================================

@@ -1,11 +1,23 @@
-// Offline render: a clean guitar recording through an amp capture and a cab IR,
-// written to a WAV file, with the levels printed so they can be checked without
-// listening.
+// Offline render: a clean guitar recording through pedals, an amp capture and a
+// cab IR, written to a stereo WAV file, with the levels printed so they can be
+// checked without listening.
 //
 //   dsg_render --in clean.wav --out result.wav [--amp capture.nam] [--cab ir.wav]
 //              [--gain dB] [--level dB] [--gate dB] [--rate 48000]
+//              [--pedal overdrive] [--set od_drive=6] [--tail seconds] [--loop times]
+//
+// --cab simple uses a rough speaker-like IR built from filters (for quick
+// checks when no real IR is at hand; it is not a real cab). --loop repeats a
+// short input.
+//
+// --pedal switches a pedal on (its preset-file key: compressor, boost, overdrive,
+// distortion, fuzz, wah, gate, chorus, phaser, flanger, tremolo, vibrato,
+// digitalDelay, tapeDelay, reverb, graphicEq, volume); --set changes any pedal
+// control by parameter ID. Both can repeat. Pedals sit in their default places.
 
 #include "engine/Engine.h"
+#include "dsp/Biquad.h"
+#include "engine/PedalCatalog.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -22,7 +34,35 @@ struct Options
     float gainDb = 0.0f, levelDb = 0.0f;
     std::optional<float> gateDb;
     double rate = 0.0; // 0 = the input file's rate
+    std::vector<std::pair<juce::String, float>> pedalValues;
+    double tailSeconds = -1.0; // -1 = 3 s when a delay or the reverb is on, otherwise none
+    int loops = 1;
+    bool simpleCab = false;
 };
+
+/** A rough 4x12-like response from filters: not a real cab, only for quick renders. */
+bool writeSimpleCab(const juce::File& file, double rate)
+{
+    juce::AudioBuffer<float> ir(1, 4096);
+    ir.clear();
+    ir.setSample(0, 0, 1.0f);
+    float* x = ir.getWritePointer(0);
+
+    for (const auto& k : { dsg::Biquad::highPass(rate, 85.0, 0.8), dsg::Biquad::peak(rate, 110.0, 1.2, 4.0),
+                           dsg::Biquad::peak(rate, 2400.0, 1.0, 4.0), dsg::Biquad::peak(rate, 600.0, 0.8, -3.0),
+                           dsg::Biquad::lowPass(rate, 5000.0, 0.9), dsg::Biquad::lowPass(rate, 6500.0, 0.7) })
+    {
+        dsg::Biquad filter;
+        filter.setCoefficients(k);
+        filter.process(x, ir.getNumSamples());
+    }
+
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
+    auto writer = stream != nullptr ? wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(rate).withNumChannels(1).withBitsPerSample(24))
+                                    : nullptr;
+    return writer != nullptr && writer->writeFromAudioSampleBuffer(ir, 0, ir.getNumSamples());
+}
 
 std::optional<Options> parse(const juce::StringArray& args)
 {
@@ -37,11 +77,28 @@ std::optional<Options> parse(const juce::StringArray& args)
         if (key == "--in") o.input = cwd.getChildFile(value);
         else if (key == "--out") o.output = cwd.getChildFile(value);
         else if (key == "--amp") o.amp = cwd.getChildFile(value);
+        else if (key == "--cab" && value == "simple") o.simpleCab = true;
         else if (key == "--cab") o.cab = cwd.getChildFile(value);
+        else if (key == "--loop") o.loops = juce::jlimit(1, 100, value.getIntValue());
         else if (key == "--gain") o.gainDb = value.getFloatValue();
         else if (key == "--level") o.levelDb = value.getFloatValue();
         else if (key == "--gate") o.gateDb = value.getFloatValue();
         else if (key == "--rate") o.rate = value.getDoubleValue();
+        else if (key == "--tail") o.tailSeconds = value.getDoubleValue();
+        else if (key == "--pedal")
+        {
+            const auto type = dsg::pedalTypeFromKey(value);
+
+            if (! type)
+            {
+                std::cerr << "Unknown pedal: " << value << std::endl;
+                return std::nullopt;
+            }
+
+            o.pedalValues.emplace_back(dsg::describe(*type).onId, 1.0f);
+        }
+        else if (key == "--set" && value.contains("="))
+            o.pedalValues.emplace_back(value.upToFirstOccurrenceOf("=", false, false), value.fromFirstOccurrenceOf("=", false, false).getFloatValue());
         else return std::nullopt;
     }
 
@@ -78,7 +135,7 @@ bool waitForSlot(dsg::Engine& engine, dsg::SlotKind kind)
 
 void printLevels(const char* label, const juce::AudioBuffer<float>& buffer)
 {
-    const float peak = buffer.getMagnitude(0, 0, buffer.getNumSamples());
+    const float peak = buffer.getMagnitude(0, buffer.getNumSamples());
     const float rms = buffer.getRMSLevel(0, 0, buffer.getNumSamples());
     std::cout << label << ": peak " << juce::Decibels::gainToDecibels(peak, -200.0f) << " dBFS, RMS "
               << juce::Decibels::gainToDecibels(rms, -200.0f) << " dBFS" << std::endl;
@@ -93,7 +150,8 @@ int main(int argc, char** argv)
     if (! options)
     {
         std::cerr << "Usage: dsg_render --in clean.wav --out result.wav [--amp capture.nam] [--cab ir.wav]\n"
-                     "                  [--gain dB] [--level dB] [--gate thresholdDb] [--rate 48000]" << std::endl;
+                     "                  [--gain dB] [--level dB] [--gate thresholdDb] [--rate 48000]\n"
+                     "                  [--pedal overdrive] [--set od_drive=6] [--tail seconds] [--loop times]" << std::endl;
         return 2;
     }
 
@@ -115,12 +173,45 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    juce::AudioBuffer<float> audio(1, (int) reader->lengthInSamples);
-    reader->read(&audio, 0, (int) reader->lengthInSamples, 0, true, false);
+    dsg::Engine::Settings settings;
+    bool trails = false;
+
+    for (const auto& [id, value] : options->pedalValues)
+    {
+        if (! settings.pedals.set(id, value))
+        {
+            std::cerr << "Unknown pedal control: " << id << std::endl;
+            return 2;
+        }
+    }
+
+    for (auto type : { dsg::PedalType::digitalDelay, dsg::PedalType::tapeDelay, dsg::PedalType::reverb })
+        trails = trails || settings.pedals.on[(size_t) type];
+
+    const double tail = options->tailSeconds >= 0.0 ? options->tailSeconds : (trails ? 3.0 : 0.0);
+    const int fileLength = (int) reader->lengthInSamples;
+    const int inputLength = fileLength * options->loops;
+    juce::AudioBuffer<float> audio(2, inputLength + (int) (tail * rate));
+    audio.clear();
+    reader->read(&audio, 0, fileLength, 0, true, false);
+    audio.clear(1, 0, audio.getNumSamples());
+
+    for (int loop = 1; loop < options->loops; ++loop)
+        audio.copyFrom(0, loop * fileLength, audio, 0, 0, fileLength);
     printLevels("Input ", audio);
 
     constexpr int block = 128;
     dsg::Engine engine;
+    engine.prepare(rate, block);
+
+    // Pedals switched on count their latency, as in the plugin.
+    std::uint32_t used = 0;
+
+    for (int t = 0; t < dsg::numPedalTypes; ++t)
+        if (settings.pedals.on[(size_t) t])
+            used |= 1u << (unsigned) t;
+
+    engine.setLatencyCompensated(used);
     engine.prepare(rate, block);
 
     if (options->amp != juce::File())
@@ -131,15 +222,19 @@ int main(int argc, char** argv)
             return 1;
     }
 
-    if (options->cab != juce::File())
+    const juce::TemporaryFile simpleCab(".wav");
+
+    if (options->simpleCab && ! writeSimpleCab(simpleCab.getFile(), rate))
+        return 1;
+
+    if (options->cab != juce::File() || options->simpleCab)
     {
-        engine.requestLoad(dsg::SlotKind::cab, 0, options->cab);
+        engine.requestLoad(dsg::SlotKind::cab, 0, options->simpleCab ? simpleCab.getFile() : options->cab);
 
         if (! waitForSlot(engine, dsg::SlotKind::cab))
             return 1;
     }
 
-    dsg::Engine::Settings settings;
     settings.amp.gainDb = options->gainDb;
     settings.amp.levelDb = options->levelDb;
 
@@ -153,12 +248,13 @@ int main(int argc, char** argv)
         settings.gate.enabled = false;
     }
 
-    float* samples = audio.getWritePointer(0);
+    float* left = audio.getWritePointer(0);
+    float* right = audio.getWritePointer(1);
     const int total = audio.getNumSamples();
     const auto started = std::chrono::steady_clock::now();
 
     for (int offset = 0; offset < total; offset += block)
-        engine.process(samples + offset, std::min(block, total - offset), settings);
+        engine.process(left + offset, right + offset, std::min(block, total - offset), settings);
 
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     printLevels("Output", audio);
@@ -170,7 +266,7 @@ int main(int argc, char** argv)
     std::unique_ptr<juce::OutputStream> stream(options->output.createOutputStream());
     auto writer = stream != nullptr ? wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}
                                                                       .withSampleRate(rate)
-                                                                      .withNumChannels(1)
+                                                                      .withNumChannels(2)
                                                                       .withBitsPerSample(24))
                                     : nullptr;
 

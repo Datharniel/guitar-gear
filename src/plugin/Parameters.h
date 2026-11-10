@@ -45,6 +45,10 @@ inline constexpr const char* outputVolume = "out_volume";
 // Scenes
 inline constexpr const char* scene = "scene"; // active scene, 1..8 (automatable, works with REAPER's Learn)
 
+// Tempo (delays in sync, tap tempo)
+inline constexpr const char* tempo = "tempo";
+inline constexpr const char* tempoFollowsHost = "tempo_host";
+
 // Tuner
 inline constexpr const char* tunerOn = "tuner_on";
 inline constexpr const char* tunerMute = "tuner_mute";
@@ -56,6 +60,11 @@ inline constexpr const char* tunerReference = "tuner_reference";
     later use a higher number, so AU hosts keep a stable parameter order.
 */
 inline constexpr int firstVersion = 1;
+
+/** Version hint for the pedal and tempo parameters (milestone 4). */
+inline constexpr int pedalsVersion = 2;
+
+// Pedal parameter IDs come from engine/PedalCatalog.cpp (one on/off switch and the controls of each pedal).
 
 /** Which interface input carries the guitar. */
 enum class InputChannel
@@ -74,7 +83,7 @@ inline constexpr int numScenes = 8;
     Where a parameter's value lives:
     - rig: belongs to the setup (input channel, calibration, tuner); never changed by presets or scenes;
     - preset: one value for the whole preset;
-    - scene: one value per scene (gate, amp, cab and, from milestone 4, the pedals).
+    - scene: one value per scene (gate, amp, cab and every pedal).
 */
 enum class Scope
 {

@@ -5,6 +5,7 @@
 #include "dsp/SmallBlocks.h"
 #include "dsp/Tuner.h"
 #include "engine/AmpStage.h"
+#include "engine/Pedalboard.h"
 #include "engine/SlotLoader.h"
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -20,11 +21,11 @@ namespace dsg
     The mono part of the signal chain, from the input gain to the output
     volume, plus the amp and cab slots and their loading.
 
-    input gain -> tuner feed -> noise gate -> [pre pedals, milestone 4]
-        -> amp (slots A-D) -> cab (slots A-D) -> output volume -> tuner mute
+    input gain -> tuner feed -> noise gate -> pre pedals (mono)
+        -> amp (slots A-D) -> cab (slots A-D) -> post pedals (stereo)
+        -> output volume -> tuner mute
 
-    The stereo part (post pedals, limiter, output guard) lives in the
-    processor for now.
+    The limiter and the output guard live in the processor.
 
     Threads:
     - process(): audio thread only.
@@ -42,6 +43,8 @@ public:
         NoiseGate::Settings gate;
         AmpStage::Settings amp;
         CabStage::Settings cab;
+        Pedalboard::Settings pedals = Pedalboard::Settings::defaults();
+        double tempoBpm = 120.0;
         float outputVolumeDb = 0.0f;
         bool muted = false; // e.g. while tuning
     };
@@ -70,7 +73,14 @@ public:
 
     void prepare(double sampleRate, int maxBlockSize);
 
-    /** Audio thread. Mono, in place. */
+    /**
+        Audio thread. In place: `left` holds the mono guitar on entry; both
+        channels hold the stereo result on exit. `right` may be null (mono
+        output); then an internal buffer is used. At most the prepared block size.
+    */
+    void process(float* left, float* right, int numSamples, const Settings& settings) noexcept;
+
+    /** Audio thread. Mono in, mono out (the average of the two sides). */
     void process(float* samples, int numSamples, const Settings& settings) noexcept;
 
     /** Audio thread. Clears every filter's state after invalid audio was detected. */
@@ -78,8 +88,20 @@ public:
 
     TunerInput& getTunerInput() noexcept { return tunerInput; }
 
-    /** Latency of the chain in samples (resampling around captures at other rates). */
-    int getLatencySamples() const noexcept { return amp.getLatencySamples(); }
+    /** Latency of the chain in samples (resampling around captures, oversampled pedals). */
+    int getLatencySamples() const noexcept { return amp.getLatencySamples() + pedalboard.getLatencySamples(); }
+
+    /** Longest tail of the pedals on the board, in seconds. */
+    double getTailSeconds() const noexcept { return pedalboard.getTailSeconds(); }
+
+    /** Message thread: the pedal structure (from the preset). */
+    void setBoardLayout(const BoardLayout& layout) { pedalboard.setLayout(layout); }
+    const BoardLayout& getBoardLayout() const noexcept { return pedalboard.getLayout(); }
+
+    /** Message thread: which pedals' latency to compensate (see Pedalboard::setLatencyCompensated). */
+    void setLatencyCompensated(std::uint32_t pedalMask) { pedalboard.setLatencyCompensated(pedalMask); }
+
+    Pedalboard& getPedalboard() noexcept { return pedalboard; }
 
     //==========================================================================
     /** Loads a file into a slot in the background. An empty file clears the slot. */
@@ -109,6 +131,8 @@ private:
     AmpStage amp;
     CabStage cab;
     NoiseGate gate;
+    Pedalboard pedalboard;
+    std::vector<float> cleanInput, rightScratch;
     TunerInput tunerInput;
     SmoothedGain inputGain, outputVolume, muteGain;
 
