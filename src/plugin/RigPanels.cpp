@@ -1,0 +1,604 @@
+#include "plugin/RigPanels.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+#include "ui/Theme.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace dsg
+{
+
+namespace
+{
+const ui::Theme& theme()
+{
+    static const auto dark = ui::Theme::dark();
+    return dark;
+}
+
+juce::Font uiFont(float height, int style = juce::Font::plain)
+{
+    return juce::Font(juce::FontOptions(height, style));
+}
+
+const char* modeName(SwitchMode mode)
+{
+    switch (mode)
+    {
+        case SwitchMode::anyMessage: return "Every message";
+        case SwitchMode::onOff: return "Above 0 = on, 0 = off";
+        case SwitchMode::toggleEvery: return "Toggle on every message";
+        case SwitchMode::togglePress: return "Toggle on press (ignore release)";
+    }
+
+    return "";
+}
+
+juce::String targetName(PluginProcessor& processor, const MidiTarget& target)
+{
+    if (target.kind == MidiTarget::Kind::scene)
+        return "Scene " + juce::String(target.index + 1) + " (" + processor.getRig().getPreset().scenes[(size_t) target.index].name + ")";
+
+    if (target.kind == MidiTarget::Kind::parameter)
+        if (auto* parameter = processor.getParameters().getParameter(target.parameterId))
+            return parameter->getName(64);
+
+    return target.describe();
+}
+
+/** Asks for a name; calls `onOk` with it. The window lives in `holder` until closed. */
+void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::String& title, const juce::String& initial,
+                   const juce::String& okText, std::function<void(const juce::String&)> onOk)
+{
+    holder = std::make_unique<juce::AlertWindow>(title, juce::String(), juce::MessageBoxIconType::NoIcon);
+    holder->addTextEditor("text", initial);
+    holder->addButton(okText, 1, juce::KeyPress(juce::KeyPress::returnKey));
+    holder->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    auto* window = holder.get();
+    window->enterModalState(true, juce::ModalCallbackFunction::create([window, &holder, onOk](int result)
+    {
+        const auto text = window->getTextEditorContents("text");
+
+        if (result == 1)
+            onOk(text);
+
+        // Delete the window after this callback has returned.
+        juce::MessageManager::callAsync([&holder, window]
+        {
+            if (holder.get() == window)
+                holder.reset();
+        });
+    }), false);
+}
+} // namespace
+
+//==============================================================================
+void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juce::Component* anchor)
+{
+    auto& rig = processor.getRig();
+    const auto mappings = rig.mappingsFor(target);
+    const bool startAtOne = rig.getMidiSettings().programNumbersStartAtOne;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("MIDI: " + targetName(processor, target));
+    menu.addItem("Learn MIDI... (then press a footswitch or move a controller)", [&processor, target]
+    {
+        processor.startMidiLearn(target);
+        processor.bumpStatusVersion();
+    });
+
+    for (const auto& mapping : mappings)
+    {
+        menu.addSeparator();
+        menu.addItem("Mapped to " + mapping.source.describe(startAtOne), false, false, nullptr);
+
+        juce::PopupMenu modes;
+
+        for (auto mode : { SwitchMode::anyMessage, SwitchMode::onOff, SwitchMode::toggleEvery, SwitchMode::togglePress })
+        {
+            modes.addItem(modeName(mode), true, mapping.mode == mode, [&processor, mapping, mode]
+            {
+                auto settings = processor.getRig().getMidiSettings();
+
+                for (auto& m : settings.mappings)
+                    if (m == mapping)
+                        m.mode = mode;
+
+                processor.getRig().setMidiSettings(settings);
+            });
+        }
+
+        menu.addSubMenu("How the message is read", modes);
+
+        if (target.kind == MidiTarget::Kind::parameter || target.kind == MidiTarget::Kind::expression)
+        {
+            menu.addItem("Invert", true, mapping.invert, [&processor, mapping]
+            {
+                auto settings = processor.getRig().getMidiSettings();
+
+                for (auto& m : settings.mappings)
+                    if (m == mapping)
+                        m.invert = ! m.invert;
+
+                processor.getRig().setMidiSettings(settings);
+            });
+        }
+
+        menu.addItem("Remove MIDI mapping", [&processor, target] { processor.getRig().removeMappings(target); });
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(anchor));
+}
+
+//==============================================================================
+PresetBar::PresetBar(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    previous.setTooltip("Previous preset");
+    next.setTooltip("Next preset");
+    name.setTooltip("Presets: load, save as new, open the preset folder");
+    save.setTooltip("Save the active scene and the preset to its file");
+
+    previous.onClick = [this] { processor.getRig().stepPreset(-1); };
+    next.onClick = [this] { processor.getRig().stepPreset(1); };
+    name.onClick = [this] { showPresetMenu(); };
+    save.onClick = [this]
+    {
+        juce::String error;
+
+        if (! processor.getRig().save(error) && error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Could not save", error);
+
+        refresh();
+    };
+
+    for (auto* c : { &previous, &next, &name, &save })
+        addAndMakeVisible(c);
+
+    refresh();
+}
+
+void PresetBar::refresh()
+{
+    auto& rig = processor.getRig();
+    const bool modified = rig.isModified();
+    const auto& preset = rig.getPreset();
+    const auto number = preset.number >= 0 ? juce::String(preset.number + (rig.getMidiSettings().programNumbersStartAtOne ? 1 : 0)) + "  " : juce::String();
+
+    name.setButtonText(number + preset.name + (modified ? "  (unsaved changes)" : ""));
+    save.setButtonText(modified ? "SAVE" : "Saved");
+    save.setColour(juce::TextButton::buttonColourId, modified ? theme().accent : theme().raised);
+    save.setColour(juce::TextButton::textColourOffId, modified ? juce::Colours::black : theme().dimText);
+    save.setEnabled(modified || rig.getPresetFile() == juce::File());
+    repaint();
+}
+
+void PresetBar::showPresetMenu()
+{
+    auto& rig = processor.getRig();
+    auto& library = rig.getLibrary();
+    const bool startAtOne = rig.getMidiSettings().programNumbersStartAtOne;
+
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < library.size(); ++i)
+    {
+        const auto file = library.fileAt(i);
+        const auto number = library.numberAt(i) >= 0 ? juce::String(library.numberAt(i) + (startAtOne ? 1 : 0)) + "  " : juce::String();
+        menu.addItem(number + library.nameAt(i), true, file == rig.getPresetFile(), [this, file]
+        {
+            juce::String error;
+
+            if (! processor.getRig().loadPresetFile(file, error) || error.isNotEmpty())
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Preset", error);
+        });
+    }
+
+    if (library.size() == 0)
+        menu.addItem("No presets saved yet", false, false, nullptr);
+
+    menu.addSeparator();
+    menu.addItem("Save as new preset...", [this] { saveAsNew(); });
+    menu.addItem("Open the preset folder", [&library]
+    {
+        library.getFolder().createDirectory();
+        library.getFolder().startAsProcess();
+    });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&name));
+}
+
+void PresetBar::saveAsNew()
+{
+    promptForText(prompt, "Save as new preset", processor.getRig().getPreset().name, "Save", [this](const juce::String& text)
+    {
+        juce::String error;
+
+        if (! processor.getRig().saveAsNew(text, error))
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Could not save", error);
+
+        refresh();
+    });
+}
+
+void PresetBar::paint(juce::Graphics& g)
+{
+    g.setColour(theme().surface);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 8.0f);
+}
+
+void PresetBar::resized()
+{
+    auto area = getLocalBounds().reduced(8, 5);
+    previous.setBounds(area.removeFromLeft(36));
+    area.removeFromLeft(4);
+    next.setBounds(area.removeFromLeft(36));
+    area.removeFromLeft(10);
+    save.setBounds(area.removeFromRight(140));
+    area.removeFromRight(10);
+    name.setBounds(area);
+}
+
+//==============================================================================
+class SceneBar::SceneButton final : public juce::TextButton
+{
+public:
+    SceneButton(SceneBar& ownerToUse, int sceneIndex) : owner(ownerToUse), scene(sceneIndex)
+    {
+        setClickingTogglesState(false);
+        setColour(juce::TextButton::buttonOnColourId, theme().accent);
+        setColour(juce::TextButton::textColourOnId, juce::Colours::black);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+            owner.showSceneMenu(scene);
+        else
+            juce::TextButton::mouseDown(e);
+    }
+
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu())
+            juce::TextButton::mouseUp(e);
+    }
+
+    void mouseDoubleClick(const juce::MouseEvent&) override { owner.rename(scene); }
+
+private:
+    SceneBar& owner;
+    int scene;
+};
+
+SceneBar::SceneBar(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    for (int i = 0; i < params::numScenes; ++i)
+    {
+        auto button = std::make_unique<SceneButton>(*this, i);
+        button->onClick = [this, i] { processor.getRig().selectScene(i); refresh(); };
+        button->setTooltip("Click: select. Double-click: rename. Right-click: copy, MIDI, expression pedal.");
+        addAndMakeVisible(*button);
+        buttons.push_back(std::move(button));
+    }
+
+    refresh();
+}
+
+SceneBar::~SceneBar() = default;
+
+void SceneBar::refresh()
+{
+    auto& rig = processor.getRig();
+    const int active = rig.getActiveScene();
+    const bool modified = rig.isSceneModified();
+
+    for (int i = 0; i < (int) buttons.size(); ++i)
+    {
+        auto label = rig.getPreset().scenes[(size_t) i].name;
+
+        if (i == active && modified)
+            label << " *";
+
+        buttons[(size_t) i]->setButtonText(label);
+        buttons[(size_t) i]->setToggleState(i == active, juce::dontSendNotification);
+    }
+}
+
+void SceneBar::rename(int scene)
+{
+    promptForText(prompt, "Rename scene " + juce::String(scene + 1), processor.getRig().getPreset().scenes[(size_t) scene].name,
+                  "Rename", [this, scene](const juce::String& text)
+                  {
+                      processor.getRig().renameScene(scene, text);
+                      refresh();
+                  });
+}
+
+void SceneBar::showSceneMenu(int scene)
+{
+    auto& rig = processor.getRig();
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Scene " + juce::String(scene + 1) + ": " + rig.getPreset().scenes[(size_t) scene].name);
+    menu.addItem("Rename...", [this, scene] { rename(scene); });
+
+    juce::PopupMenu copyTo;
+
+    for (int other = 0; other < params::numScenes; ++other)
+        if (other != scene)
+            copyTo.addItem("Scene " + juce::String(other + 1) + " (" + rig.getPreset().scenes[(size_t) other].name + ")",
+                           [this, scene, other] { processor.getRig().copyScene(scene, other); refresh(); });
+
+    menu.addSubMenu("Copy this scene to", copyTo);
+
+    // Expression pedal target for this scene: any continuous parameter.
+    juce::PopupMenu expression;
+    const auto current = rig.getPreset().scenes[(size_t) scene].expressionTarget;
+    expression.addItem("None", true, current.isEmpty(), [this, scene] { processor.getRig().setExpressionTarget(scene, {}); });
+
+    for (int i = 0; i < processor.numParameters(); ++i)
+    {
+        auto* parameter = processor.parameterAt(i);
+
+        if (dynamic_cast<juce::AudioParameterFloat*>(parameter) == nullptr || params::scopeOf(parameter->getParameterID()) == params::Scope::rig)
+            continue;
+
+        const auto parameterId = parameter->getParameterID();
+        expression.addItem(parameter->getName(64), true, current == parameterId,
+                           [this, scene, parameterId] { processor.getRig().setExpressionTarget(scene, parameterId); });
+    }
+
+    menu.addSubMenu("Expression pedal controls", expression);
+    menu.addSeparator();
+    menu.addItem("MIDI for this scene...", [this, scene]
+    {
+        showMidiLearnMenu(processor, { MidiTarget::Kind::scene, scene, {} }, buttons[(size_t) scene].get());
+    });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(buttons[(size_t) scene].get()));
+}
+
+void SceneBar::resized()
+{
+    auto area = getLocalBounds();
+    const int width = area.getWidth() / (int) buttons.size();
+
+    for (auto& button : buttons)
+        button->setBounds(area.removeFromLeft(width).reduced(3, 0));
+}
+
+//==============================================================================
+MidiPanel::MidiPanel(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    title.setText("MIDI controller", juce::dontSendNotification);
+    title.setFont(uiFont(15.0f, juce::Font::bold));
+    title.setColour(juce::Label::textColourId, theme().accentText);
+
+    programChangeMode.addItem("Program Change selects scenes 1-8", 1);
+    programChangeMode.addItem("Program Change selects presets", 2);
+    programChangeMode.onChange = [this]
+    {
+        auto settings = processor.getRig().getMidiSettings();
+        settings.programChangeSelectsPresets = programChangeMode.getSelectedId() == 2;
+        processor.getRig().setMidiSettings(settings);
+    };
+
+    programNumbering.addItem("Program numbers start at 0", 1);
+    programNumbering.addItem("Program numbers start at 1", 2);
+    programNumbering.onChange = [this]
+    {
+        auto settings = processor.getRig().getMidiSettings();
+        settings.programNumbersStartAtOne = programNumbering.getSelectedId() == 2;
+        processor.getRig().setMidiSettings(settings);
+    };
+
+    list.setModel(this);
+    list.setRowHeight(20);
+    list.setColour(juce::ListBox::backgroundColourId, theme().raised);
+
+    remove.onClick = [this]
+    {
+        const int row = list.getSelectedRow();
+        auto settings = processor.getRig().getMidiSettings();
+
+        if (row >= 0 && row < (int) settings.mappings.size())
+        {
+            settings.mappings.erase(settings.mappings.begin() + row);
+            processor.getRig().setMidiSettings(settings);
+        }
+    };
+
+    pairBluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
+    pairBluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
+                             && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
+
+    hint.setText("Right-click any knob, switch or scene to learn MIDI.", juce::dontSendNotification);
+    hint.setFont(uiFont(12.0f));
+    hint.setColour(juce::Label::textColourId, theme().dimText);
+
+    for (juce::Component* c : { (juce::Component*) &title, (juce::Component*) &programChangeMode, (juce::Component*) &programNumbering,
+                                (juce::Component*) &list, (juce::Component*) &remove, (juce::Component*) &hint })
+        addAndMakeVisible(c);
+
+    addChildComponent(pairBluetooth);
+    refresh();
+}
+
+void MidiPanel::refresh()
+{
+    const auto& settings = processor.getRig().getMidiSettings();
+    programChangeMode.setSelectedId(settings.programChangeSelectsPresets ? 2 : 1, juce::dontSendNotification);
+    programNumbering.setSelectedId(settings.programNumbersStartAtOne ? 2 : 1, juce::dontSendNotification);
+    list.updateContent();
+    list.repaint();
+}
+
+int MidiPanel::getNumRows()
+{
+    return (int) processor.getRig().getMidiSettings().mappings.size();
+}
+
+void MidiPanel::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    const auto& settings = processor.getRig().getMidiSettings();
+
+    if (row < 0 || row >= (int) settings.mappings.size())
+        return;
+
+    const auto& mapping = settings.mappings[(size_t) row];
+
+    if (selected)
+        g.fillAll(theme().accent.withAlpha(0.3f));
+
+    g.setColour(theme().text);
+    g.setFont(uiFont(12.5f));
+    g.drawText(mapping.source.describe(settings.programNumbersStartAtOne) + "  ->  " + targetName(processor, mapping.target),
+               6, 0, width - 12, height, juce::Justification::centredLeft);
+}
+
+void MidiPanel::listBoxItemClicked(int row, const juce::MouseEvent& e)
+{
+    const auto& settings = processor.getRig().getMidiSettings();
+
+    if (e.mods.isPopupMenu() && row >= 0 && row < (int) settings.mappings.size())
+        showMidiLearnMenu(processor, settings.mappings[(size_t) row].target, &list);
+}
+
+void MidiPanel::resized()
+{
+    auto area = getLocalBounds();
+    auto top = area.removeFromTop(24);
+    title.setBounds(top.removeFromLeft(140));
+    pairBluetooth.setBounds(top.removeFromRight(170));
+    area.removeFromTop(4);
+    auto options = area.removeFromTop(26);
+    programChangeMode.setBounds(options.removeFromLeft(options.getWidth() / 2).reduced(0, 1).withTrimmedRight(4));
+    programNumbering.setBounds(options.reduced(0, 1));
+    area.removeFromTop(6);
+    auto bottom = area.removeFromBottom(24);
+    remove.setBounds(bottom.removeFromRight(80));
+    hint.setBounds(bottom);
+    area.removeFromBottom(4);
+    list.setBounds(area);
+}
+
+//==============================================================================
+SetupWizard::SetupWizard(PluginProcessor& processorToUse, std::function<void()> onCloseToUse)
+    : processor(processorToUse),
+      onClose(std::move(onCloseToUse))
+{
+    const char* labels[] = { "1. A distortion amp capture (.nam), for amp slot A",
+                             "2. A clean amp capture (.nam), for amp slot B",
+                             "3. A cab impulse response (.wav), for cab slot A (optional: skip it for amp-cab captures)" };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& step = steps[(size_t) i];
+        step.label.setText(labels[i], juce::dontSendNotification);
+        step.label.setFont(uiFont(15.0f));
+        step.label.setColour(juce::Label::textColourId, theme().text);
+        step.status.setFont(uiFont(13.0f));
+        step.load.onClick = [this, i] { choose(i); };
+        addAndMakeVisible(step.label);
+        addAndMakeVisible(step.status);
+        addAndMakeVisible(step.load);
+    }
+
+    done.onClick = [this] { onClose(); };
+    addAndMakeVisible(done);
+    refresh();
+}
+
+void SetupWizard::choose(int step)
+{
+    static juce::File folder = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads");
+    const bool isAmp = step < 2;
+
+    chooser = std::make_unique<juce::FileChooser>(isAmp ? "Choose an amp capture (.nam)" : "Choose a cab impulse response",
+                                                  folder, isAmp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this, step, isAmp](const juce::FileChooser& fc)
+                         {
+                             const auto file = fc.getResult();
+
+                             if (! file.existsAsFile())
+                                 return;
+
+                             folder = file.getParentDirectory();
+                             processor.getEngine().requestLoad(isAmp ? SlotKind::amp : SlotKind::cab, isAmp ? step : 0, file);
+                             refresh();
+                         });
+}
+
+void SetupWizard::refresh()
+{
+    const SlotKind kinds[] = { SlotKind::amp, SlotKind::amp, SlotKind::cab };
+    const int slots[] = { 0, 1, 0 };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto status = processor.getEngine().getSlotStatus(kinds[i], slots[i]);
+        auto& label = steps[(size_t) i].status;
+        using State = Engine::SlotStatus::State;
+
+        if (status.state == State::loaded)
+        {
+            label.setText("Loaded: " + status.file.getFileName(), juce::dontSendNotification);
+            label.setColour(juce::Label::textColourId, juce::Colour(0xff2ee59d));
+        }
+        else if (status.state == State::loading)
+        {
+            label.setText("Loading " + status.pendingFile.getFileName() + "...", juce::dontSendNotification);
+            label.setColour(juce::Label::textColourId, juce::Colour(0xffffc23d));
+        }
+        else
+        {
+            label.setText(status.error.isNotEmpty() ? status.error : juce::String("Not chosen yet"), juce::dontSendNotification);
+            label.setColour(juce::Label::textColourId, status.error.isNotEmpty() ? juce::Colour(0xffff4d4d) : theme().dimText);
+        }
+    }
+}
+
+void SetupWizard::paint(juce::Graphics& g)
+{
+    g.fillAll(juce::Colours::black.withAlpha(0.75f));
+    const auto panel = getLocalBounds().withSizeKeepingCentre(760, 380).toFloat();
+    g.setColour(theme().surface);
+    g.fillRoundedRectangle(panel, 14.0f);
+    g.setColour(theme().accent);
+    g.drawRoundedRectangle(panel, 14.0f, 2.0f);
+
+    auto text = panel.reduced(32.0f, 24.0f);
+    g.setColour(theme().accentText);
+    g.setFont(uiFont(26.0f, juce::Font::bold));
+    g.drawText("Welcome to D's Guitar Gear", text.removeFromTop(36.0f), juce::Justification::centredLeft);
+    g.setColour(theme().dimText);
+    g.setFont(uiFont(14.0f));
+    g.drawFittedText("The starter rig has three scenes: Distortion (amp A), Clean and Ambient Clean (amp B). "
+                     "Choose the files from your disk; downloading straight from TONE3000 arrives in a later version.",
+                     text.removeFromTop(44.0f).toNearestInt(), juce::Justification::topLeft, 2);
+}
+
+void SetupWizard::resized()
+{
+    auto area = getLocalBounds().withSizeKeepingCentre(760, 380).reduced(32, 24);
+    area.removeFromTop(92);
+
+    for (auto& step : steps)
+    {
+        auto row = area.removeFromTop(66);
+        auto top = row.removeFromTop(30);
+        step.load.setBounds(top.removeFromRight(130).reduced(0, 2));
+        step.label.setBounds(top);
+        step.status.setBounds(row.removeFromTop(24));
+    }
+
+    done.setBounds(area.removeFromBottom(34).removeFromRight(120));
+}
+
+} // namespace dsg

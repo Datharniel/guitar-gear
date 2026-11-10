@@ -3,6 +3,7 @@
 #include "dsp/Tuner.h"
 #include "engine/Engine.h"
 #include "engine/MidiMonitor.h"
+#include "plugin/RigPanels.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -38,7 +39,7 @@ class MidiMonitorView final : public juce::Component
 public:
     static constexpr size_t maxLines = 12;
 
-    void add(const MidiEvent& event);
+    void add(const MidiEvent& event, bool programNumbersStartAtOne);
     void clear();
     void setDroppedCount(std::uint32_t count);
     void paint(juce::Graphics& g) override;
@@ -54,28 +55,56 @@ private:
     std::uint32_t dropped = 0;
 };
 
-/** A rotary knob with its name above and its value below, attached to a parameter. */
+/** A rotary knob with its name above and its value below, attached to a parameter. Right-click: MIDI. */
 class Knob final : public juce::Component
 {
 public:
-    Knob(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name);
+    Knob(PluginProcessor& processor, const char* parameterId, const juce::String& name);
+    ~Knob() override;
     void resized() override;
 
 private:
     juce::Slider slider;
     juce::Label label;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+    PopupMenuTrigger learnTrigger;
 };
 
-/** A toggle attached to a bool parameter. */
+/** A toggle attached to a bool parameter. Right-click: MIDI (without toggling). */
 class Toggle final : public juce::Component
 {
 public:
-    Toggle(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name);
+    Toggle(PluginProcessor& processor, const char* parameterId, const juce::String& name);
     void resized() override { button.setBounds(getLocalBounds()); }
 
 private:
-    juce::ToggleButton button;
+    class Button final : public juce::ToggleButton
+    {
+    public:
+        using juce::ToggleButton::ToggleButton;
+        std::function<void()> onPopup;
+
+        void mouseDown(const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu())
+            {
+                if (onPopup)
+                    onPopup();
+            }
+            else
+            {
+                juce::ToggleButton::mouseDown(e);
+            }
+        }
+
+        void mouseUp(const juce::MouseEvent& e) override
+        {
+            if (! e.mods.isPopupMenu())
+                juce::ToggleButton::mouseUp(e);
+        }
+    };
+
+    Button button;
     juce::AudioProcessorValueTreeState::ButtonAttachment attachment;
 };
 
@@ -142,8 +171,8 @@ private:
 };
 
 /**
-    Provisional editor for milestone 2: everything needed to load and play
-    amps and cabs. The real interface (themes, pages, pedals) is milestone 6.
+    Provisional editor (milestones 2 and 3): presets, scenes, amp and cab slots,
+    MIDI. The real interface (themes, pages, pedals) is milestone 6.
 */
 class PluginEditor final : public juce::AudioProcessorEditor,
                            private juce::Timer
@@ -160,6 +189,12 @@ private:
 
     PluginProcessor& pluginProcessor;
     juce::AudioProcessorValueTreeState& state;
+
+    // Presets, scenes, MIDI learn
+    PresetBar presetBar;
+    SceneBar sceneBar;
+    juce::TextButton learnBanner;
+    std::unique_ptr<SetupWizard> wizard;
 
     // Input and gate
     juce::ComboBox inputChannelBox;
@@ -189,10 +224,11 @@ private:
     TunerDisplay tunerDisplay;
 
     // MIDI
+    MidiPanel midiPanel;
     juce::TextButton clearMidiButton { "Clear" };
     MidiMonitorView midiView;
 
-    int lastSlotVersion = -1;
+    int lastStatusVersion = -1;
     juce::uint32 faultVisibleUntil = 0;
     juce::String cpuText { "CPU -" }, limiterText { "Limiter idle" };
 

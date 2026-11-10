@@ -72,6 +72,9 @@ public:
     /** First use: no amp in the preset and nothing loaded, so the setup wizard should show. */
     bool needsSetup() const;
 
+    /** The welcome wizard was closed in this session. */
+    bool setupWizardDismissed = false;
+
     /** Message thread, about 50 times a second. True when something the UI shows changed. */
     bool update();
 

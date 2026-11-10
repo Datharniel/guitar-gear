@@ -3,6 +3,7 @@
 #include "DsgIdentity.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 
 namespace dsg
 {
@@ -25,7 +26,7 @@ const juce::Colour bad { 0xffff4d4d };
 } // namespace colours
 
 constexpr int editorWidth = 1180;
-constexpr int editorHeight = 730;
+constexpr int editorHeight = 860;
 constexpr int refreshRateHz = 30;
 constexpr int knobWidth = 78;
 constexpr int knobHeight = 96;
@@ -57,13 +58,15 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String&
 /** The editor's fixed layout, shared by paint() and resized(). */
 struct Layout
 {
-    juce::Rectangle<int> header { 0, 0, editorWidth, 56 };
-    juce::Rectangle<int> tuner { 16, 64, editorWidth - 32, 92 };
-    juce::Rectangle<int> input { 16, 166, 300, 400 };
-    juce::Rectangle<int> amp { 326, 166, 440, 400 };
-    juce::Rectangle<int> cab { 776, 166, 388, 400 };
-    juce::Rectangle<int> output { 16, 576, 300, 138 };
-    juce::Rectangle<int> midi { 326, 576, 838, 138 };
+    juce::Rectangle<int> header { 0, 0, editorWidth, 52 };
+    juce::Rectangle<int> presets { 16, 52, editorWidth - 32, 42 };
+    juce::Rectangle<int> scenes { 16, 100, editorWidth - 32, 40 };
+    juce::Rectangle<int> tuner { 16, 148, editorWidth - 32, 88 };
+    juce::Rectangle<int> input { 16, 244, 300, 400 };
+    juce::Rectangle<int> amp { 326, 244, 440, 400 };
+    juce::Rectangle<int> cab { 776, 244, 388, 400 };
+    juce::Rectangle<int> output { 16, 652, 300, 196 };
+    juce::Rectangle<int> midi { 326, 652, 838, 196 };
 };
 
 const Layout layout;
@@ -126,10 +129,9 @@ void LevelMeter::paint(juce::Graphics& g)
 }
 
 //==============================================================================
-void MidiMonitorView::add(const MidiEvent& event)
+void MidiMonitorView::add(const MidiEvent& event, bool programNumbersStartAtOne)
 {
-    // Program Change numbers start at 0 (option to start at 1 comes in milestone 3).
-    lines.push_front({ juce::Time::getCurrentTime().formatted("%H:%M:%S"), event.describe(false) });
+    lines.push_front({ juce::Time::getCurrentTime().formatted("%H:%M:%S"), event.describe(programNumbersStartAtOne) });
 
     while (lines.size() > maxLines)
         lines.pop_back();
@@ -200,9 +202,14 @@ void MidiMonitorView::paint(juce::Graphics& g)
 }
 
 //==============================================================================
-Knob::Knob(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name)
-    : attachment(state, parameterId, slider)
+Knob::Knob(PluginProcessor& processor, const char* parameterId, const juce::String& name)
+    : attachment(processor.getParameters(), parameterId, slider),
+      learnTrigger([&processor, this, id = juce::String(parameterId)]
+      {
+          showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, id }, &slider);
+      })
 {
+    auto& state = processor.getParameters();
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, knobWidth, 18);
     slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
@@ -210,6 +217,7 @@ Knob::Knob(juce::AudioProcessorValueTreeState& state, const char* parameterId, c
     slider.setColour(juce::Slider::thumbColourId, colours::text);
     slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setColour(juce::Slider::textBoxTextColourId, colours::text);
+    slider.addMouseListener(&learnTrigger, true);
 
     // Double-click returns to the parameter's default.
     if (auto* parameter = state.getParameter(parameterId))
@@ -224,6 +232,11 @@ Knob::Knob(juce::AudioProcessorValueTreeState& state, const char* parameterId, c
     addAndMakeVisible(label);
 }
 
+Knob::~Knob()
+{
+    slider.removeMouseListener(&learnTrigger);
+}
+
 void Knob::resized()
 {
     auto area = getLocalBounds();
@@ -231,12 +244,16 @@ void Knob::resized()
     slider.setBounds(area);
 }
 
-Toggle::Toggle(juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name)
+Toggle::Toggle(PluginProcessor& processor, const char* parameterId, const juce::String& name)
     : button(name),
-      attachment(state, parameterId, button)
+      attachment(processor.getParameters(), parameterId, button)
 {
     button.setColour(juce::ToggleButton::textColourId, colours::text);
     button.setColour(juce::ToggleButton::tickColourId, colours::accent);
+    button.onPopup = [&processor, this, id = juce::String(parameterId)]
+    {
+        showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, id }, &button);
+    };
     addAndMakeVisible(button);
 }
 
@@ -559,29 +576,32 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
     : AudioProcessorEditor(processorToUse),
       pluginProcessor(processorToUse),
       state(processorToUse.getParameters()),
+      presetBar(processorToUse),
+      sceneBar(processorToUse),
       inputChannelAttachment(state, params::id::inputChannel, inputChannelBox),
-      inputGain(state, params::id::inputGain, "Input"),
-      gateOn(state, params::id::gateOn, "Gate"),
-      gateThreshold(state, params::id::gateThreshold, "Threshold"),
-      gateRelease(state, params::id::gateRelease, "Release"),
-      gateHysteresis(state, params::id::gateHysteresis, "Hysteresis"),
+      inputGain(processorToUse, params::id::inputGain, "Input"),
+      gateOn(processorToUse, params::id::gateOn, "Gate"),
+      gateThreshold(processorToUse, params::id::gateThreshold, "Threshold"),
+      gateRelease(processorToUse, params::id::gateRelease, "Release"),
+      gateHysteresis(processorToUse, params::id::gateHysteresis, "Hysteresis"),
       ampSlots(processorToUse, SlotKind::amp, params::id::ampSlot),
-      ampGain(state, params::id::ampGain, "Gain"),
-      ampBass(state, params::id::ampBass, "Bass"),
-      ampMiddle(state, params::id::ampMiddle, "Middle"),
-      ampTreble(state, params::id::ampTreble, "Treble"),
-      ampLevel(state, params::id::ampLevel, "Level"),
-      ampNormalise(state, params::id::ampNormalise, "Normalise volume"),
+      ampGain(processorToUse, params::id::ampGain, "Gain"),
+      ampBass(processorToUse, params::id::ampBass, "Bass"),
+      ampMiddle(processorToUse, params::id::ampMiddle, "Middle"),
+      ampTreble(processorToUse, params::id::ampTreble, "Treble"),
+      ampLevel(processorToUse, params::id::ampLevel, "Level"),
+      ampNormalise(processorToUse, params::id::ampNormalise, "Normalise volume"),
       cabSlots(processorToUse, SlotKind::cab, params::id::cabSlot),
-      cabOn(state, params::id::cabOn, "Cab on"),
-      cabHighPass(state, params::id::cabHighPass, "High-pass"),
-      cabLowPass(state, params::id::cabLowPass, "Low-pass"),
-      cabLevel(state, params::id::cabLevel, "Level"),
-      outputVolume(state, params::id::outputVolume, "Volume"),
-      tunerOn(state, params::id::tunerOn, "Tuner"),
-      tunerMute(state, params::id::tunerMute, "Mute while tuning"),
-      tunerReference(state, params::id::tunerReference, "A4 (Hz)"),
-      tunerDisplay(processorToUse)
+      cabOn(processorToUse, params::id::cabOn, "Cab on"),
+      cabHighPass(processorToUse, params::id::cabHighPass, "High-pass"),
+      cabLowPass(processorToUse, params::id::cabLowPass, "Low-pass"),
+      cabLevel(processorToUse, params::id::cabLevel, "Level"),
+      outputVolume(processorToUse, params::id::outputVolume, "Volume"),
+      tunerOn(processorToUse, params::id::tunerOn, "Tuner"),
+      tunerMute(processorToUse, params::id::tunerMute, "Mute while tuning"),
+      tunerReference(processorToUse, params::id::tunerReference, "A4 (Hz)"),
+      tunerDisplay(processorToUse),
+      midiPanel(processorToUse)
 {
     // The combo box items must exist before the attachment syncs, so set them and resync.
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(params::id::inputChannel)))
@@ -596,10 +616,34 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
              &cabSlots, &cabOn, &cabHighPass, &cabLowPass, &cabLevel,
              &outputVolume, &outputMeter,
              &tunerOn, &tunerMute, &tunerReference, &tunerDisplay,
-             &clearMidiButton, &midiView })
+             &presetBar, &sceneBar, &midiPanel, &clearMidiButton, &midiView })
         addAndMakeVisible(c);
 
     clearMidiButton.onClick = [this] { midiView.clear(); };
+
+    // While learning MIDI, a banner says what to do; clicking it cancels.
+    learnBanner.setButtonText("Waiting for MIDI: press a footswitch or move a controller (click here to cancel)");
+    learnBanner.setColour(juce::TextButton::buttonColourId, colours::accent);
+    learnBanner.setColour(juce::TextButton::textColourOffId, juce::Colours::black);
+    learnBanner.onClick = [this] { pluginProcessor.cancelMidiLearn(); learnBanner.setVisible(false); };
+    addChildComponent(learnBanner);
+
+    // First use: ask for the amps.
+    auto& rig = pluginProcessor.getRig();
+
+    if (rig.needsSetup() && ! rig.setupWizardDismissed)
+    {
+        wizard = std::make_unique<SetupWizard>(pluginProcessor, [this]
+        {
+            pluginProcessor.getRig().setupWizardDismissed = true;
+            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PluginEditor>(this)]
+            {
+                if (safe != nullptr)
+                    safe->wizard.reset();
+            });
+        });
+        addAndMakeVisible(*wizard);
+    }
 
     setSize(editorWidth, editorHeight);
     startTimerHz(refreshRateHz);
@@ -615,21 +659,32 @@ void PluginEditor::timerCallback()
     inputMeter.pushPeak(pluginProcessor.takeInputPeak());
     outputMeter.pushPeak(pluginProcessor.takeOutputPeak());
 
-    pluginProcessor.getMidiMonitorQueue().popAll([this](const MidiEvent& event) { midiView.add(event); });
+    pluginProcessor.getMidiMonitorQueue().popAll([this](const MidiEvent& event)
+    {
+        midiView.add(event, pluginProcessor.getRig().getMidiSettings().programNumbersStartAtOne);
+    });
     midiView.setDroppedCount(pluginProcessor.getMidiMonitorQueue().getDroppedCount());
 
     const bool tuning = state.getRawParameterValue(params::id::tunerOn)->load() > 0.5f;
     tunerDisplay.update(tuning, state.getRawParameterValue(params::id::tunerReference)->load());
 
-    // Slot names and the selected slot (which automation or a scene may change).
+    // Slots, presets, scenes and mappings (which MIDI, automation or a scene may change).
     const int version = pluginProcessor.getStatusVersion();
 
-    if (version != lastSlotVersion || juce::Time::getApproximateMillisecondCounter() % 500 < 40)
+    if (version != lastStatusVersion || juce::Time::getApproximateMillisecondCounter() % 500 < 40)
     {
-        lastSlotVersion = version;
+        lastStatusVersion = version;
         ampSlots.refresh();
         cabSlots.refresh();
+        presetBar.refresh();
+        sceneBar.refresh();
+        midiPanel.refresh();
+
+        if (wizard != nullptr)
+            wizard->refresh();
     }
+
+    learnBanner.setVisible(pluginProcessor.isLearningMidi());
 
     const auto newCpu = "CPU " + juce::String(pluginProcessor.getCpuLoad() * 100.0, 1) + "%";
     const float reduction = pluginProcessor.getLimiterReductionDb();
@@ -670,7 +725,7 @@ void PluginEditor::paint(juce::Graphics& g)
                    + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz, " + juce::String(pluginProcessor.getBlockSize()) + " samples, latency "
                                        + juce::String(pluginProcessor.getLatencySamples()) + "   |   "
                                  : juce::String())
-                   + "v" + identity::version + " (milestone 2)",
+                   + "v" + identity::version + " (milestone 3)",
                header, juce::Justification::centredRight);
 
     drawPanel(g, layout.tuner, "Tuner");
@@ -678,7 +733,7 @@ void PluginEditor::paint(juce::Graphics& g)
     drawPanel(g, layout.amp, "Amp (NAM capture)");
     drawPanel(g, layout.cab, "Cab (impulse response)");
     drawPanel(g, layout.output, "Output");
-    drawPanel(g, layout.midi, "MIDI monitor");
+    drawPanel(g, layout.midi, "");
 
     g.setColour(colours::dimText);
     g.setFont(uiFont(12.0f));
@@ -705,6 +760,13 @@ void PluginEditor::resized()
         for (auto* knob : knobs)
             knob->setBounds(row.removeFromLeft(knobWidth).withHeight(knobHeight));
     };
+
+    presetBar.setBounds(layout.presets);
+    sceneBar.setBounds(layout.scenes);
+    learnBanner.setBounds(layout.header.reduced(16, 8));
+
+    if (wizard != nullptr)
+        wizard->setBounds(getLocalBounds());
 
     // Tuner
     {
@@ -758,10 +820,13 @@ void PluginEditor::resized()
         outputMeter.setBounds(area.removeFromTop(28).withY(layout.output.getY() + 46));
     }
 
-    // MIDI
+    // MIDI: controller settings and mappings on the left, monitor on the right
     {
         auto area = layout.midi.reduced(14, 10);
-        clearMidiButton.setBounds(area.removeFromTop(22).removeFromRight(64));
+        midiPanel.setBounds(area.removeFromLeft(470));
+        area.removeFromLeft(14);
+        auto top = area.removeFromTop(24);
+        clearMidiButton.setBounds(top.removeFromRight(64));
         area.removeFromTop(4);
         midiView.setBounds(area);
     }

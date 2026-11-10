@@ -76,7 +76,12 @@ struct MidiMapping
     float maximum = 1.0f;
     bool invert = false;
 
-    bool operator==(const MidiMapping&) const = default;
+    bool operator==(const MidiMapping& other) const noexcept
+    {
+        const auto same = [](float a, float b) { return ! (a < b) && ! (a > b); };
+        return source == other.source && target == other.target && mode == other.mode
+            && same(minimum, other.minimum) && same(maximum, other.maximum) && invert == other.invert;
+    }
 };
 
 /** The mapping list and MIDI options. Global (not in presets); saved as JSON. */
