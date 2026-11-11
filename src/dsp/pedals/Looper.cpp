@@ -16,6 +16,12 @@ namespace
 
     - The guitar always passes through; the loop plays on top, at Level.
     - recordPlayDub: record -> play -> overdub -> play -> ...; stop; undo (and redo) the last overdub; clear.
+    - One footswitch does it all (the player's choice): tap = the next step; two taps within 0.4 s =
+      stop (from empty: nothing kept); hold 1 s (when the controller sends releases) = undo/redo
+      while playing or overdubbing, clear when stopped. A tap while playing does not write at
+      once: the guitar is kept aside until the gesture is known (0.4 s, or the hold), then
+      written into the loop where it was played, so a double tap or a hold leaves the loop as it
+      was and the previous layer can still be undone.
     - Every start and stop is a 4 ms ramp; the loop's ends are faded so the seam never clicks.
     - Undo without a copy in the audio thread: the loop lives in one of two buffers. When an
       overdub starts, the other buffer receives a copy of the loop, a chunk at the start of every
@@ -29,6 +35,7 @@ public:
     static constexpr double maxSeconds = 60.0;
     static constexpr double fadeSeconds = 0.004;
     static constexpr double shortestLoopSeconds = 0.05;
+    static constexpr double doubleTapSeconds = 0.4, holdSeconds = 1.0, pendingSeconds = 1.2;
 
     void prepare(double newSampleRate, int maxBlockSize) override
     {
@@ -41,6 +48,11 @@ public:
             for (auto& buffer : buffers)
                 for (auto& channel : buffer)
                     channel.reset(new float[(size_t) capacity]);
+
+            pendingCapacity = (int) (pendingSeconds * sampleRate);
+
+            for (auto& channel : pending)
+                channel.reset(new float[(size_t) pendingCapacity]);
 
             erase();
         }
@@ -72,10 +84,12 @@ public:
     {
         switch (command)
         {
-            case LooperCommand::recordPlayDub: recordPlayDub(); break;
+            case LooperCommand::recordPlayDub: footswitch(false); break;
+            case LooperCommand::press: footswitch(true); break;
+            case LooperCommand::release: held = false; break;
             case LooperCommand::stop: stop(); break;
             case LooperCommand::undo: undoRequested = canUndo(); break;
-            case LooperCommand::clear: clearRequested = state != State::empty; playGain.setTarget(0.0f); writeGain.setTarget(0.0f); break;
+            case LooperCommand::clear: clear(); break;
         }
 
         publish();
@@ -104,6 +118,7 @@ public:
         if (state == State::recording && position == 0)
             recordedChannels = numChannels;
 
+        resolveGesture();
         advanceSnapshot();
 
         for (int i = 0; i < numSamples; ++i)
@@ -133,6 +148,15 @@ public:
             if (length == 0 || (play <= 0.0f && write <= 0.0f))
                 continue; // empty, or stopped
 
+            // A tap while playing: the guitar waits here until the gesture is known.
+            if (pendingDub && pendingCount < pendingCapacity)
+            {
+                for (int c = 0; c < recordedChannels; ++c)
+                    pending[(size_t) c][(size_t) pendingCount] = dry[(size_t) c];
+
+                ++pendingCount;
+            }
+
             if (write > 0.0f)
                 copyUpTo(position); // the undo copy must hold this sample before it changes
 
@@ -155,6 +179,7 @@ public:
                 position = 0;
         }
 
+        clock += numSamples;
         finishPendingWork();
         publish();
     }
@@ -198,8 +223,113 @@ private:
         }
     }
 
+    /** The footswitch: a tap, a double tap or a hold (see the class comment). */
+    void footswitch(bool releaseFollows) noexcept
+    {
+        if (tapEffect != TapEffect::none && clock - lastPressAt < (std::int64_t) (doubleTapSeconds * sampleRate))
+        {
+            // Double tap: stop. A recording just started is dropped.
+            if (tapEffect == TapEffect::startedRecording)
+                erase();
+            else
+                stop();
+
+            tapEffect = TapEffect::none;
+            held = false;
+            return;
+        }
+
+        lastPressAt = clock;
+        held = releaseFollows;
+        holdHandled = false;
+
+        switch (state)
+        {
+            case State::empty: tapEffect = TapEffect::startedRecording; recordPlayDub(); break;
+            case State::recording: tapEffect = TapEffect::closedLoop; recordPlayDub(); break;
+            case State::overdubbing: tapEffect = TapEffect::stoppedDub; commitPending(); recordPlayDub(); break;
+            case State::stopped: tapEffect = TapEffect::startedPlay; recordPlayDub(); break;
+            case State::playing:
+                // Overdub, once we know this is not a double tap or a hold.
+                tapEffect = TapEffect::startedPending;
+                state = State::overdubbing;
+                pendingDub = true;
+                pendingStart = position;
+                pendingCount = 0;
+                break;
+        }
+    }
+
+    /** At the start of a block: has the gesture become clear? */
+    void resolveGesture() noexcept
+    {
+        const auto elapsed = clock - lastPressAt;
+        const auto hold = (std::int64_t) (holdSeconds * sampleRate);
+
+        if (pendingDub)
+        {
+            if (held && elapsed >= hold)
+            {
+                // Held: no overdub after all; undo or redo the last layer.
+                pendingDub = false;
+                state = State::playing;
+                holdHandled = true;
+                undoRequested = canUndo();
+            }
+            else if ((! held && elapsed >= (std::int64_t) (doubleTapSeconds * sampleRate)) || pendingCount >= pendingCapacity)
+            {
+                commitPending();
+            }
+
+            return;
+        }
+
+        if (held && ! holdHandled && elapsed >= hold)
+        {
+            holdHandled = true;
+
+            if (tapEffect == TapEffect::stoppedDub)
+                undoRequested = canUndo(); // hold while overdubbing: that layer off
+            else if (tapEffect == TapEffect::startedPlay)
+                clear(); // hold while stopped: erase
+        }
+    }
+
+    /** The overdub that waited for the gesture: starts for real, with what was played meanwhile. */
+    void commitPending() noexcept
+    {
+        if (! pendingDub)
+            return;
+
+        pendingDub = false;
+        startOverdub();
+        snapshotStart = pendingStart;
+
+        for (int k = 0; k < pendingCount; ++k)
+        {
+            const int at = (pendingStart + k) % length;
+            copyUpTo(at);
+            const float ramp = std::min(1.0f, (float) (k + 1) / (float) fade);
+
+            for (int c = 0; c < recordedChannels; ++c)
+                loop(c)[at] += pending[(size_t) c][(size_t) k] * ramp;
+        }
+
+        writeGain.setCurrentAndTarget(1.0f);
+    }
+
+    void clear() noexcept
+    {
+        pendingDub = false;
+        clearRequested = state != State::empty;
+        playGain.setTarget(0.0f);
+        writeGain.setTarget(0.0f);
+    }
+
     void stop() noexcept
     {
+        pendingDub = false;
+
         if (state == State::recording)
             closeLoop(false);
 
@@ -298,6 +428,7 @@ private:
         if (undoRequested && state == State::overdubbing)
         {
             state = State::playing;
+            pendingDub = false;
             writeGain.setTarget(0.0f);
         }
 
@@ -316,7 +447,7 @@ private:
         state = State::empty;
         position = length = 0;
         snapshotLength = copied = 0;
-        undone = undoRequested = clearRequested = false;
+        undone = undoRequested = clearRequested = pendingDub = false;
         playGain.setCurrentAndTarget(0.0f);
         writeGain.setCurrentAndTarget(0.0f);
     }
@@ -341,6 +472,24 @@ private:
 
     int snapshotStart = 0, snapshotLength = 0, copied = 0;
     bool undone = false, undoRequested = false, clearRequested = false;
+
+    // The footswitch's gestures.
+    enum class TapEffect
+    {
+        none,
+        startedRecording,
+        closedLoop,
+        startedPending, // a tap while playing: the overdub waits for the gesture
+        stoppedDub,
+        startedPlay
+    };
+
+    std::int64_t clock = 0, lastPressAt = 0;
+    TapEffect tapEffect = TapEffect::none;
+    bool held = false, holdHandled = false;
+    bool pendingDub = false;
+    int pendingStart = 0, pendingCount = 0, pendingCapacity = 0;
+    std::array<std::unique_ptr<float[]>, maxChannels> pending;
 
     LinearSmoother level, playGain, writeGain, swapMix;
 

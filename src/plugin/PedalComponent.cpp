@@ -112,30 +112,35 @@ PedalComponent::Screen PedalComponent::looperScreen() const
 
     switch (status.state)
     {
-        case State::recording: return { "REC " + time(status.lengthSeconds), "Stomp to close the loop and play it", 2 };
-        case State::playing: return { "PLAY", where + "  -  stomp to overdub", 0 };
-        case State::overdubbing: return { "DUB", where + "  -  stomp to stop overdubbing", 1 };
-        case State::stopped: return { "STOPPED", time(status.lengthSeconds) + " loop  -  stomp to play", 3 };
+        case State::recording: return { "REC " + time(status.lengthSeconds), "tap: play   2 taps: stop", 2 };
+        case State::playing: return { "PLAY  " + where, "tap: dub   2 taps: stop   hold: undo", 0 };
+        case State::overdubbing: return { "DUB  " + where, "tap: play   2 taps: stop   hold: undo", 1 };
+        case State::stopped: return { "STOPPED  " + time(status.lengthSeconds), "tap: play   hold: clear", 3 };
         case State::empty: break;
     }
 
-    return { "READY", "Stomp to record (up to " + juce::String((int) status.maxSeconds) + " s)", 3 };
+    return { "READY", "tap: record (up to " + juce::String((int) status.maxSeconds) + " s)", 3 };
 }
 
 void PedalComponent::looperButton(Hit hit, bool learn)
 {
-    // The footswitch and the three buttons, in LooperCommand order.
-    const auto command = hit.part == Part::stomp ? LooperCommand::recordPlayDub : (LooperCommand) (hit.index + 1);
+    // The footswitch (pressed now, released in mouseUp: double taps and holds work with the mouse too),
+    // and the three buttons, in LooperCommand order.
+    const auto command = hit.part == Part::stomp ? LooperCommand::press : (LooperCommand) (hit.index + 1);
 
     if (learn)
     {
         MidiTarget target;
-        target.kind = (MidiTarget::Kind) ((int) MidiTarget::Kind::looperRecord + (int) command);
+        target.kind = hit.part == Part::stomp ? MidiTarget::Kind::looperRecord
+                                              : (MidiTarget::Kind) ((int) MidiTarget::Kind::looperRecord + (int) command);
         showMidiLearnMenu(processor, target, this);
         return;
     }
 
     processor.looperCommand(command);
+
+    if (hit.part == Part::stomp)
+        looperFootswitchDown = true;
 }
 
 juce::Rectangle<float> PedalComponent::screenArea() const
@@ -378,6 +383,12 @@ void PedalComponent::mouseDrag(const juce::MouseEvent& e)
 
 void PedalComponent::mouseUp(const juce::MouseEvent&)
 {
+    if (looperFootswitchDown)
+    {
+        looperFootswitchDown = false;
+        processor.looperCommand(LooperCommand::release);
+    }
+
     if (auto* parameter = parameterFor(dragging); parameter != nullptr && dragging.part != Part::stomp && dragging.part != Part::toggle)
         parameter->endChangeGesture();
 

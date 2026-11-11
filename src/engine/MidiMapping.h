@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/pedals/Pedal.h"
 #include "engine/MidiMonitor.h"
 
 #include <juce_core/juce_core.h>
@@ -292,6 +293,13 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
                 break;
 
             case MidiTarget::Kind::looperRecord:
+                // The looper's one footswitch: with press and release (CC 127 / 0, notes) it knows holds too.
+                if (entry.mode == SwitchMode::onOff && event.type != MidiEvent::Type::programChange)
+                    act(Action { Action::Type::looper, pressed ? (int) LooperCommand::press : (int) LooperCommand::release, 0.0f });
+                else if (fire)
+                    act(Action { Action::Type::looper, (int) LooperCommand::recordPlayDub, 0.0f });
+                break;
+
             case MidiTarget::Kind::looperStop:
             case MidiTarget::Kind::looperUndo:
             case MidiTarget::Kind::looperClear:

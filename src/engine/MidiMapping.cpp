@@ -130,7 +130,7 @@ juce::String MidiTarget::describe() const
         case Kind::expression: return "Expression pedal";
         case Kind::tuner: return "Tuner";
         case Kind::tapTempo: return "Tap tempo";
-        case Kind::looperRecord: return "Looper: Rec / Play / Dub";
+        case Kind::looperRecord: return "Looper footswitch";
         case Kind::looperStop: return "Looper: Stop";
         case Kind::looperUndo: return "Looper: Undo";
         case Kind::looperClear: return "Looper: Clear";

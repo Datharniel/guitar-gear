@@ -14,7 +14,9 @@ enum class LooperCommand : std::uint8_t
     recordPlayDub, // empty: record; recording: close the loop and play; playing: overdub; overdubbing: play; stopped: play
     stop,          // stop playing (recording: close the loop and stop)
     undo,          // the last overdub off (and on again: redo)
-    clear          // erase the loop
+    clear,         // erase the loop
+    press,         // the footswitch went down, and its release will follow (gestures: double tap, hold)
+    release        // the footswitch came up
 };
 
 /** What the looper is doing, for the screen. Any thread (read from atomics). */

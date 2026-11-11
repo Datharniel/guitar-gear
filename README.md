@@ -103,7 +103,7 @@ Browse, sign in and download. See [TONE3000](#tone3000).
 - **Input:** the guitar's input channel.
 - **Input calibration:** set *Interface level* to your interface's input level at 0 dBFS, in dBu (see its manual), so captures react like the real amp.
 - **Tuner and tempo:** A4 reference, *Mute while tuning*, *Follow host tempo*, and the **Tempo** knob.
-- **Metronome:** on/off (always off when the plugin opens), Level, and Accent (a higher click every 2 to 7 beats). The light flashes on every click.
+- **Metronome:** on/off (always off when the plugin opens), Level, and Accent (a higher click every 2 to 7 beats). The light flashes on every click. The same switch is in the header, under **Tuner**, showing the tempo: click it to switch on or off, right-click for level, accent and MIDI Learn.
   - With *Follow host tempo* on and REAPER playing, it clicks on REAPER's beats (accents on its bars); otherwise on its own at the Tempo.
   - In REAPER the click is part of the plugin's output, so it gets recorded if you record the track's output. REAPER's own metronome is usually the better choice there.
   - Right-click it to learn a footswitch.
@@ -147,11 +147,15 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 - **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
 - **Tail Chaser (looper):**
   - Put it anywhere: before the amp it records your clean guitar (mono), and the loop goes through the amp you choose later; after the cab it records the finished sound in stereo.
-  - **Footswitch:** record, then play; again to overdub, again to stop overdubbing. From stopped: play from the start.
-  - **STOP**, **UNDO** (the last overdub off; press again to put it back) and **CLEAR**.
+  - **One footswitch does it all** (on screen, or one button of your controller):
+    - **tap:** record, then play; again to overdub, again to stop overdubbing. From stopped: play from the start;
+    - **two quick taps:** stop (right after starting a recording: nothing is kept);
+    - **hold for a second:** while playing or overdubbing, undo the last overdub (hold again: redo); when stopped, clear the loop. Holds need a controller that sends a message when you let go (CC 127 then 0, or notes); taps and double taps work with any.
+    - A tap while playing waits 0.4 s to know it is not a double tap or a hold, then what you played from the tap on goes into the loop, where you played it.
+  - **STOP**, **UNDO** and **CLEAR** buttons for the mouse (they can be learned too).
   - The screen shows what it is doing and the time. Up to 60 s; a tap shorter than 0.05 s records nothing.
   - The loop keeps playing when you change scene (the looper is not part of scenes; Level belongs to the preset).
-  - **MIDI:** right-click the footswitch or a button > *Learn MIDI*. Those mappings work in every preset.
+  - **MIDI:** right-click the footswitch > *Learn MIDI*, then press the controller's button. Those mappings work in every preset. If one press counts as two (some controllers send two messages), right-click the mapping in the MIDI list > *How the message is read* > *Above 0 = on*.
   - The loop is lost if the sample rate changes or the plugin closes; it is never saved.
 - **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. **Tap** sets the tempo, and the time of delays set to *Free*.
 - **Expression pedal:** learn it once (see [MIDI foot controllers](#midi-foot-controllers)), then right-click a scene > *Expression pedal controls*. Wah Position, Volume and Whammy Position are at the top; any knob of the chain is in the list.

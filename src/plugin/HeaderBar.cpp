@@ -4,6 +4,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "ui/AmpArt.h"
+#include "ui/PedalArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
@@ -51,6 +52,110 @@ void VerticalMeter::paint(juce::Graphics& g)
 }
 
 //==============================================================================
+//==============================================================================
+MetronomeButton::MetronomeButton(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    setTooltip("Metronome: click to switch it on or off. Right-click: level, accent, MIDI Learn. More in Settings.");
+    setMouseCursor(juce::MouseCursor::PointingHandCursor);
+}
+
+void MetronomeButton::update()
+{
+    const bool on = processor.getParameters().getRawParameterValue(params::id::metronomeOn)->load() > 0.5f;
+    const int bpm = juce::roundToInt(processor.getEffectiveTempo());
+    const int beat = processor.getMetronomeBeats();
+    const auto now = juce::Time::getMillisecondCounter();
+    bool changed = on != wasOn || bpm != shownBpm;
+
+    if (beat != lastBeat)
+    {
+        lastBeat = beat;
+        accent = processor.lastMetronomeBeatWasAccent();
+        litUntil = now + 110;
+        changed = true;
+    }
+    else if (litUntil != 0 && now > litUntil)
+    {
+        litUntil = 0;
+        changed = true;
+    }
+
+    wasOn = on;
+    shownBpm = bpm;
+
+    if (changed)
+        repaint();
+}
+
+void MetronomeButton::paint(juce::Graphics& g)
+{
+    // The same dark key as the Tuner button, pink-rimmed while on; the light, then the tempo.
+    const auto r = getLocalBounds().toFloat().reduced(0.5f);
+    const juce::Colour pink(0xffff2e93);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2c2a31), r.getX(), r.getY(), juce::Colour(0xff151418), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle(r, 6.0f);
+    g.setColour(wasOn ? pink : juce::Colours::white.withAlpha(0.1f));
+    g.drawRoundedRectangle(r, 6.0f, wasOn ? 1.5f : 1.0f);
+
+    const bool lit = wasOn && litUntil != 0;
+    ui::drawJewelLed(g, { r.getX() + 13.0f, r.getCentreY() }, 4.5f, lit, accent ? juce::Colour(0xffffc23d) : pink);
+
+    g.setColour(wasOn ? juce::Colours::white : juce::Colour(0xffb9b9c2));
+    g.setFont(ui::font(12.0f, ui::Weight::semibold));
+    g.drawText(juce::String(shownBpm) + " BPM", r.withTrimmedLeft(22.0f).withTrimmedRight(4.0f), juce::Justification::centred);
+}
+
+void MetronomeButton::mouseDown(const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        showMenu();
+        return;
+    }
+
+    auto* parameter = processor.getParameters().getParameter(params::id::metronomeOn);
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost(parameter->getValue() > 0.5f ? 0.0f : 1.0f);
+    parameter->endChangeGesture();
+    update();
+}
+
+void MetronomeButton::showMenu()
+{
+    auto& parameters = processor.getParameters();
+    const auto set = [&parameters](const char* id, float plain)
+    {
+        auto* parameter = parameters.getParameter(id);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(plain));
+        parameter->endChangeGesture();
+    };
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Metronome");
+
+    const float level = parameters.getRawParameterValue(params::id::metronomeLevel)->load();
+    juce::PopupMenu levels;
+
+    for (const float db : { -30.0f, -24.0f, -18.0f, -12.0f, -6.0f, 0.0f })
+        levels.addItem(juce::String((int) db) + " dB", true, std::abs(level - db) < 0.5f, [set, db] { set(params::id::metronomeLevel, db); });
+
+    menu.addSubMenu("Level", levels);
+
+    const int chosenAccent = juce::roundToInt(parameters.getRawParameterValue(params::id::metronomeAccent)->load());
+    juce::PopupMenu accents;
+
+    for (int i = 0; i < params::metronomeAccents.size(); ++i)
+        accents.addItem(params::metronomeAccents[i], true, chosenAccent == i, [set, i] { set(params::id::metronomeAccent, (float) i); });
+
+    menu.addSubMenu("Accent", accents);
+    menu.addSeparator();
+    menu.addItem("MIDI Learn...", [this] { showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, params::id::metronomeOn }, this); });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this));
+}
+
+//==============================================================================
 HeaderBar::HeaderBar(PluginProcessor& processorToUse)
     : processor(processorToUse),
       input(processorToUse, params::id::inputGain, "Input"),
@@ -73,8 +178,8 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
     tuner.setTooltip("Tuner (mutes the output while on, unless set otherwise in Settings)");
     miniTuner.onClick = [this] { tuner.setToggleState(true, juce::sendNotification); }; // opens the big tuner
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &input, &inputMeter, &gate, &gateThreshold, &tuner, &miniTuner, &presets, &output,
-                                                                        &outputMeter })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &input, &inputMeter, &gate, &gateThreshold, &tuner, &metronome, &miniTuner,
+                                                                        &presets, &output, &outputMeter })
         addAndMakeVisible(c);
 
     setLookAndFeel(&rackLook);
@@ -91,6 +196,7 @@ void HeaderBar::update()
     outputMeter.push(processor.takeOutputPeak());
     tunerReader.update(processor.getParameters().getRawParameterValue(params::id::tunerReference)->load());
     miniTuner.refresh();
+    metronome.update();
 
     if (processor.takeOutputFault())
         faultUntil = juce::Time::getMillisecondCounter() + 3000;
@@ -185,7 +291,9 @@ void HeaderBar::resized()
     gateThreshold.setBounds(gateArea.removeFromLeft(84).reduced(0, 4));
 
     auto tunerArea = column(540, 720);
-    tuner.setBounds(tunerArea.removeFromLeft(76).withSizeKeepingCentre(72, 34));
+    auto switches = tunerArea.removeFromLeft(76).withSizeKeepingCentre(76, 66);
+    tuner.setBounds(switches.removeFromTop(31).withSizeKeepingCentre(72, 31));
+    metronome.setBounds(switches.removeFromBottom(31).withSizeKeepingCentre(72, 31));
     tunerArea.removeFromLeft(6);
     miniTuner.setBounds(tunerArea.withSizeKeepingCentre(tunerArea.getWidth(), 54));
 

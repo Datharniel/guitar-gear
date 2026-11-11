@@ -120,6 +120,7 @@ private:
     float dragStartValue = 0.0f;
     juce::String bubble; // value shown while dragging
     juce::Point<float> bubbleAt;
+    bool looperFootswitchDown = false;
 };
 
 } // namespace dsg

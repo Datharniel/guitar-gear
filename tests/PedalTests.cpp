@@ -904,8 +904,9 @@ TEST_CASE("Looper: overdub adds a layer; undo takes it off and redo puts it back
     b.run(tone);
     b.command(dsg::LooperCommand::recordPlayDub); // play
     REQUIRE_FALSE(b.status().canUndo);            // the first take is cleared, not undone
+    b.run(std::vector<float>(24000, 0.0f));       // half a second: the next tap is not a double tap
 
-    // Overdub a second tone (660 Hz) for one whole loop.
+    // Overdub a second tone (660 Hz) for one whole loop. The first 0.4 s wait for the gesture, then go in where they were played.
     b.command(dsg::LooperCommand::recordPlayDub);
     REQUIRE(b.status().state == dsg::LooperStatus::State::overdubbing);
     b.run(sine(660.0, 1.0, 48000.0, 0.2f));
@@ -928,7 +929,7 @@ TEST_CASE("Looper: overdub adds a layer; undo takes it off and redo puts it back
 
     // Stop: the guitar alone (after a 4 ms fade). Play: from the start.
     b.command(dsg::LooperCommand::stop);
-    b.run(std::vector<float>(1024, 0.0f));
+    b.run(std::vector<float>(24000, 0.0f));
     REQUIRE(b.status().state == dsg::LooperStatus::State::stopped);
     REQUIRE(peak(b.run(silence).first) == 0.0f);
     b.command(dsg::LooperCommand::recordPlayDub);
@@ -964,4 +965,64 @@ TEST_CASE("Looper: a mono loop plays on both sides; the loop survives the host p
     tap.run(sine(220.0, 0.01));
     tap.command(dsg::LooperCommand::recordPlayDub);
     REQUIRE(tap.status().state == dsg::LooperStatus::State::empty);
+}
+
+TEST_CASE("Looper footswitch: two taps stop, holding undoes or clears, and a cancelled overdub leaves no trace", "[pedals][looper]")
+{
+    const auto silence = [](double seconds) { return std::vector<float>((size_t) (seconds * 48000.0), 0.0f); };
+    const auto press = [](LooperBench& b) { b.command(dsg::LooperCommand::press); b.command(dsg::LooperCommand::release); };
+
+    // Two quick taps from empty: nothing kept.
+    {
+        LooperBench b;
+        press(b);
+        b.run(sine(220.0, 0.2));
+        press(b);
+        REQUIRE(b.status().state == dsg::LooperStatus::State::empty);
+    }
+
+    LooperBench b;
+    press(b); // record
+    b.run(sine(220.0, 1.0));
+    press(b); // play
+    b.run(silence(0.5));
+    const float firstTake = 0.25f / std::sqrt(2.0f);
+
+    // Two quick taps while playing: stop, and the 0.2 s played between them never reaches the loop.
+    press(b);
+    REQUIRE(b.status().state == dsg::LooperStatus::State::overdubbing); // shown at once
+    b.run(sine(660.0, 0.2, 48000.0, 0.5f));
+    press(b);
+    REQUIRE(b.status().state == dsg::LooperStatus::State::stopped);
+    b.run(silence(0.5));
+    press(b); // play again
+    REQUIRE(LooperBench::rms(b.run(silence(1.0)).first) == Catch::Approx(firstTake).margin(0.005f));
+
+    // An overdub (a tap, let go): it goes in after 0.4 s, with what was played from the tap on.
+    press(b);
+    b.run(sine(660.0, 1.0, 48000.0, 0.2f));
+    press(b); // back to playing
+    b.run(silence(0.5));
+    const float bothLayers = std::sqrt(0.25f * 0.25f / 2.0f + 0.2f * 0.2f / 2.0f);
+    REQUIRE(LooperBench::rms(b.run(silence(1.0)).first) == Catch::Approx(bothLayers).margin(0.005f));
+
+    // Held for a second while playing: no new overdub, and the last layer comes off.
+    b.command(dsg::LooperCommand::press);
+    b.run(sine(440.0, 1.1, 48000.0, 0.3f)); // played while holding: not kept
+    b.command(dsg::LooperCommand::release);
+    b.run(silence(0.1));
+    REQUIRE(b.status().undone);
+    REQUIRE(b.status().state == dsg::LooperStatus::State::playing);
+    REQUIRE(LooperBench::rms(b.run(silence(1.0)).first) == Catch::Approx(firstTake).margin(0.005f));
+
+    // Stopped, then held: cleared.
+    press(b);
+    b.run(silence(0.1));
+    press(b); // double tap: stop
+    b.run(silence(0.5));
+    b.command(dsg::LooperCommand::press);
+    b.run(silence(1.1));
+    b.command(dsg::LooperCommand::release);
+    b.run(silence(0.1));
+    REQUIRE(b.status().state == dsg::LooperStatus::State::empty);
 }
