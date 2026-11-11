@@ -36,7 +36,12 @@ private:
 
     PluginProcessor& processor;
     juce::ListBox list;
-    juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { JUCE_MAC ? "Show in Finder" : "Show in Explorer" };
+#if JUCE_MAC
+    static constexpr const char* folderLabel = "Show in Finder";
+#else
+    static constexpr const char* folderLabel = "Show in Explorer";
+#endif
+    juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { folderLabel };
     MidiPanel midi;
     MidiMonitorView monitor;
     juce::TextButton clearMonitor { "Clear" };
