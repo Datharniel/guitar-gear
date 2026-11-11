@@ -60,11 +60,18 @@ public:
     ~SceneBar() override;
     void refresh();
     void resized() override;
+    void paintOverChildren(juce::Graphics& g) override;
 
 private:
     class SceneButton;
     void showSceneMenu(int scene);
     void rename(int scene);
+
+    // Dragging a scene to another position.
+    void dragScene(int scene, juce::Point<int> positionInBar);
+    void dropScene(int scene, juce::Point<int> positionInBar);
+    int dropIndexFor(juce::Point<int> positionInBar) const;
+    int draggedScene = -1, dropIndex = -1;
 
     PluginProcessor& processor;
     std::vector<std::unique_ptr<SceneButton>> buttons;

@@ -270,16 +270,43 @@ public:
 
     void mouseDown(const juce::MouseEvent& e) override
     {
+        dragging = false;
+
         if (e.mods.isPopupMenu())
             owner.showSceneMenu(scene);
         else
             juce::TextButton::mouseDown(e);
     }
 
+    // Drag sideways to move the scene to another position.
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+            return;
+
+        if (! dragging && std::abs(e.getDistanceFromDragStartX()) > 10)
+            dragging = true;
+
+        if (dragging)
+            owner.dragScene(scene, e.getEventRelativeTo(&owner).getPosition());
+        else
+            juce::TextButton::mouseDrag(e);
+    }
+
     void mouseUp(const juce::MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu())
-            juce::TextButton::mouseUp(e);
+        if (e.mods.isPopupMenu())
+            return;
+
+        if (dragging)
+        {
+            dragging = false;
+            setState(juce::Button::buttonNormal);
+            owner.dropScene(scene, e.getEventRelativeTo(&owner).getPosition());
+            return;
+        }
+
+        juce::TextButton::mouseUp(e);
     }
 
     void mouseDoubleClick(const juce::MouseEvent&) override { owner.rename(scene); }
@@ -327,6 +354,7 @@ public:
 private:
     SceneBar& owner;
     int scene;
+    bool dragging = false;
 };
 
 SceneBar::SceneBar(PluginProcessor& processorToUse)
@@ -336,7 +364,7 @@ SceneBar::SceneBar(PluginProcessor& processorToUse)
     {
         auto button = std::make_unique<SceneButton>(*this, i);
         button->onClick = [this, i] { processor.getRig().selectScene(i); refresh(); };
-        button->setTooltip("Click: select. Double-click: rename. Right-click: copy, MIDI, expression pedal.");
+        button->setTooltip("Click: select. Drag sideways: move. Double-click: rename. Right-click: copy, move, MIDI, expression pedal.");
         addAndMakeVisible(*button);
         buttons.push_back(std::move(button));
     }
@@ -389,6 +417,8 @@ void SceneBar::showSceneMenu(int scene)
                            [this, scene, other] { processor.getRig().copyScene(scene, other); refresh(); });
 
     menu.addSubMenu("Copy this scene to", copyTo);
+    menu.addItem("Move left", scene > 0, false, [this, scene] { processor.getRig().moveScene(scene, scene - 1); refresh(); });
+    menu.addItem("Move right", scene < params::numScenes - 1, false, [this, scene] { processor.getRig().moveScene(scene, scene + 1); refresh(); });
 
     // Expression pedal target for this scene: any continuous parameter, the usual ones first.
     juce::PopupMenu expression;
@@ -471,6 +501,44 @@ void SceneBar::showSceneMenu(int scene)
     });
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(buttons[(size_t) scene].get()));
+}
+
+int SceneBar::dropIndexFor(juce::Point<int> position) const
+{
+    // The position under the pointer: the scene lands there, and the others shift.
+    for (int i = 0; i < (int) buttons.size(); ++i)
+        if (position.x < buttons[(size_t) i]->getRight())
+            return i;
+
+    return (int) buttons.size() - 1;
+}
+
+void SceneBar::dragScene(int scene, juce::Point<int> position)
+{
+    draggedScene = scene;
+    dropIndex = dropIndexFor(position);
+    repaint();
+}
+
+void SceneBar::dropScene(int scene, juce::Point<int> position)
+{
+    const int to = dropIndexFor(position);
+    draggedScene = dropIndex = -1;
+    processor.getRig().moveScene(scene, to);
+    refresh();
+    repaint();
+}
+
+void SceneBar::paintOverChildren(juce::Graphics& g)
+{
+    if (draggedScene < 0 || dropIndex < 0 || dropIndex == draggedScene)
+        return;
+
+    // A pink bar on the side of the target where the scene will go.
+    const auto target = buttons[(size_t) dropIndex]->getBounds().toFloat();
+    const float x = dropIndex > draggedScene ? target.getRight() + 1.5f : target.getX() - 1.5f;
+    g.setColour(juce::Colour(0xffff2e93));
+    g.fillRoundedRectangle(x - 2.0f, target.getY() - 2.0f, 4.0f, target.getHeight() + 4.0f, 2.0f);
 }
 
 void SceneBar::resized()

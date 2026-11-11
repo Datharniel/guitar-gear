@@ -68,6 +68,12 @@ public:
     int getActiveScene() const;
     void selectScene(int scene);
     void copyScene(int from, int to);
+
+    /**
+        Moves a scene to another position; the scenes in between shift by one. MIDI that selects
+        scene N keeps selecting position N. The active scene stays active (and keeps unsaved changes).
+    */
+    void moveScene(int from, int to);
     void renameScene(int scene, const juce::String& name);
     void setExpressionTarget(int scene, const juce::String& parameterId); // empty = Auto, expressionNone = none
 
@@ -175,6 +181,7 @@ private:
     MidiSettings midiSettings;
 
     bool lastModified = false;
+    bool scenesEdited = false; // scenes renamed, copied, moved or given another expression target since the last save
     int lastScene = -1;
 
     t3k::Library tone3000Library;

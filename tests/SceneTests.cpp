@@ -401,6 +401,45 @@ TEST_CASE("Selecting a scene in the UI applies it and discards unsaved changes",
     REQUIRE_FALSE(r.isSceneModified());
 }
 
+TEST_CASE("Moving a scene: the others shift, the active scene keeps playing (with its unsaved changes), MIDI keeps the positions", "[scenes][preset]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    REQUIRE(r.getActiveScene() == 0);
+    const auto first = r.getPreset().scenes[0].name, second = r.getPreset().scenes[1].name, third = r.getPreset().scenes[2].name;
+
+    rig.setPlain(id::ampTreble, 8.0f); // an unsaved change in the active scene
+    r.moveScene(0, 2);
+    rig.block();
+    rig.processor.updateFromEngine();
+
+    REQUIRE(r.getPreset().scenes[0].name == second);
+    REQUIRE(r.getPreset().scenes[1].name == third);
+    REQUIRE(r.getPreset().scenes[2].name == first);
+    REQUIRE(r.getActiveScene() == 2);                      // still the same scene, now third
+    REQUIRE(rig.plain(id::ampTreble) == Catch::Approx(8.0f)); // nothing re-applied
+    REQUIRE(r.isSceneModified());
+    REQUIRE(r.isModified());
+
+    // Program Change 0 selects position 1: now the scene that was second (amp level -24 dB in this preset).
+    const auto programChange = juce::MidiMessage::programChange(1, 0);
+    rig.block(&programChange);
+    rig.processor.updateFromEngine();
+    REQUIRE(r.getActiveScene() == 0);
+    REQUIRE(rig.plain(id::ampLevel) == Catch::Approx(-24.0f));
+
+    // Moving back the other way.
+    r.moveScene(2, 0);
+    REQUIRE(r.getPreset().scenes[0].name == first);
+    REQUIRE(r.getPreset().scenes[1].name == second);
+    REQUIRE(r.getActiveScene() == 1); // the active scene (was 1st position) shifted right
+
+    juce::String error;
+    REQUIRE(r.saveAsNew("Moved Scenes", error));
+    REQUIRE_FALSE(r.isModified());
+    r.getPresetFile().deleteFile();
+}
+
 TEST_CASE("Saving a scene writes the preset; copying and renaming scenes", "[scenes][preset]")
 {
     Rig rig;

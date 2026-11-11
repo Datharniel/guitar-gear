@@ -61,9 +61,10 @@ Download the zip from the latest **Windows build** run on GitHub (Actions tab) a
 The eight footswitches under the tabs:
 - **Click** a scene to select it.
 - **Double-click** it to rename it.
+- **Drag** it sideways to move it to another position (the others shift). MIDI that selects scene 3 keeps selecting the third position. Save to keep the new order.
 - **Right-click** it to:
   - learn MIDI;
-  - copy it to another scene;
+  - copy it to another scene, or move it left or right;
   - choose what the expression pedal controls in that scene.
 
 ### Rig page

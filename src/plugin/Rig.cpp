@@ -283,6 +283,7 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
 {
     preset = newPreset;
     presetFile = file;
+    scenesEdited = false;
     resolveSlotFiles();
 
     // The layout, then the scene table (it lists the treadle pedals on the board), so the audio thread switches with the new values.
@@ -367,6 +368,7 @@ bool Rig::save(juce::String& error)
         preset.number = library.nextNumber();
 
     const bool ok = library.save(preset, presetFile, error);
+    scenesEdited = scenesEdited && ! ok;
     processor.bumpStatusVersion();
     return ok;
 }
@@ -385,6 +387,7 @@ bool Rig::saveAsNew(const juce::String& name, juce::String& error)
         return false;
 
     presetFile = file;
+    scenesEdited = false;
     library.rescan();
     processor.bumpStatusVersion();
     return true;
@@ -485,7 +488,7 @@ bool Rig::slotsDiffer() const
 
 bool Rig::isModified() const
 {
-    if (isSceneModified() || slotsDiffer() || isLayoutModified())
+    if (scenesEdited || isSceneModified() || slotsDiffer() || isLayoutModified())
         return true;
 
     for (const auto& [id, value] : preset.values)
@@ -528,13 +531,52 @@ void Rig::copyScene(int from, int to)
     const auto name = preset.scenes[(size_t) to].name;
     preset.scenes[(size_t) to] = preset.scenes[(size_t) from];
     preset.scenes[(size_t) to].name = name;
+    scenesEdited = true;
     publishSceneTable();
+    processor.bumpStatusVersion();
+}
+
+void Rig::moveScene(int from, int to)
+{
+    from = juce::jlimit(0, Preset::numScenes - 1, from);
+    to = juce::jlimit(0, Preset::numScenes - 1, to);
+
+    if (from == to)
+        return;
+
+    // Where the active scene ends up.
+    const int active = getActiveScene();
+    int newActive = active;
+
+    if (active == from)
+        newActive = to;
+    else if (from < active && active <= to)
+        --newActive;
+    else if (to <= active && active < from)
+        ++newActive;
+
+    auto& scenes = preset.scenes;
+    const auto moved = scenes[(size_t) from];
+
+    if (from < to)
+        std::move(scenes.begin() + from + 1, scenes.begin() + to + 1, scenes.begin() + from);
+    else
+        std::move_backward(scenes.begin() + to, scenes.begin() + from, scenes.begin() + from + 1);
+
+    scenes[(size_t) to] = moved;
+    scenesEdited = true;
+
+    // The same sound stays on: only its number changes (no scene values are applied).
+    publishSceneTable();
+    processor.setSceneChangeFromMessageThread(newActive);
+    setPlain(params::id::scene, (float) (newActive + 1));
     processor.bumpStatusVersion();
 }
 
 void Rig::renameScene(int scene, const juce::String& name)
 {
     preset.scenes[(size_t) scene].name = name.trim().isNotEmpty() ? name.trim() : "Scene " + juce::String(scene + 1);
+    scenesEdited = true;
     processor.bumpStatusVersion();
 }
 
@@ -577,6 +619,7 @@ juce::String Rig::expressionTargetNow(int scene, bool liveSwitches) const
 void Rig::setExpressionTarget(int scene, const juce::String& parameterId)
 {
     preset.scenes[(size_t) scene].expressionTarget = parameterId;
+    scenesEdited = true;
     publishSceneTable();
     processor.bumpStatusVersion();
 }
