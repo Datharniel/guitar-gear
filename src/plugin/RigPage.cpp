@@ -60,22 +60,27 @@ void PedalShelf::rebuild()
 
     for (auto t : shownLayout.zone(zone))
     {
-        auto pedal = std::make_unique<PedalComponent>(processor, (PedalType) t);
+        auto pedal = std::make_unique<PedalComponent>(processor, PedalUnit::fromIndex(t));
         pedal->onCaptureMenu = [this](PedalComponent& p) { showCaptureMenu(p); };
         pedal->onPedalMenu = [this](PedalComponent& p)
         {
             juce::PopupMenu menu;
-            const auto type = p.getType();
-            menu.addSectionHeader(juce::String(describe(type).displayName) + "  (" + describe(type).typeName + ")");
+            const auto unit = p.getUnit();
+            const auto& info = unitInfo(unit);
+            const auto copy = processor.getRig().getBoardLayout().freeCopy(unit.type);
+            menu.addSectionHeader(info.displayName + "  (" + describe(unit.type).typeName + ")");
             menu.addItem(1, zone == PedalZone::pre ? "Move after the cab" : "Move before the amp");
+            menu.addItem(4, copy ? "Duplicate (same settings, as " + unitInfo(*copy).displayName + ")"
+                                 : "Duplicate (" + juce::String(maxPedalCopies) + " is the most of one pedal)",
+                         copy.has_value());
             menu.addItem(2, "Remove from the pedalboard");
 
-            if (type == PedalType::capture)
+            if (unit.type == PedalType::capture)
                 menu.addItem(3, "Capture...");
-            else if (type == PedalType::space)
+            else if (unit.type == PedalType::space)
                 menu.addItem(3, "Room...");
 
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&p), [safe = juce::Component::SafePointer<PedalShelf>(this), type,
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&p), [safe = juce::Component::SafePointer<PedalShelf>(this), unit,
                                                                                     pedalSafe = juce::Component::SafePointer<PedalComponent>(&p)](int r)
             {
                 if (safe == nullptr || r == 0)
@@ -89,12 +94,18 @@ void PedalShelf::rebuild()
                     return;
                 }
 
+                if (r == 4)
+                {
+                    safe->duplicate(unit);
+                    return;
+                }
+
                 auto layout = safe->processor.getRig().getBoardLayout();
 
                 if (r == 1)
-                    layout.place(type, safe->zone == PedalZone::pre ? PedalZone::post : PedalZone::pre, numPedalTypes);
+                    layout.place(unit, safe->zone == PedalZone::pre ? PedalZone::post : PedalZone::pre, numPedalUnits);
                 else
-                    layout.remove(type);
+                    layout.remove(unit);
 
                 safe->processor.getRig().setBoardLayout(layout);
             });
@@ -108,16 +119,66 @@ void PedalShelf::rebuild()
     repaint();
 }
 
+void PedalShelf::duplicate(PedalUnit source)
+{
+    auto& rig = processor.getRig();
+    auto layout = rig.getBoardLayout();
+    const auto copy = layout.freeCopy(source.type);
+    const auto zoneOfSource = layout.zoneOf(source);
+
+    if (! copy || ! zoneOfSource)
+        return;
+
+    // The same settings as the original, in this scene (the other scenes keep the copy's own values).
+    const auto& from = unitInfo(source);
+    const auto& to = unitInfo(*copy);
+    const auto copyValue = [this](const juce::String& fromId, const juce::String& toId)
+    {
+        auto* in = processor.getParameters().getParameter(fromId);
+        auto* out = processor.getParameters().getParameter(toId);
+
+        if (in == nullptr || out == nullptr)
+            return;
+
+        out->beginChangeGesture();
+        out->setValueNotifyingHost(in->getValue());
+        out->endChangeGesture();
+    };
+
+    copyValue(from.onId, to.onId);
+
+    for (int k = 0; k < from.parameterIds.size(); ++k)
+        copyValue(from.parameterIds[k], to.parameterIds[k]);
+
+    // The Copycat's capture and the Alley's room come along.
+    if (source.type == PedalType::capture || source.type == PedalType::space)
+    {
+        const auto kind = source.type == PedalType::capture ? SlotKind::pedal : SlotKind::space;
+        const auto status = processor.getEngine().getSlotStatus(kind, source.copy);
+
+        if (status.file.existsAsFile())
+            processor.getEngine().requestLoad(kind, copy->copy, status.file);
+    }
+
+    // Right after the original.
+    const auto list = layout.zone(*zoneOfSource);
+    const auto at = std::find(list.begin(), list.end(), (std::int8_t) source.index());
+    layout.place(*copy, *zoneOfSource, (int) std::distance(list.begin(), at) + 1);
+    rig.setBoardLayout(layout);
+}
+
 void PedalShelf::showCaptureMenu(PedalComponent& pedal)
 {
     const bool space = pedal.getType() == PedalType::space;
     const auto kind = space ? SlotKind::space : SlotKind::pedal;
-    const auto status = processor.getEngine().getSlotStatus(kind, 0);
-    const auto recovery = processor.getRig().getRecovery(kind, 0);
+    const int copy = pedal.getUnit().copy;
+    const auto status = processor.getEngine().getSlotStatus(kind, copy);
+    const auto recovery = processor.getRig().getRecovery(kind, copy);
     const bool hasFile = status.state != Engine::SlotStatus::State::empty;
 
     juce::PopupMenu menu;
-    menu.addSectionHeader(space ? "Alley: the room your guitar plays in (a room IR)" : "Copycat: NAM capture of a pedal");
+    menu.addSectionHeader(unitInfo(pedal.getUnit()).displayName
+                          + (space ? ": the room your guitar plays in (a room IR)" : ": NAM capture of a pedal"));
     menu.addItem(1, space ? "Load a room IR (.wav)..." : "Load a capture file (.nam)...");
     menu.addItem(2, space ? "Find a space on TONE3000..." : "Find a pedal capture on TONE3000...");
 
@@ -126,7 +187,7 @@ void PedalShelf::showCaptureMenu(PedalComponent& pedal)
 
     menu.addItem(4, space ? "Clear the room" : "Clear the capture", hasFile);
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pedal), [safe = juce::Component::SafePointer<PedalShelf>(this), recovery, kind, space](int r)
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pedal), [safe = juce::Component::SafePointer<PedalShelf>(this), recovery, kind, space, copy](int r)
     {
         if (safe == nullptr || r == 0)
             return;
@@ -138,19 +199,19 @@ void PedalShelf::showCaptureMenu(PedalComponent& pedal)
             safe->chooser = std::make_unique<juce::FileChooser>(space ? "Load a room impulse response" : "Load a NAM capture of a pedal", juce::File(),
                                                                 space ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam");
             safe->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                                       [safe, kind](const juce::FileChooser& picked)
+                                       [safe, kind, copy](const juce::FileChooser& picked)
             {
                 if (safe != nullptr && picked.getResult().existsAsFile())
-                    safe->processor.getEngine().requestLoad(kind, 0, picked.getResult());
+                    safe->processor.getEngine().requestLoad(kind, copy, picked.getResult());
             });
         }
         else if ((r == 2 || r == 3) && safe->onTone3000)
         {
-            safe->onTone3000(kind, 0, r == 3 ? recovery.toneId : 0);
+            safe->onTone3000(kind, copy, r == 3 ? recovery.toneId : 0);
         }
         else if (r == 4)
         {
-            engine.requestLoad(kind, 0, {});
+            engine.requestLoad(kind, copy, {});
         }
 
         safe->refresh();
@@ -166,10 +227,10 @@ void PedalShelf::refresh()
         pedal->refresh();
 }
 
-void PedalShelf::showPedal(PedalType type)
+void PedalShelf::showPedal(PedalUnit unit)
 {
     for (auto& pedal : pedals)
-        if (pedal->getType() == type)
+        if (pedal->getUnit() == unit)
             viewport.setViewPosition(std::max(0, pedal->getX() - 20), 0);
 }
 
@@ -374,7 +435,7 @@ RigPage::RigPage(PluginProcessor& processorToUse)
       amp(processorToUse),
       cab(processorToUse)
 {
-    chain.onSelect = [this](ChainStrip::Section section, std::optional<PedalType> pedal) { show(section, pedal); };
+    chain.onSelect = [this](ChainStrip::Section section, std::optional<PedalUnit> pedal) { show(section, pedal); };
 
     amp.onTone3000 = cab.onTone3000 = pre.onTone3000 = post.onTone3000 = [this](SlotKind k, int s, int t)
     {
@@ -390,7 +451,7 @@ RigPage::RigPage(PluginProcessor& processorToUse)
     show(ChainStrip::Section::amp);
 }
 
-void RigPage::show(ChainStrip::Section section, std::optional<PedalType> pedal)
+void RigPage::show(ChainStrip::Section section, std::optional<PedalUnit> pedal)
 {
     chain.setSelected(section);
     pre.setVisible(section == ChainStrip::Section::pre);

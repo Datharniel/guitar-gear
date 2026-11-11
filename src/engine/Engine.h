@@ -36,6 +36,7 @@ class Engine
 {
 public:
     static constexpr int numSlots = 4;
+    static_assert(maxPedalCopies <= numSlots, "one Copycat and one Alley slot per copy");
 
     struct Settings
     {
@@ -99,7 +100,7 @@ public:
     const BoardLayout& getBoardLayout() const noexcept { return pedalboard.getLayout(); }
 
     /** Message thread: which pedals' latency to compensate (see Pedalboard::setLatencyCompensated). */
-    void setLatencyCompensated(std::uint32_t pedalMask) { pedalboard.setLatencyCompensated(pedalMask); }
+    void setLatencyCompensated(const PedalMask& pedalMask) { pedalboard.setLatencyCompensated(pedalMask); }
 
     Pedalboard& getPedalboard() noexcept { return pedalboard; }
 
@@ -140,10 +141,9 @@ private:
     int maxBlock = 0;
 
     mutable std::mutex statusMutex;
-    std::array<SlotStatus, numSlots> ampStatus, cabStatus, pedalStatus, spaceStatus; // pedal, space: slot 0 only
+    std::array<SlotStatus, numSlots> ampStatus, cabStatus, pedalStatus, spaceStatus; // pedal, space: one slot per copy
 
-    std::atomic<unsigned> staleAmpSlots { 0 }, staleCabSlots { 0 };
-    std::atomic<bool> staleCapture { false }, staleSpace { false };
+    std::atomic<unsigned> staleAmpSlots { 0 }, staleCabSlots { 0 }, staleCaptures { 0 }, staleSpaces { 0 };
 };
 
 } // namespace dsg

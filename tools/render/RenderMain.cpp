@@ -99,15 +99,15 @@ std::optional<Options> parse(const juce::StringArray& args)
         else if (key == "--tail") o.tailSeconds = value.getDoubleValue();
         else if (key == "--pedal")
         {
-            const auto type = dsg::pedalTypeFromKey(value);
+            const auto unit = dsg::pedalUnitFromKey(value); // "overdrive", or a copy: "overdrive_2"
 
-            if (! type)
+            if (! unit)
             {
                 std::cerr << "Unknown pedal: " << value << std::endl;
                 return std::nullopt;
             }
 
-            o.pedalValues.emplace_back(dsg::describe(*type).onId, 1.0f);
+            o.pedalValues.emplace_back(dsg::unitInfo(*unit).onId, 1.0f);
         }
         else if (key == "--set" && value.contains("="))
             o.pedalValues.emplace_back(value.upToFirstOccurrenceOf("=", false, false), value.fromFirstOccurrenceOf("=", false, false).getFloatValue());
@@ -291,8 +291,9 @@ int main(int argc, char** argv)
         }
     }
 
-    for (auto type : { dsg::PedalType::digitalDelay, dsg::PedalType::tapeDelay, dsg::PedalType::reverb })
-        trails = trails || settings.pedals.on[(size_t) type];
+    for (int copy = 0; copy < dsg::maxPedalCopies; ++copy)
+        for (auto type : { dsg::PedalType::digitalDelay, dsg::PedalType::tapeDelay, dsg::PedalType::reverb })
+            trails = trails || settings.pedals.on[(size_t) dsg::PedalUnit(type, copy).index()];
 
     const double tail = options->tailSeconds >= 0.0 ? options->tailSeconds : (trails || options->preset != juce::File() ? 3.0 : 0.0);
     const int fileLength = (int) reader->lengthInSamples;
@@ -316,13 +317,24 @@ int main(int argc, char** argv)
     dsg::Engine engine;
     engine.prepare(rate, block);
 
-    // Pedals switched on count their latency, as in the plugin.
-    std::uint32_t used = 0;
+    // Every pedal in its default place; a copy switched on goes right after its original's zone.
+    auto layout = dsg::BoardLayout::allPedals();
+    dsg::PedalMask used; // pedals switched on count their latency, as in the plugin
 
-    for (int t = 0; t < dsg::numPedalTypes; ++t)
-        if (settings.pedals.on[(size_t) t])
-            used |= 1u << (unsigned) t;
+    for (int u = 0; u < dsg::numPedalUnits; ++u)
+    {
+        const auto unit = dsg::PedalUnit::fromIndex(u);
 
+        if (! settings.pedals.on[(size_t) u])
+            continue;
+
+        used.set((size_t) u);
+
+        if (unit.copy > 0)
+            layout.place(unit, layout.zoneOf(unit.type).value_or(dsg::describe(unit.type).defaultZone), dsg::numPedalUnits);
+    }
+
+    engine.setBoardLayout(layout);
     engine.setLatencyCompensated(used);
     engine.prepare(rate, block);
 

@@ -34,7 +34,7 @@ PluginProcessor::PluginProcessor()
         }
     }
 
-    const auto find = [this](const char* id)
+    const auto find = [this](const juce::String& id)
     {
         const int index = parameterIndex(id);
         jassert(index >= 0);
@@ -49,23 +49,25 @@ PluginProcessor::PluginProcessor()
             find(id::cabSlot), find(id::cabOn), find(id::cabHighPass), find(id::cabLowPass), find(id::cabLevel),
             find(id::outputVolume), find(id::scene), find(id::tunerOn), find(id::tunerMute) };
 
-    for (const auto& pedal : pedalCatalog())
+    for (int u = 0; u < numPedalUnits; ++u)
     {
-        const auto t = (size_t) pedal.type;
-        pedalOnIndex[t] = find(pedal.onId);
-        pedalParameterCount[t] = (int) pedal.parameters.size();
-        jassert(pedal.parameters.size() <= (size_t) Pedal::maxParameters);
+        const auto& info = unitInfo(PedalUnit::fromIndex(u));
+        const auto t = (size_t) u;
+        pedalOnIndex[t] = find(info.onId);
+        pedalParameterCount[t] = info.parameterIds.size();
+        jassert(info.parameterIds.size() <= Pedal::maxParameters);
 
-        for (size_t k = 0; k < pedal.parameters.size(); ++k)
-            pedalParameterIndex[t][k] = find(pedal.parameters[k].id);
+        for (int k = 0; k < info.parameterIds.size(); ++k)
+            pedalParameterIndex[t][(size_t) k] = find(info.parameterIds[k]);
     }
 
     tempoIndex = find(id::tempo);
     tempoFollowsHostIndex = find(id::tempoFollowsHost);
-    delayTimeIndex = find("delay_time");
-    delaySyncIndex = find("delay_sync");
-    tapeTimeIndex = find("tape_time");
-    tapeSyncIndex = find("tape_sync");
+    for (int copy = 0; copy < maxPedalCopies; ++copy)
+    {
+        tappedDelays[(size_t) (2 * copy)] = { find(copyParameterId("delay_time", copy)), find(copyParameterId("delay_sync", copy)) };
+        tappedDelays[(size_t) (2 * copy + 1)] = { find(copyParameterId("tape_time", copy)), find(copyParameterId("tape_sync", copy)) };
+    }
 
     overrides.resize(numParameters());
 
@@ -225,7 +227,7 @@ Engine::Settings PluginProcessor::readSettings() const noexcept
     s.cab.lowPassHz = value(idx.cabLowPass);
     s.cab.levelDb = value(idx.cabLevel);
 
-    for (size_t t = 0; t < (size_t) numPedalTypes; ++t)
+    for (size_t t = 0; t < (size_t) numPedalUnits; ++t)
     {
         s.pedals.on[t] = on(pedalOnIndex[t]);
 
@@ -259,11 +261,9 @@ void PluginProcessor::applyTappedTempoFromAudioThread(double bpm) noexcept
     // Delays on Free time take the tapped quarter note too.
     const float quarterMs = (float) (60000.0 / bpm);
 
-    if (juce::roundToInt(value(delaySyncIndex)) == 0)
-        setFromAudioThread(delayTimeIndex, normalisedFor(delayTimeIndex, quarterMs));
-
-    if (juce::roundToInt(value(tapeSyncIndex)) == 0)
-        setFromAudioThread(tapeTimeIndex, normalisedFor(tapeTimeIndex, quarterMs));
+    for (const auto& delay : tappedDelays)
+        if (juce::roundToInt(value(delay.syncIndex)) == 0)
+            setFromAudioThread(delay.timeIndex, normalisedFor(delay.timeIndex, quarterMs));
 }
 
 void PluginProcessor::tapTempo()
@@ -284,11 +284,9 @@ void PluginProcessor::tapTempo()
     set(tempoIndex, (float) *bpm);
     const float quarterMs = (float) (60000.0 / *bpm);
 
-    if (juce::roundToInt(rawValues[(size_t) delaySyncIndex]->load()) == 0)
-        set(delayTimeIndex, quarterMs);
-
-    if (juce::roundToInt(rawValues[(size_t) tapeSyncIndex]->load()) == 0)
-        set(tapeTimeIndex, quarterMs);
+    for (const auto& delay : tappedDelays)
+        if (juce::roundToInt(rawValues[(size_t) delay.syncIndex]->load()) == 0)
+            set(delay.timeIndex, quarterMs);
 }
 
 void PluginProcessor::setFromAudioThread(int index, float normalised) noexcept

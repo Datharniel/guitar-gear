@@ -638,17 +638,25 @@ void Tone3000Page::fillLoadTargets()
     const bool cabIr = tone.format == "ir" && tone.gear != Gear::space;
     const bool pedalCapture = tone.format == "nam" && tone.gear == Gear::pedal;
 
+    // A pedal file goes into one of its copies: the one that asked for it, otherwise the first.
+    const auto addCopies = [this](SlotKind kind, PedalType type, const juce::String& typeName)
+    {
+        for (int copy = 0; copy < maxPedalCopies; ++copy)
+            loadInto.addItem(unitInfo({ type, copy }).displayName + " pedal (" + typeName + ")", copy + 1);
+
+        const int copy = pendingSlot && pendingSlot->first == kind ? juce::jlimit(0, maxPedalCopies - 1, pendingSlot->second) : 0;
+        loadInto.setSelectedItemIndex(copy, juce::dontSendNotification);
+    };
+
     if (pedalCapture)
     {
-        loadInto.addItem("Copycat pedal (NAM Capture)", 1);
-        loadInto.setSelectedItemIndex(0, juce::dontSendNotification);
+        addCopies(SlotKind::pedal, PedalType::capture, "NAM Capture");
         return;
     }
 
     if (tone.format == "ir" && tone.gear == Gear::space)
     {
-        loadInto.addItem("Alley pedal (Space)", 1);
-        loadInto.setSelectedItemIndex(0, juce::dontSendNotification);
+        addCopies(SlotKind::space, PedalType::space, "Space");
         return;
     }
 
@@ -736,10 +744,10 @@ void Tone3000Page::downloadAndLoad()
 
         auto& p = safe->processor;
         const auto kind = pedal ? SlotKind::pedal : space ? SlotKind::space : amp ? SlotKind::amp : SlotKind::cab;
-        p.getEngine().requestLoad(kind, pedal || space ? 0 : slot, result.value->file);
+        p.getEngine().requestLoad(kind, slot, result.value->file); // for the pedals, `slot` is the copy
 
         // Hear it: select the slot in this scene.
-        const auto setPlain = [&p](const char* id, float plain)
+        const auto setPlain = [&p](const juce::String& id, float plain)
         {
             if (auto* parameter = p.getParameters().getParameter(id))
             {
@@ -752,18 +760,18 @@ void Tone3000Page::downloadAndLoad()
         if (pedal || space)
         {
             // The pedal goes on the board if it is not there yet (Copycat before the amp, Alley after the cab), and on in this scene.
-            const auto type = pedal ? PedalType::capture : PedalType::space;
+            const PedalUnit unit { pedal ? PedalType::capture : PedalType::space, slot };
             auto layout = p.getRig().getBoardLayout();
 
-            if (! layout.contains(type))
+            if (! layout.contains(unit))
             {
-                layout.place(type, pedal ? PedalZone::pre : PedalZone::post, numPedalTypes);
+                layout.place(unit, pedal ? PedalZone::pre : PedalZone::post, numPedalUnits);
                 p.getRig().setBoardLayout(layout);
             }
 
-            setPlain(describe(type).onId, 1.0f);
+            setPlain(unitInfo(unit).onId, 1.0f);
             safe->pendingSlot.reset();
-            safe->setMessage("Loaded \"" + tone.title + "\" into the " + (pedal ? "Copycat" : "Alley") + " pedal. Save the preset to keep it.");
+            safe->setMessage("Loaded \"" + tone.title + "\" into the " + unitInfo(unit).displayName + " pedal. Save the preset to keep it.");
             p.bumpStatusVersion();
             return;
         }

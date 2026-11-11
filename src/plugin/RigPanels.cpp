@@ -420,28 +420,32 @@ void SceneBar::showSceneMenu(int scene)
         if (dynamic_cast<juce::AudioParameterFloat*>(parameter) != nullptr && params::scopeOf(parameterId) != params::Scope::rig
             && parameterId != params::id::tempo)
         {
-            bool isPedal = false;
-
-            for (const auto& pedal : pedalCatalog())
-                for (const auto& spec : pedal.parameters)
-                    isPedal = isPedal || parameterId == spec.id;
-
-            if (! isPedal)
+            if (! findPedalParameter(parameterId))
                 addTarget(chain, parameterId, parameter->getName(64));
         }
     }
 
     expression.addSubMenu("Input, gate, amp, cab and output", chain);
 
-    for (const auto& pedal : pedalCatalog())
+    // Every pedal; its second and third copies only while they are on the board.
+    const auto& layout = processor.getRig().getBoardLayout();
+
+    for (int u = 0; u < numPedalUnits; ++u)
     {
+        const auto unit = PedalUnit::fromIndex(u);
+
+        if (unit.copy > 0 && ! layout.contains(unit))
+            continue;
+
+        const auto& pedal = describe(unit.type);
+        const auto& info = unitInfo(unit);
         juce::PopupMenu controls;
 
-        for (const auto& spec : pedal.parameters)
-            if (isContinuous(spec.id))
-                addTarget(controls, spec.id, spec.name);
+        for (size_t k = 0; k < pedal.parameters.size(); ++k)
+            if (isContinuous(pedal.parameters[k].id))
+                addTarget(controls, info.parameterIds[(int) k], pedal.parameters[k].name);
 
-        expression.addSubMenu(juce::String(pedal.typeName) + " (" + pedal.displayName + ")", controls);
+        expression.addSubMenu(info.typeName + " (" + info.displayName + ")", controls);
     }
 
     menu.addSubMenu("Expression pedal controls", expression);

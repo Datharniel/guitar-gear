@@ -153,10 +153,14 @@ private:
     std::map<juce::String, int> indexById;
     Indices idx {};
     int tempoIndex = -1, tempoFollowsHostIndex = -1;
-    int delayTimeIndex = -1, delaySyncIndex = -1, tapeTimeIndex = -1, tapeSyncIndex = -1;
-    std::array<int, numPedalTypes> pedalOnIndex {};
-    std::array<std::array<int, Pedal::maxParameters>, numPedalTypes> pedalParameterIndex {};
-    std::array<int, numPedalTypes> pedalParameterCount {};
+    struct TappedDelay
+    {
+        int timeIndex = -1, syncIndex = -1;
+    };
+    std::array<TappedDelay, 2 * maxPedalCopies> tappedDelays {}; // every copy of both delays: tap tempo sets those on Free
+    std::array<int, numPedalUnits> pedalOnIndex {}; // by PedalUnit::index()
+    std::array<std::array<int, Pedal::maxParameters>, numPedalUnits> pedalParameterIndex {};
+    std::array<int, numPedalUnits> pedalParameterCount {};
 
     Engine engine;
     SafetyLimiter limiter;

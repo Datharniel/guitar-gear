@@ -74,14 +74,20 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     processor.getEngine().requestLoad(dsg::SlotKind::amp, 1, examples.getChildFile("lstm.nam"));
     processor.getEngine().requestLoad(dsg::SlotKind::amp, 3, juce::File("/no/such/folder/Missing Capture.nam"));
 
-    // The Copycat pedal with a capture in it (the example amp capture stands in for a pedal).
+    // Two Copycats with captures in them (the example amp captures stand in for pedals), and a second overdrive.
     if (page.startsWith("copycat"))
     {
         auto layout = processor.getRig().getBoardLayout();
         layout.place(dsg::PedalType::capture, dsg::PedalZone::pre, 0);
+        layout.place({ dsg::PedalType::capture, 1 }, dsg::PedalZone::pre, 1);
+        layout.place({ dsg::PedalType::overdrive, 1 }, dsg::PedalZone::pre, 4);
         processor.getRig().setBoardLayout(layout);
-        processor.getParameters().getParameter("cap_on")->setValueNotifyingHost(1.0f);
+
+        for (const char* id : { "cap_on", "od_on_2" })
+            processor.getParameters().getParameter(id)->setValueNotifyingHost(1.0f);
+
         processor.getEngine().requestLoad(dsg::SlotKind::pedal, 0, examples.getChildFile("A2.nam"));
+        processor.getEngine().requestLoad(dsg::SlotKind::pedal, 1, examples.getChildFile("lstm.nam"));
     }
 #endif
 

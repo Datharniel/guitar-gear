@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -102,5 +103,65 @@ std::optional<PedalType> pedalTypeFromKey(const juce::String& key);
 
 /** A new, unprepared pedal of this type. */
 std::unique_ptr<Pedal> createPedal(PedalType type);
+
+//==============================================================================
+/** Copies of each pedal a board can hold (milestone 9). Copy 0 is the original. */
+inline constexpr int maxPedalCopies = 3;
+
+/** Every copy of every pedal. */
+inline constexpr int numPedalUnits = numPedalTypes * maxPedalCopies;
+
+/** Version hint of the parameters of copies 2 and 3. */
+inline constexpr int pedalCopiesVersionHint = 4;
+
+/**
+    One pedal on the board: a type and which of its copies. Its index is
+    copy * numPedalTypes + type, so the original (copy 0) has the type's own
+    index and everything saved before milestone 9 keeps its meaning.
+*/
+struct PedalUnit
+{
+    PedalType type = PedalType::compressor;
+    int copy = 0;
+
+    constexpr PedalUnit() = default;
+    constexpr PedalUnit(PedalType t, int c = 0) : type(t), copy(c) {} // NOLINT: a type is its original
+
+    constexpr int index() const noexcept { return copy * numPedalTypes + (int) type; }
+    static constexpr PedalUnit fromIndex(int index) noexcept { return { (PedalType) (index % numPedalTypes), index / numPedalTypes }; }
+
+    constexpr bool operator==(const PedalUnit&) const = default;
+};
+
+/** The names and parameter IDs of one copy. Copy 0 uses the catalog's; copies 2 and 3 add "_2" and "_3". */
+struct PedalUnitInfo
+{
+    PedalUnit unit;
+    juce::String key;         // in preset files: "overdrive", "overdrive_2"
+    juce::String typeName;    // in host parameter names: "Overdrive", "Overdrive 2"
+    juce::String displayName; // on the pedal: "Purr Drive", "Purr Drive 2"
+    juce::String onId;
+    juce::StringArray parameterIds; // in catalog order
+};
+
+/** Indexed by PedalUnit::index(). */
+const PedalUnitInfo& unitInfo(PedalUnit unit);
+
+/** "od_drive" for copy 0, "od_drive_2" for copy 1, "od_drive_3" for copy 2. */
+juce::String copyParameterId(const char* baseId, int copy);
+
+std::optional<PedalUnit> pedalUnitFromKey(const juce::String& key);
+
+/** The unit and control index (-1 for the on switch) of a pedal parameter ID, if it is one. */
+struct PedalParameterRef
+{
+    PedalUnit unit;
+    int control = -1;
+};
+
+std::optional<PedalParameterRef> findPedalParameter(const juce::String& parameterId);
+
+/** Sets every switch (off) and control (catalog default) of every copy of every pedal. */
+void addPedalDefaults(std::map<juce::String, float>& values);
 
 } // namespace dsg

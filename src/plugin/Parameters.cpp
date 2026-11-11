@@ -66,11 +66,12 @@ juce::String valueText(PedalParameterSpec::Unit unit, float value)
     return juce::String(value);
 }
 
-std::unique_ptr<juce::RangedAudioParameter> pedalParameter(const PedalDescriptor& pedal, const PedalParameterSpec& spec)
+std::unique_ptr<juce::RangedAudioParameter> pedalParameter(const PedalUnitInfo& info, int control, int versionHint)
 {
     using Kind = PedalParameterSpec::Kind;
-    const juce::ParameterID parameterId { spec.id, pedal.versionHint };
-    const auto name = juce::String(pedal.typeName) + " " + spec.name;
+    const auto& spec = describe(info.unit.type).parameters[(size_t) control];
+    const juce::ParameterID parameterId { info.parameterIds[control], versionHint };
+    const auto name = info.typeName + " " + spec.name;
 
     if (spec.kind == Kind::toggle)
         return std::make_unique<juce::AudioParameterBool>(parameterId, name, spec.defaultValue > 0.5f);
@@ -150,18 +151,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     // Pedals: an on/off switch and the controls of each, in catalog order. Pedals added later go at the
     // end of the list (after the tuner), so the hosts' parameter order of older projects never shifts.
-    const auto addPedal = [&layout](const PedalDescriptor& pedal)
+    const auto addPedal = [&layout](PedalUnit unit)
     {
-        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pedal.onId, pedal.versionHint },
-                                                              juce::String(pedal.typeName) + " On", false));
+        const auto& info = unitInfo(unit);
+        const int versionHint = unit.copy == 0 ? describe(unit.type).versionHint : pedalCopiesVersionHint;
+        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { info.onId, versionHint },
+                                                              info.typeName + " On", false));
 
-        for (const auto& spec : pedal.parameters)
-            layout.add(pedalParameter(pedal, spec));
+        for (int k = 0; k < info.parameterIds.size(); ++k)
+            layout.add(pedalParameter(info, k, versionHint));
     };
 
     for (const auto& pedal : pedalCatalog())
         if (pedal.versionHint <= pedalsVersion)
-            addPedal(pedal);
+            addPedal(pedal.type);
 
     // Tempo
     layout.add(std::make_unique<Float>(juce::ParameterID { id::tempo, pedalsVersion }, "Tempo",
@@ -180,14 +183,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     // Milestone 7 pedals.
     for (const auto& pedal : pedalCatalog())
         if (pedal.versionHint > pedalsVersion)
-            addPedal(pedal);
+            addPedal(pedal.type);
+
+    // Milestone 9: the second and third copy of every pedal, in catalog order.
+    for (int copy = 1; copy < maxPedalCopies; ++copy)
+        for (const auto& pedal : pedalCatalog())
+            addPedal({ pedal.type, copy });
 
     return layout;
 }
 
 Scope scopeOf(const juce::String& parameterId)
 {
-    if (sceneParameterIds().contains(parameterId))
+    if (findPedalParameter(parameterId) || sceneParameterIds().contains(parameterId))
         return Scope::scene;
 
     if (presetParameterIds().contains(parameterId))
@@ -206,13 +214,12 @@ const juce::StringArray& sceneParameterIds()
             id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
         };
 
-        // Every pedal switch and control changes with the scene.
-        for (const auto& pedal : pedalCatalog())
+        // Every pedal switch and control, of every copy, changes with the scene.
+        for (int u = 0; u < numPedalUnits; ++u)
         {
-            result.add(pedal.onId);
-
-            for (const auto& spec : pedal.parameters)
-                result.add(spec.id);
+            const auto& info = unitInfo(PedalUnit::fromIndex(u));
+            result.add(info.onId);
+            result.addArray(info.parameterIds);
         }
 
         return result;

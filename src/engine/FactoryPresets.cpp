@@ -30,13 +30,7 @@ Scene scene(const char* name, Values changes)
         { id::cabLevel, 0.0f },
     };
 
-    for (const auto& pedal : pedalCatalog())
-    {
-        v[pedal.onId] = 0.0f;
-
-        for (const auto& spec : pedal.parameters)
-            v[spec.id] = spec.defaultValue;
-    }
+    addPedalDefaults(v);
 
     for (const auto& [key, value] : changes)
     {
@@ -71,10 +65,10 @@ Preset rig(const char* name, int number, std::array<SlotFile, Preset::numSlots> 
     BoardLayout layout;
 
     for (auto t : pre)
-        layout.place(t, PedalZone::pre, numPedalTypes);
+        layout.place(t, PedalZone::pre, numPedalUnits);
 
     for (auto t : post)
-        layout.place(t, PedalZone::post, numPedalTypes);
+        layout.place(t, PedalZone::post, numPedalUnits);
 
     p.pedalboard = layout.toVar();
     return p;

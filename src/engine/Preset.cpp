@@ -112,11 +112,18 @@ juce::String Preset::toJson() const
     root->setProperty("amps", ampArray);
     root->setProperty("cabs", cabArray);
 
-    if (! capture.isEmpty())
-        root->setProperty("capture", slotToVar(capture));
+    // "capture" and "space" for the first copy (as before milestone 9), then "capture_2", "space_3"...
+    for (int copy = 0; copy < numPedalCopies; ++copy)
+    {
+        const auto suffix = copy == 0 ? juce::String() : "_" + juce::String(copy + 1);
 
-    if (! space.isEmpty())
-        root->setProperty("space", slotToVar(space));
+        if (! capture[(size_t) copy].isEmpty())
+            root->setProperty("capture" + suffix, slotToVar(capture[(size_t) copy]));
+
+        if (! space[(size_t) copy].isEmpty())
+            root->setProperty("space" + suffix, slotToVar(space[(size_t) copy]));
+    }
+
     root->setProperty("pedalboard", pedalboard.isVoid() ? juce::var(juce::Array<juce::var>()) : pedalboard);
 
     return juce::JSON::toString(juce::var(root.release()), false);
@@ -177,15 +184,23 @@ PresetParseResult Preset::fromJson(const juce::String& json)
     readSlots(root.getProperty("amps", {}), preset.amps);
     readSlots(root.getProperty("cabs", {}), preset.cabs);
 
-    if (root.hasProperty("capture"))
-        preset.capture = slotFromVar(root.getProperty("capture", {}));
+    for (int copy = 0; copy < numPedalCopies; ++copy)
+    {
+        const auto suffix = copy == 0 ? juce::String() : "_" + juce::String(copy + 1);
+        const juce::Identifier captureKey { "capture" + suffix }, spaceKey { "space" + suffix };
 
-    if (root.hasProperty("space"))
-        preset.space = slotFromVar(root.getProperty("space", {}));
+        if (root.hasProperty(captureKey))
+            preset.capture[(size_t) copy] = slotFromVar(root.getProperty(captureKey, {}));
+
+        if (root.hasProperty(spaceKey))
+            preset.space[(size_t) copy] = slotFromVar(root.getProperty(spaceKey, {}));
+    }
 
     result.preset = std::move(preset);
     return result;
 }
+
+static_assert(Preset::numPedalCopies == maxPedalCopies);
 
 Preset Preset::starterRig()
 {
@@ -197,13 +212,7 @@ Preset Preset::starterRig()
     // Every pedal at its defaults (off), then the scene's own pedal settings.
     const auto with = [](std::map<juce::String, float> sceneMap, std::initializer_list<std::pair<const char*, float>> pedals)
     {
-        for (const auto& pedal : pedalCatalog())
-        {
-            sceneMap[pedal.onId] = 0.0f;
-
-            for (const auto& spec : pedal.parameters)
-                sceneMap[spec.id] = spec.defaultValue;
-        }
+        addPedalDefaults(sceneMap);
 
         for (const auto& [id, value] : pedals)
             sceneMap[id] = value;
@@ -236,11 +245,11 @@ Preset Preset::starterRig()
 
     // Only the pedals the scenes use; the others are one "Add pedal" away.
     BoardLayout layout;
-    layout.place(PedalType::compressor, PedalZone::pre, numPedalTypes);
-    layout.place(PedalType::overdrive, PedalZone::pre, numPedalTypes);
-    layout.place(PedalType::chorus, PedalZone::post, numPedalTypes);
-    layout.place(PedalType::digitalDelay, PedalZone::post, numPedalTypes);
-    layout.place(PedalType::reverb, PedalZone::post, numPedalTypes);
+    layout.place(PedalType::compressor, PedalZone::pre, numPedalUnits);
+    layout.place(PedalType::overdrive, PedalZone::pre, numPedalUnits);
+    layout.place(PedalType::chorus, PedalZone::post, numPedalUnits);
+    layout.place(PedalType::digitalDelay, PedalZone::post, numPedalUnits);
+    layout.place(PedalType::reverb, PedalZone::post, numPedalUnits);
     preset.pedalboard = layout.toVar();
     return preset;
 }

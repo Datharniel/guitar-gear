@@ -316,6 +316,51 @@ TEST_CASE("The pedal layout belongs to the preset: unsaved changes, save, and th
     REQUIRE(restored.processor.getRig().isLayoutModified()); // still unsaved, as it was in the project
 }
 
+TEST_CASE("Pedal copies: each scene keeps each copy's settings, and presets and the project keep the copies", "[scenes][preset][pedals][copies]")
+{
+    juce::MemoryBlock saved;
+
+    {
+        Rig rig;
+        auto& r = rig.processor.getRig();
+        auto layout = r.getBoardLayout();
+        layout.place(dsg::PedalType::overdrive, dsg::PedalZone::pre, 0);
+        layout.place({ dsg::PedalType::overdrive, 1 }, dsg::PedalZone::pre, 1);
+        r.setBoardLayout(layout);
+
+        // Scene 1: both copies on, with different drives.
+        rig.setPlain("od_on", 1.0f);
+        rig.setPlain("od_drive", 2.0f);
+        rig.setPlain("od_on_2", 1.0f);
+        rig.setPlain("od_drive_2", 8.0f);
+        juce::String error;
+        REQUIRE(r.saveAsNew("Copies Test", error)); // stores the active scene (1)
+
+        r.selectScene(1);
+        rig.processor.updateFromEngine();
+        REQUIRE(rig.plain("od_on_2") == 0.0f); // scene 2 never switched the copy on
+
+        r.selectScene(0);
+        rig.processor.updateFromEngine();
+        REQUIRE(rig.plain("od_drive") == Catch::Approx(2.0f));
+        REQUIRE(rig.plain("od_drive_2") == Catch::Approx(8.0f));
+        REQUIRE(rig.plain("od_on_2") == 1.0f);
+
+        const auto stored = dsg::Preset::fromJson(r.getPresetFile().loadFileAsString()).preset;
+        REQUIRE(stored->scenes[0].values.at("od_drive_2") == Catch::Approx(8.0f));
+        REQUIRE(dsg::BoardLayout::fromVar(stored->pedalboard).contains({ dsg::PedalType::overdrive, 1 }));
+        r.getPresetFile().deleteFile();
+
+        rig.processor.getStateInformation(saved);
+    }
+
+    Rig restored;
+    restored.processor.setStateInformation(saved.getData(), (int) saved.getSize());
+    restored.processor.updateFromEngine();
+    REQUIRE(restored.processor.getRig().getBoardLayout().contains({ dsg::PedalType::overdrive, 1 }));
+    REQUIRE(restored.plain("od_drive_2") == Catch::Approx(8.0f));
+}
+
 TEST_CASE("Latency is reported only when a scene uses an oversampled pedal", "[scenes][pedals]")
 {
     Rig rig;

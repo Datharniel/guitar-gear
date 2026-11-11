@@ -102,7 +102,7 @@ int main(int argc, char** argv)
 
     settings.pedals.set("geq_800", 3.0f);
     settings.pedals.set("geq_3200", -2.0f);
-    engine.setLatencyCompensated(1u << (unsigned) dsg::PedalType::overdrive);
+    engine.setLatencyCompensated(dsg::PedalMask().set((size_t) dsg::PedalType::overdrive));
     engine.prepare(rate, block); // takes the compensation at once
 
     std::vector<float> right(block);

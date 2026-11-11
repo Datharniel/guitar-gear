@@ -13,7 +13,7 @@ namespace dsg
 */
 struct SceneTable
 {
-    static constexpr int maxParameters = 256;
+    static constexpr int maxParameters = 640; // 3 copies of every pedal (milestone 9) plus the amp, cab and gate
     static constexpr int numScenes = 8;
 
     int numParameters = 0;

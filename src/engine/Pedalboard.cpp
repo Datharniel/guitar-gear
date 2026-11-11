@@ -21,41 +21,64 @@ BoardLayout BoardLayout::allPedals()
 
     for (auto type : { PedalType::wah, PedalType::capture, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
                        PedalType::overdrive, PedalType::boost, PedalType::gate })
-        layout.place(type, PedalZone::pre, numPedalTypes);
+        layout.place(type, PedalZone::pre, numPedalUnits);
 
     for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::chorus, PedalType::phaser,
                        PedalType::flanger, PedalType::vibrato, PedalType::tremolo, PedalType::tapeDelay,
                        PedalType::digitalDelay, PedalType::reverb, PedalType::space })
-        layout.place(type, PedalZone::post, numPedalTypes);
+        layout.place(type, PedalZone::post, numPedalUnits);
 
     return layout;
 }
 
-bool BoardLayout::contains(PedalType type) const noexcept
+bool BoardLayout::contains(PedalUnit unit) const noexcept
 {
-    return zoneOf(type).has_value();
+    return zoneOf(unit).has_value();
 }
 
-std::optional<PedalZone> BoardLayout::zoneOf(PedalType type) const noexcept
+std::optional<PedalZone> BoardLayout::zoneOf(PedalUnit unit) const noexcept
 {
+    const auto u = (std::int8_t) unit.index();
+
     for (int i = 0; i < numPre; ++i)
-        if (pre[(size_t) i] == (std::int8_t) type)
+        if (pre[(size_t) i] == u)
             return PedalZone::pre;
 
     for (int i = 0; i < numPost; ++i)
-        if (post[(size_t) i] == (std::int8_t) type)
+        if (post[(size_t) i] == u)
             return PedalZone::post;
 
     return std::nullopt;
 }
 
-void BoardLayout::remove(PedalType type) noexcept
+std::optional<PedalUnit> BoardLayout::freeCopy(PedalType type) const noexcept
 {
-    const auto erase = [type](std::array<std::int8_t, numPedalTypes>& list, int& count)
+    for (int copy = 0; copy < maxPedalCopies; ++copy)
+        if (! contains({ type, copy }))
+            return PedalUnit { type, copy };
+
+    return std::nullopt;
+}
+
+int BoardLayout::countOf(PedalType type) const noexcept
+{
+    int count = 0;
+
+    for (int copy = 0; copy < maxPedalCopies; ++copy)
+        if (contains({ type, copy }))
+            ++count;
+
+    return count;
+}
+
+void BoardLayout::remove(PedalUnit unit) noexcept
+{
+    const auto u = (std::int8_t) unit.index();
+    const auto erase = [u](std::array<std::int8_t, numPedalUnits>& list, int& count)
     {
         for (int i = 0; i < count; ++i)
         {
-            if (list[(size_t) i] == (std::int8_t) type)
+            if (list[(size_t) i] == u)
             {
                 for (int j = i; j < count - 1; ++j)
                     list[(size_t) j] = list[(size_t) j + 1];
@@ -70,9 +93,9 @@ void BoardLayout::remove(PedalType type) noexcept
     erase(post, numPost);
 }
 
-void BoardLayout::place(PedalType type, PedalZone zone, int position) noexcept
+void BoardLayout::place(PedalUnit unit, PedalZone zone, int position) noexcept
 {
-    remove(type);
+    remove(unit);
     auto& list = zone == PedalZone::pre ? pre : post;
     auto& count = zone == PedalZone::pre ? numPre : numPost;
     position = std::clamp(position, 0, count);
@@ -80,7 +103,7 @@ void BoardLayout::place(PedalType type, PedalZone zone, int position) noexcept
     for (int j = count; j > position; --j)
         list[(size_t) j] = list[(size_t) j - 1];
 
-    list[(size_t) position] = (std::int8_t) type;
+    list[(size_t) position] = (std::int8_t) unit.index();
     ++count;
 }
 
@@ -90,8 +113,8 @@ juce::var BoardLayout::toVar() const
     {
         juce::Array<juce::var> result;
 
-        for (auto t : list)
-            result.add(juce::String(describe((PedalType) t).key));
+        for (auto u : list)
+            result.add(unitInfo(PedalUnit::fromIndex(u)).key);
 
         return juce::var(result);
     };
@@ -117,8 +140,8 @@ BoardLayout BoardLayout::fromVar(const juce::var& value)
             continue;
 
         for (const auto& item : *list)
-            if (const auto type = pedalTypeFromKey(item.toString()); type && ! layout.contains(*type))
-                layout.place(*type, zone, numPedalTypes);
+            if (const auto unit = pedalUnitFromKey(item.toString()); unit && ! layout.contains(*unit))
+                layout.place(*unit, zone, numPedalUnits);
     }
 
     return layout;
@@ -137,41 +160,39 @@ Pedalboard::Settings Pedalboard::Settings::defaults()
 {
     Settings settings;
 
-    for (const auto& pedal : pedalCatalog())
+    for (int u = 0; u < numPedalUnits; ++u)
+    {
+        const auto& pedal = describe(PedalUnit::fromIndex(u).type);
+
         for (size_t k = 0; k < pedal.parameters.size(); ++k)
-            settings.values[(size_t) pedal.type][k] = pedal.parameters[k].defaultValue;
+            settings.values[(size_t) u][k] = pedal.parameters[k].defaultValue;
+    }
 
     return settings;
 }
 
 bool Pedalboard::Settings::set(const juce::String& parameterId, float plainValue)
 {
-    for (const auto& pedal : pedalCatalog())
-    {
-        if (parameterId == pedal.onId)
-        {
-            on[(size_t) pedal.type] = plainValue > 0.5f;
-            return true;
-        }
+    const auto ref = findPedalParameter(parameterId);
 
-        for (size_t k = 0; k < pedal.parameters.size(); ++k)
-        {
-            if (parameterId == pedal.parameters[k].id)
-            {
-                values[(size_t) pedal.type][k] = plainValue;
-                return true;
-            }
-        }
-    }
+    if (! ref)
+        return false;
 
-    return false;
+    const auto u = (size_t) ref->unit.index();
+
+    if (ref->control < 0)
+        on[u] = plainValue > 0.5f;
+    else
+        values[u][(size_t) ref->control] = plainValue;
+
+    return true;
 }
 
 //==============================================================================
 Pedalboard::Pedalboard()
 {
-    for (int t = 0; t < numPedalTypes; ++t)
-        pedals[(size_t) t] = createPedal((PedalType) t);
+    for (int u = 0; u < numPedalUnits; ++u)
+        pedals[(size_t) u] = createPedal(PedalUnit::fromIndex(u).type);
 
     requestedLayout = active.layout = BoardLayout::allPedals();
 }
@@ -183,12 +204,12 @@ void Pedalboard::prepare(double newSampleRate, int maxBlockSize)
     sampleRate = newSampleRate;
     maxBlock = maxBlockSize;
 
-    for (int t = 0; t < numPedalTypes; ++t)
+    for (int u = 0; u < numPedalUnits; ++u)
     {
-        auto& p = *pedals[(size_t) t];
+        auto& p = *pedals[(size_t) u];
         p.prepare(sampleRate, maxBlock);
 
-        auto& slot = slots[(size_t) t];
+        auto& slot = slots[(size_t) u];
         slot.mix.prepare(sampleRate, bypassFadeSeconds);
         slot.running = false;
 
@@ -218,7 +239,7 @@ void Pedalboard::setLayout(const BoardLayout& layout)
     states.push({ requestedLayout, requestedMask }); // if full (audio stopped for long), prepare() picks it up
 }
 
-void Pedalboard::setLatencyCompensated(std::uint32_t pedalMask)
+void Pedalboard::setLatencyCompensated(const PedalMask& pedalMask)
 {
     if (pedalMask == requestedMask)
         return;
@@ -232,9 +253,9 @@ int Pedalboard::getLatencySamples() const noexcept
     int total = 0;
 
     for (auto zone : { PedalZone::pre, PedalZone::post })
-        for (auto t : requestedLayout.zone(zone))
-            if ((requestedMask >> (unsigned) t & 1u) != 0)
-                total += pedals[(size_t) t]->getLatencySamples();
+        for (auto u : requestedLayout.zone(zone))
+            if (requestedMask[(size_t) u])
+                total += pedals[(size_t) u]->getLatencySamples();
 
     return total;
 }
@@ -244,18 +265,18 @@ double Pedalboard::getTailSeconds() const noexcept
     double tail = 0.0;
 
     for (auto zone : { PedalZone::pre, PedalZone::post })
-        for (auto t : requestedLayout.zone(zone))
-            tail = std::max(tail, pedals[(size_t) t]->getTailSeconds());
+        for (auto u : requestedLayout.zone(zone))
+            tail = std::max(tail, pedals[(size_t) u]->getTailSeconds());
 
     return tail;
 }
 
 void Pedalboard::reset() noexcept
 {
-    for (int t = 0; t < numPedalTypes; ++t)
+    for (int u = 0; u < numPedalUnits; ++u)
     {
-        pedals[(size_t) t]->reset();
-        slots[(size_t) t].running = false;
+        pedals[(size_t) u]->reset();
+        slots[(size_t) u].running = false;
     }
 }
 
@@ -284,19 +305,18 @@ void Pedalboard::beginBlock() noexcept
 void Pedalboard::applyState(const State& state) noexcept
 {
     // Pedals that join the board, change zone or change compensation start from a clean state.
-    for (int t = 0; t < numPedalTypes; ++t)
+    for (int u = 0; u < numPedalUnits; ++u)
     {
-        const auto type = (PedalType) t;
-        const unsigned bit = 1u << (unsigned) t;
-        const bool moved = state.layout.zoneOf(type) != active.layout.zoneOf(type);
-        const bool compensationChanged = ((state.compensated ^ active.compensated) & bit) != 0;
+        const auto unit = PedalUnit::fromIndex(u);
+        const bool moved = state.layout.zoneOf(unit) != active.layout.zoneOf(unit);
+        const bool compensationChanged = state.compensated[(size_t) u] != active.compensated[(size_t) u];
 
-        if ((moved || compensationChanged) && state.layout.contains(type))
+        if ((moved || compensationChanged) && state.layout.contains(unit))
         {
-            pedals[(size_t) t]->reset();
-            slots[(size_t) t].running = false;
+            pedals[(size_t) u]->reset();
+            slots[(size_t) u].running = false;
 
-            for (auto& line : slots[(size_t) t].dryDelay)
+            for (auto& line : slots[(size_t) u].dryDelay)
                 line.clear();
         }
     }
@@ -336,17 +356,17 @@ void Pedalboard::runZone(PedalZone zone, float* const* channels, int numChannels
 {
     numChannels = std::min(numChannels, Pedal::maxChannels);
 
-    for (auto t : active.layout.zone(zone))
-        runPedal((PedalType) t, channels, numChannels, numSamples, settings, context);
+    for (auto u : active.layout.zone(zone))
+        runPedal(u, channels, numChannels, numSamples, settings, context);
 }
 
-void Pedalboard::runPedal(PedalType type, float* const* channels, int numChannels, int numSamples,
+void Pedalboard::runPedal(int unit, float* const* channels, int numChannels, int numSamples,
                           const Settings& settings, const PedalContext& context) noexcept
 {
-    auto& p = *pedals[(size_t) type];
-    auto& slot = slots[(size_t) type];
-    const bool on = settings.on[(size_t) type];
-    p.setParameters(settings.values[(size_t) type].data());
+    auto& p = *pedals[(size_t) unit];
+    auto& slot = slots[(size_t) unit];
+    const bool on = settings.on[(size_t) unit];
+    p.setParameters(settings.values[(size_t) unit].data());
 
     // Delays and reverb bypass themselves, so their tails ring on.
     if (p.hasTrails())
@@ -362,7 +382,7 @@ void Pedalboard::runPedal(PedalType type, float* const* channels, int numChannel
     slot.mix.setTarget(on ? 1.0f : 0.0f);
     // An uncompensated pedal (not used by the preset, just switched on) plays without the dry delay
     // until the message thread compensates it, a few milliseconds later.
-    const int latency = isCompensated(type) ? p.getLatencySamples() : 0;
+    const int latency = isCompensated(unit) ? p.getLatencySamples() : 0;
 
     if (! slot.mix.isMoving() && slot.mix.get() <= 0.0f)
     {

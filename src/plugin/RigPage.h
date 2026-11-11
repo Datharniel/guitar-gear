@@ -20,7 +20,7 @@ public:
     PedalShelf(PluginProcessor& processor, PedalZone zone);
 
     void refresh();
-    void showPedal(PedalType type);
+    void showPedal(PedalUnit unit);
     void resized() override;
     void paint(juce::Graphics& g) override;
 
@@ -30,6 +30,9 @@ public:
 private:
     void rebuild();
     void showCaptureMenu(PedalComponent& pedal);
+
+    /** Puts the next free copy of the pedal's type right after it, with its settings (and file). */
+    void duplicate(PedalUnit source);
     std::unique_ptr<juce::FileChooser> chooser;
 
     PluginProcessor& processor;
@@ -103,7 +106,7 @@ public:
     std::function<void(SlotKind, int, int)> onTone3000;
 
     void refresh();
-    void show(ChainStrip::Section section, std::optional<PedalType> pedal = std::nullopt);
+    void show(ChainStrip::Section section, std::optional<PedalUnit> pedal = std::nullopt);
     void resized() override;
 
 private:

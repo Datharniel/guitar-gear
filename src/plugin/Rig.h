@@ -145,13 +145,13 @@ private:
     t3k::Library tone3000Library;
     std::unique_ptr<juce::SharedResourcePointer<t3k::Service>> tone3000;
     std::array<Recovery, Preset::numSlots> ampRecovery, cabRecovery;
-    Recovery captureRecovery, spaceRecovery;
+    std::array<Recovery, maxPedalCopies> captureRecovery, spaceRecovery;
 
     /** Points slots with TONE3000 ids at the model in this computer's library (or at a path that downloads it). */
     void resolveSlotFiles();
     Recovery& recoveryFor(SlotKind kind, int slot)
     {
-        return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery : spaceRecovery;
+        return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery[(size_t) slot] : spaceRecovery[(size_t) slot];
     }
     std::shared_ptr<int> recoveryGeneration = std::make_shared<int>(0); // a newer preset cancels older recoveries
     bool recoveryChanged = false;

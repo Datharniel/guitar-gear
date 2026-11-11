@@ -10,8 +10,8 @@
 namespace dsg
 {
 
-PedalComponent::PedalComponent(PluginProcessor& processorToUse, PedalType pedalType)
-    : processor(processorToUse), type(pedalType), controls(ui::controlsFor(pedalType))
+PedalComponent::PedalComponent(PluginProcessor& processorToUse, PedalUnit pedalUnit)
+    : processor(processorToUse), unit(pedalUnit), type(pedalUnit.type), controls(ui::controlsFor(pedalUnit))
 {
     setRepaintsOnMouseActivity(false);
     refresh();
@@ -20,28 +20,29 @@ PedalComponent::PedalComponent(PluginProcessor& processorToUse, PedalType pedalT
 ui::PedalLook PedalComponent::currentLook() const
 {
     const auto& descriptor = describe(type);
+    const auto& info = unitInfo(unit);
     std::vector<float> values;
 
-    for (const auto& spec : descriptor.parameters)
+    for (size_t k = 0; k < descriptor.parameters.size(); ++k)
     {
-        const auto* value = processor.getParameters().getRawParameterValue(spec.id);
-        values.push_back(value != nullptr ? value->load() : spec.defaultValue);
+        const auto* value = processor.getParameters().getRawParameterValue(info.parameterIds[(int) k]);
+        values.push_back(value != nullptr ? value->load() : descriptor.parameters[k].defaultValue);
     }
 
-    const auto* on = processor.getParameters().getRawParameterValue(descriptor.onId);
-    return ui::lookFor(type, values.data(), on != nullptr && on->load() > 0.5f);
+    const auto* on = processor.getParameters().getRawParameterValue(info.onId);
+    return ui::lookFor(unit, values.data(), on != nullptr && on->load() > 0.5f);
 }
 
 void PedalComponent::refresh()
 {
     std::vector<float> values;
-    const auto& descriptor = describe(type);
+    const auto& info = unitInfo(unit);
 
-    for (const auto& spec : descriptor.parameters)
-        if (const auto* value = processor.getParameters().getRawParameterValue(spec.id))
+    for (const auto& id : info.parameterIds)
+        if (const auto* value = processor.getParameters().getRawParameterValue(id))
             values.push_back(value->load());
 
-    if (const auto* on = processor.getParameters().getRawParameterValue(descriptor.onId))
+    if (const auto* on = processor.getParameters().getRawParameterValue(info.onId))
         values.push_back(on->load());
 
     const auto screen = hasScreen() ? captureScreen() : Screen {};
@@ -59,8 +60,8 @@ PedalComponent::Screen PedalComponent::captureScreen() const
 {
     using State = Engine::SlotStatus::State;
     const auto kind = fileKind();
-    const auto status = processor.getEngine().getSlotStatus(kind, 0);
-    const auto recovery = processor.getRig().getRecovery(kind, 0);
+    const auto status = processor.getEngine().getSlotStatus(kind, unit.copy);
+    const auto recovery = processor.getRig().getRecovery(kind, unit.copy);
 
     // The model's name from the file: "382641 EVH 5153S Red.nam" -> "EVH 5153S Red" (TONE3000 files start with the model id).
     const auto nameOf = [](const juce::File& file)
@@ -159,7 +160,7 @@ void PedalComponent::fileDragExit(const juce::StringArray&)
 void PedalComponent::filesDropped(const juce::StringArray& files, int, int)
 {
     dropHover = false;
-    processor.getEngine().requestLoad(fileKind(), 0, juce::File(files[0]));
+    processor.getEngine().requestLoad(fileKind(), unit.copy, juce::File(files[0]));
     refresh();
     repaint();
 }

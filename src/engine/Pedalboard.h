@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,9 +22,14 @@ namespace dsg
     preset, not automatable. Plain data, so it can cross to the audio thread
     through a lock-free queue.
 */
+/** One bit per pedal unit (PedalUnit::index()). */
+using PedalMask = std::bitset<numPedalUnits>;
+
 struct BoardLayout
 {
-    std::array<std::int8_t, numPedalTypes> pre {}, post {};
+    static_assert(numPedalUnits <= 127, "units are stored as int8");
+
+    std::array<std::int8_t, numPedalUnits> pre {}, post {}; // unit indices
     int numPre = 0, numPost = 0;
 
     /** What a new preset starts with: no pedals (the player picks the ones he wants). */
@@ -32,12 +38,18 @@ struct BoardLayout
     /** Every pedal in its default zone and order (the engine's own default, tools and tests). */
     static BoardLayout allPedals();
 
-    bool contains(PedalType type) const noexcept;
-    std::optional<PedalZone> zoneOf(PedalType type) const noexcept;
+    bool contains(PedalUnit unit) const noexcept;
+    std::optional<PedalZone> zoneOf(PedalUnit unit) const noexcept;
 
     /** Removes the pedal if present, then inserts it into `zone` at `position` (clamped). */
-    void place(PedalType type, PedalZone zone, int position) noexcept;
-    void remove(PedalType type) noexcept;
+    void place(PedalUnit unit, PedalZone zone, int position) noexcept;
+    void remove(PedalUnit unit) noexcept;
+
+    /** The first copy of `type` not on the board, if any is left. */
+    std::optional<PedalUnit> freeCopy(PedalType type) const noexcept;
+
+    /** How many copies of `type` are on the board. */
+    int countOf(PedalType type) const noexcept;
 
     std::span<const std::int8_t> zone(PedalZone z) const noexcept
     {
@@ -45,7 +57,7 @@ struct BoardLayout
                                    : std::span<const std::int8_t>(post.data(), (size_t) numPost);
     }
 
-    /** {"pre": ["wah", ...], "post": [...]} for presets. */
+    /** {"pre": ["wah", "overdrive", "overdrive_2", ...], "post": [...]} for presets. */
     juce::var toVar() const;
 
     /** Unknown names are skipped; a void or malformed value gives the default (empty) layout. */
@@ -74,13 +86,13 @@ class Pedalboard
 public:
     struct Settings
     {
-        std::array<std::array<float, Pedal::maxParameters>, numPedalTypes> values {};
-        std::array<bool, numPedalTypes> on {};
+        std::array<std::array<float, Pedal::maxParameters>, numPedalUnits> values {}; // by unit index
+        std::array<bool, numPedalUnits> on {};
 
         /** Every control at its catalog default, every pedal off. */
         static Settings defaults();
 
-        /** Sets one control by parameter ID ("od_drive") or a switch by its ID ("od_on"). False if unknown. */
+        /** Sets one control by parameter ID ("od_drive", "od_drive_2") or a switch ("od_on"). False if unknown. */
         bool set(const juce::String& parameterId, float plainValue);
     };
 
@@ -94,18 +106,18 @@ public:
     const BoardLayout& getLayout() const noexcept { return requestedLayout; }
 
     /**
-        Message thread. Bit t set = pedal type t is in use (on in some scene, or on now), so its
+        Message thread. Bit u set = pedal unit u is in use (on in some scene, or on now), so its
         latency is compensated and reported. A pedal with latency that is never used costs no
         latency at all; changing the set fades like a layout change.
     */
-    void setLatencyCompensated(std::uint32_t pedalMask);
-    std::uint32_t getLatencyCompensated() const noexcept { return requestedMask; }
+    void setLatencyCompensated(const PedalMask& pedalMask);
+    const PedalMask& getLatencyCompensated() const noexcept { return requestedMask; }
 
     /** Latency the requested layout adds: the latencies of its compensated pedals. Message thread. */
     int getLatencySamples() const noexcept;
 
-    /** Latency of one pedal type (after prepare()). */
-    int getPedalLatency(PedalType type) const noexcept { return pedals[(size_t) type]->getLatencySamples(); }
+    /** Latency of one pedal (after prepare()). */
+    int getPedalLatency(PedalUnit unit) const noexcept { return pedals[(size_t) unit.index()]->getLatencySamples(); }
 
     /** Longest tail of the pedals on the requested layout, in seconds. */
     double getTailSeconds() const noexcept;
@@ -122,24 +134,24 @@ public:
 
     void reset() noexcept;
 
-    /** For tests: the pedal instance of a type. */
-    Pedal& pedal(PedalType type) noexcept { return *pedals[(size_t) type]; }
+    /** For tests: one pedal instance. */
+    Pedal& pedal(PedalUnit unit) noexcept { return *pedals[(size_t) unit.index()]; }
 
-    /** The Copycat's model (see Pedal::installCapture and the related calls). */
-    NamModel* installCapture(NamModel* model) noexcept { return pedals[(size_t) PedalType::capture]->installCapture(model); }
-    NamModel* popCaptureDisposal() noexcept { return pedals[(size_t) PedalType::capture]->popCaptureDisposal(); }
-    NamModel* getCapture() const noexcept { return pedals[(size_t) PedalType::capture]->getCapture(); }
-    bool takeCaptureFailed() noexcept { return pedals[(size_t) PedalType::capture]->takeCaptureFailed(); }
+    /** A Copycat's model (see Pedal::installCapture and the related calls). `copy` is 0 to maxPedalCopies - 1. */
+    NamModel* installCapture(int copy, NamModel* model) noexcept { return capturePedal(copy).installCapture(model); }
+    NamModel* popCaptureDisposal(int copy) noexcept { return capturePedal(copy).popCaptureDisposal(); }
+    NamModel* getCapture(int copy) const noexcept { return pedals[(size_t) PedalUnit(PedalType::capture, copy).index()]->getCapture(); }
+    bool takeCaptureFailed(int copy) noexcept { return capturePedal(copy).takeCaptureFailed(); }
 
-    /** The Space pedal's room IR (see Pedal::installSpace). */
-    void installSpace(CabImpulse& impulse) noexcept { pedals[(size_t) PedalType::space]->installSpace(impulse); }
-    void clearSpace() noexcept { pedals[(size_t) PedalType::space]->clearSpace(); }
+    /** A Space pedal's room IR (see Pedal::installSpace). */
+    void installSpace(int copy, CabImpulse& impulse) noexcept { pedal({ PedalType::space, copy }).installSpace(impulse); }
+    void clearSpace(int copy) noexcept { pedal({ PedalType::space, copy }).clearSpace(); }
 
 private:
     struct State
     {
         BoardLayout layout;
-        std::uint32_t compensated = 0;
+        PedalMask compensated;
     };
 
     struct Slot
@@ -151,17 +163,18 @@ private:
 
     void runZone(PedalZone zone, float* const* channels, int numChannels, int numSamples, const Settings& settings,
                  const PedalContext& context) noexcept;
-    void runPedal(PedalType type, float* const* channels, int numChannels, int numSamples, const Settings& settings,
+    void runPedal(int unit, float* const* channels, int numChannels, int numSamples, const Settings& settings,
                   const PedalContext& context) noexcept;
     void applyState(const State& state) noexcept;
-    bool isCompensated(PedalType type) const noexcept { return (active.compensated >> (unsigned) type & 1u) != 0; }
+    bool isCompensated(int unit) const noexcept { return active.compensated[(size_t) unit]; }
+    Pedal& capturePedal(int copy) noexcept { return pedal({ PedalType::capture, copy }); }
 
-    std::array<std::unique_ptr<Pedal>, numPedalTypes> pedals;
-    std::array<Slot, numPedalTypes> slots;
+    std::array<std::unique_ptr<Pedal>, numPedalUnits> pedals; // by unit index
+    std::array<Slot, numPedalUnits> slots;
     std::array<std::vector<float>, Pedal::maxChannels> dry;
 
     BoardLayout requestedLayout; // message thread
-    std::uint32_t requestedMask = 0;
+    PedalMask requestedMask;
     State active;                // audio thread
     SpscQueue<State, 8> states;
     std::optional<State> pending; // audio thread: waiting for the fade-out

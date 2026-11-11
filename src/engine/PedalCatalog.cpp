@@ -5,6 +5,8 @@
 
 #include "dsp/pedals/Pedals.h"
 
+#include <map>
+
 namespace dsg
 {
 
@@ -258,6 +260,97 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
     }
 
     return nullptr;
+}
+
+//==============================================================================
+juce::String copyParameterId(const char* baseId, int copy)
+{
+    return copy == 0 ? juce::String(baseId) : juce::String(baseId) + "_" + juce::String(copy + 1);
+}
+
+namespace
+{
+const std::array<PedalUnitInfo, numPedalUnits>& unitTable()
+{
+    static const auto table = []
+    {
+        std::array<PedalUnitInfo, numPedalUnits> result;
+
+        for (int i = 0; i < numPedalUnits; ++i)
+        {
+            const auto unit = PedalUnit::fromIndex(i);
+            const auto& d = describe(unit.type);
+            const auto suffix = unit.copy == 0 ? juce::String() : " " + juce::String(unit.copy + 1);
+            auto& info = result[(size_t) i];
+            info.unit = unit;
+            info.key = unit.copy == 0 ? juce::String(d.key) : juce::String(d.key) + "_" + juce::String(unit.copy + 1);
+            info.typeName = juce::String(d.typeName) + suffix;
+            info.displayName = juce::String(d.displayName) + suffix;
+            info.onId = copyParameterId(d.onId, unit.copy);
+
+            for (const auto& spec : d.parameters)
+                info.parameterIds.add(copyParameterId(spec.id, unit.copy));
+        }
+
+        return result;
+    }();
+    return table;
+}
+
+const std::map<juce::String, PedalParameterRef>& parameterTable()
+{
+    static const auto table = []
+    {
+        std::map<juce::String, PedalParameterRef> result;
+
+        for (const auto& info : unitTable())
+        {
+            result[info.onId] = { info.unit, -1 };
+
+            for (int k = 0; k < info.parameterIds.size(); ++k)
+                result[info.parameterIds[k]] = { info.unit, k };
+        }
+
+        return result;
+    }();
+    return table;
+}
+} // namespace
+
+const PedalUnitInfo& unitInfo(PedalUnit unit)
+{
+    return unitTable()[(size_t) unit.index()];
+}
+
+std::optional<PedalUnit> pedalUnitFromKey(const juce::String& key)
+{
+    for (const auto& info : unitTable())
+        if (key == info.key)
+            return info.unit;
+
+    return std::nullopt;
+}
+
+void addPedalDefaults(std::map<juce::String, float>& values)
+{
+    for (const auto& info : unitTable())
+    {
+        const auto& pedal = describe(info.unit.type);
+        values[info.onId] = 0.0f;
+
+        for (size_t k = 0; k < pedal.parameters.size(); ++k)
+            values[info.parameterIds[(int) k]] = pedal.parameters[k].defaultValue;
+    }
+}
+
+std::optional<PedalParameterRef> findPedalParameter(const juce::String& parameterId)
+{
+    const auto& table = parameterTable();
+
+    if (const auto it = table.find(parameterId); it != table.end())
+        return it->second;
+
+    return std::nullopt;
 }
 
 } // namespace dsg

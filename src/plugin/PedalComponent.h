@@ -28,9 +28,10 @@ class PedalComponent final : public juce::Component,
                               public juce::FileDragAndDropTarget
 {
 public:
-    PedalComponent(PluginProcessor& processor, PedalType type);
+    PedalComponent(PluginProcessor& processor, PedalUnit unit);
 
-    PedalType getType() const noexcept { return type; }
+    PedalType getType() const noexcept { return unit.type; }
+    PedalUnit getUnit() const noexcept { return unit; }
 
     /** Room on the right and below for the pedal's cast shadow, as fractions of the pedal's size. */
     static constexpr float shadowRight = 0.2f, shadowBelow = 0.1f;
@@ -101,7 +102,8 @@ private:
     juce::RangedAudioParameter* parameterFor(Hit hit) const;
 
     PluginProcessor& processor;
-    PedalType type;
+    PedalUnit unit;
+    PedalType type; // unit.type
     ui::PedalControls controls;
 
     std::vector<float> lastValues;

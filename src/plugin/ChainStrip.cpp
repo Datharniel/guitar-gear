@@ -17,7 +17,7 @@ constexpr float blockWidth = 118.0f;
 constexpr float endWidth = 40.0f;
 constexpr float addWidth = 30.0f;
 
-bool isOn(PluginProcessor& p, const char* id)
+bool isOn(PluginProcessor& p, const juce::String& id)
 {
     const auto* v = p.getParameters().getRawParameterValue(id);
     return v != nullptr && v->load() > 0.5f;
@@ -41,8 +41,8 @@ void ChainStrip::refresh()
     // A cheap fingerprint of what the strip shows: layout, switches, slots.
     juce::uint32 state = 0;
 
-    for (const auto& d : pedalCatalog())
-        state = state * 31u + (isOn(processor, d.onId) ? 1u : 0u);
+    for (int u = 0; u < numPedalUnits; ++u)
+        state = state * 31u + (isOn(processor, unitInfo(PedalUnit::fromIndex(u)).onId) ? 1u : 0u);
 
     for (const auto* id : { params::id::ampSlot, params::id::cabSlot, params::id::cabOn })
         state = state * 31u + (juce::uint32) juce::roundToInt(processor.getParameters().getRawParameterValue(id)->load() + 1.0f);
@@ -81,25 +81,25 @@ std::vector<ChainStrip::Item> ChainStrip::layoutItems() const
     const float fixed = 2.0f * endWidth + 2.0f * blockWidth + 2.0f * addWidth + gap * (float) (pedals + 7) + 54.0f; // 54: bin room
     const float chip = juce::jlimit(30.0f, 64.0f, pedals > 0 ? (area.getWidth() - fixed) / (float) pedals : 64.0f);
     float x = area.getX();
-    const auto add = [&](Item::Kind kind, float width, PedalType type = PedalType::compressor, PedalZone zone = PedalZone::pre)
+    const auto add = [&](Item::Kind kind, float width, PedalUnit unit = {}, PedalZone zone = PedalZone::pre)
     {
-        items.push_back({ kind, { x, area.getY(), width, area.getHeight() }, type, zone });
+        items.push_back({ kind, { x, area.getY(), width, area.getHeight() }, unit, zone });
         x += width + gap;
     };
 
     add(Item::Kind::input, endWidth);
 
     for (auto t : pre)
-        add(Item::Kind::pedal, chip, (PedalType) t, PedalZone::pre);
+        add(Item::Kind::pedal, chip, PedalUnit::fromIndex(t), PedalZone::pre);
 
-    add(Item::Kind::addPre, addWidth, PedalType::compressor, PedalZone::pre);
+    add(Item::Kind::addPre, addWidth, {}, PedalZone::pre);
     add(Item::Kind::amp, blockWidth);
     add(Item::Kind::cab, blockWidth);
 
     for (auto t : post)
-        add(Item::Kind::pedal, chip, (PedalType) t, PedalZone::post);
+        add(Item::Kind::pedal, chip, PedalUnit::fromIndex(t), PedalZone::post);
 
-    add(Item::Kind::addPost, addWidth, PedalType::compressor, PedalZone::post);
+    add(Item::Kind::addPost, addWidth, {}, PedalZone::post);
     add(Item::Kind::output, endWidth);
     return items;
 }
@@ -175,7 +175,7 @@ void ChainStrip::paint(juce::Graphics& g)
 
             case Item::Kind::pedal:
             {
-                const auto look = ui::lookFor(item.pedal, nullptr, isOn(processor, describe(item.pedal).onId));
+                const auto look = ui::lookFor(item.pedal, nullptr, isOn(processor, unitInfo(item.pedal).onId));
                 const auto chip = r.reduced(0.0f, 4.0f);
                 g.setColour(juce::Colours::black.withAlpha(0.35f));
                 g.fillRoundedRectangle(chip.translated(1.5f, 2.5f), 7.0f);
@@ -306,7 +306,7 @@ void ChainStrip::mouseDrag(const juce::MouseEvent& e)
     repaint();
     const auto chip = pressed->bounds.toNearestInt();
     auto image = createComponentSnapshot(chip, true, 1.0f);
-    startDragging(juce::var((int) *pressedPedal), this, juce::ScaledImage(image), true);
+    startDragging(juce::var(pressedPedal->index()), this, juce::ScaledImage(image), true);
 }
 
 void ChainStrip::mouseUp(const juce::MouseEvent& e)
@@ -348,17 +348,20 @@ void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
     menu.addSectionHeader(zone == PedalZone::pre ? "Add before the amp" : "Add after the cab");
     bool any = false;
 
+    // Every pedal with a copy left; a second or third copy shows its number.
     for (const auto& d : pedalCatalog())
     {
-        if (layout.contains(d.type))
+        const auto copy = layout.freeCopy(d.type);
+
+        if (! copy)
             continue;
 
-        menu.addItem((int) d.type + 1, juce::String(d.displayName) + "  (" + d.typeName + ")");
+        menu.addItem(copy->index() + 1, unitInfo(*copy).displayName + "  (" + d.typeName + ")");
         any = true;
     }
 
     if (! any)
-        menu.addItem(-1, "Every pedal is on the board", false);
+        menu.addItem(-1, "Every pedal is on the board " + juce::String(maxPedalCopies) + " times", false);
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(near.toNearestInt())),
                        [safe = juce::Component::SafePointer<ChainStrip>(this), zone](int result)
@@ -366,9 +369,9 @@ void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
         if (safe == nullptr || result <= 0)
             return;
 
-        const auto type = (PedalType) (result - 1);
+        const auto type = PedalUnit::fromIndex(result - 1);
         auto updated = safe->processor.getRig().getBoardLayout();
-        updated.place(type, zone, numPedalTypes);
+        updated.place(type, zone, numPedalUnits);
         safe->processor.getRig().setBoardLayout(updated);
         safe->refresh();
 
@@ -377,7 +380,7 @@ void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
     });
 }
 
-std::pair<PedalZone, int> ChainStrip::dropPosition(juce::Point<float> p, PedalType dragged) const
+std::pair<PedalZone, int> ChainStrip::dropPosition(juce::Point<float> p, PedalUnit dragged) const
 {
     const auto items = layoutItems();
     float ampX = 0.0f;
@@ -411,7 +414,7 @@ void ChainStrip::itemDragMove(const SourceDetails& details)
     dropAt = details.localPosition.toFloat();
     binHover = binArea().contains(dropAt);
     dropHover = ! binHover;
-    pressedPedal = (PedalType) (int) details.description;
+    pressedPedal = PedalUnit::fromIndex((int) details.description);
     dragging = true;
     repaint();
 }
@@ -424,7 +427,7 @@ void ChainStrip::itemDragExit(const SourceDetails&)
 
 void ChainStrip::itemDropped(const SourceDetails& details)
 {
-    const auto type = (PedalType) (int) details.description;
+    const auto type = PedalUnit::fromIndex((int) details.description);
     auto layout = processor.getRig().getBoardLayout();
 
     if (binArea().contains(details.localPosition.toFloat()))

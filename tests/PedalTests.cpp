@@ -301,6 +301,98 @@ TEST_CASE("Board layout: placing, removing, saving and loading", "[pedals][board
     REQUIRE(dsg::BoardLayout::fromVar(juce::var(juce::Array<juce::var>())) == dsg::BoardLayout::defaultLayout());
 }
 
+TEST_CASE("Pedal copies: their own names and parameter IDs, saved by name in the layout", "[pedals][board][copies]")
+{
+    const auto& second = dsg::unitInfo({ PedalType::overdrive, 1 });
+    REQUIRE(second.key == "overdrive_2");
+    REQUIRE(second.onId == "od_on_2");
+    REQUIRE(second.displayName == "Purr Drive 2");
+    REQUIRE(second.typeName == "Overdrive 2");
+    REQUIRE(second.parameterIds[0] == "od_drive_2");
+    REQUIRE(dsg::unitInfo(PedalType::overdrive).onId == "od_on"); // the original keeps its IDs
+    REQUIRE(dsg::copyParameterId("geq_100", 2) == "geq_100_3");
+
+    const auto ref = dsg::findPedalParameter("od_drive_3");
+    REQUIRE(ref.has_value());
+    REQUIRE(ref->unit == dsg::PedalUnit(PedalType::overdrive, 2));
+    REQUIRE(ref->control == 0);
+    REQUIRE(dsg::findPedalParameter("od_on")->control == -1);
+    REQUIRE_FALSE(dsg::findPedalParameter("amp_gain").has_value());
+
+    // Every ID of every copy is unique and short enough for JUCE.
+    juce::StringArray all;
+
+    for (int u = 0; u < dsg::numPedalUnits; ++u)
+    {
+        const auto& info = dsg::unitInfo(dsg::PedalUnit::fromIndex(u));
+        all.add(info.onId);
+        all.addArray(info.parameterIds);
+    }
+
+    for (const auto& id : all)
+        REQUIRE(id.length() <= 31);
+
+    auto unique = all;
+    unique.removeDuplicates(false);
+    REQUIRE(unique.size() == all.size());
+
+    // Up to three of a pedal on the board, kept by name.
+    dsg::BoardLayout layout;
+    REQUIRE(layout.freeCopy(PedalType::overdrive) == dsg::PedalUnit(PedalType::overdrive, 0));
+    layout.place(PedalType::overdrive, dsg::PedalZone::pre, 0);
+    layout.place({ PedalType::overdrive, 1 }, dsg::PedalZone::pre, 1);
+    REQUIRE(layout.freeCopy(PedalType::overdrive) == dsg::PedalUnit(PedalType::overdrive, 2));
+    layout.place({ PedalType::overdrive, 2 }, dsg::PedalZone::post, 0);
+    REQUIRE_FALSE(layout.freeCopy(PedalType::overdrive).has_value());
+    REQUIRE(layout.countOf(PedalType::overdrive) == 3);
+
+    const auto json = juce::JSON::toString(layout.toVar());
+    REQUIRE(json.contains("\"overdrive_2\""));
+    REQUIRE(dsg::BoardLayout::fromVar(juce::JSON::parse(json)) == layout);
+
+    // Settings by ID reach the right copy.
+    auto settings = dsg::Pedalboard::Settings::defaults();
+    REQUIRE(settings.set("od_drive_3", 9.0f));
+    REQUIRE(settings.set("od_on_2", 1.0f));
+    REQUIRE(settings.values[(size_t) dsg::PedalUnit(PedalType::overdrive, 2).index()][0] == 9.0f);
+    REQUIRE(settings.values[(size_t) PedalType::overdrive][0] == dsg::describe(PedalType::overdrive).parameters[0].defaultValue);
+    REQUIRE(settings.on[(size_t) dsg::PedalUnit(PedalType::overdrive, 1).index()]);
+    REQUIRE_FALSE(settings.on[(size_t) PedalType::overdrive]);
+}
+
+TEST_CASE("Two copies of a pedal play in series, each with its own settings", "[pedals][board][copies]")
+{
+    Board b;
+    b.settings = dsg::Pedalboard::Settings::defaults();
+    dsg::BoardLayout layout;
+    layout.place(PedalType::graphicEq, dsg::PedalZone::post, 0);
+    layout.place({ PedalType::graphicEq, 1 }, dsg::PedalZone::post, 1);
+    b.board.setLayout(layout);
+    b.board.prepare(48000.0, 512);
+
+    REQUIRE(b.settings.set("geq_on", 1.0f));
+    REQUIRE(b.settings.set("geq_level", -6.0f));
+    REQUIRE(b.settings.set("geq_on_2", 1.0f));
+    REQUIRE(b.settings.set("geq_level_2", -6.0f));
+
+    const auto in = sine(1000.0, 0.5);
+    const auto gainDb = [&in](const std::vector<float>& out)
+    { return juce::Decibels::gainToDecibels(peak(out, out.size() / 2) / peak(in, in.size() / 2)); };
+
+    REQUIRE(gainDb(b.run(in)) == Catch::Approx(-12.0f).margin(0.3f));
+
+    // The second copy off: only the first one's cut.
+    REQUIRE(b.settings.set("geq_on_2", 0.0f));
+    REQUIRE(gainDb(b.run(in)) == Catch::Approx(-6.0f).margin(0.3f));
+
+    // A copy off the board plays nothing, even switched on.
+    REQUIRE(b.settings.set("geq_on_2", 1.0f));
+    layout.remove({ PedalType::graphicEq, 1 });
+    b.board.setLayout(layout);
+    b.board.prepare(48000.0, 512);
+    REQUIRE(gainDb(b.run(in)) == Catch::Approx(-6.0f).margin(0.3f));
+}
+
 TEST_CASE("A pedal off the board does nothing, even when switched on", "[pedals][board]")
 {
     Board b;

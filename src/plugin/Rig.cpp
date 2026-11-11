@@ -12,14 +12,14 @@ namespace dsg
 
 namespace
 {
-/** Every slot a preset has files for: four amps, four cabs, and the Copycat pedal's capture. */
+/** Every slot a preset has files for: four amps, four cabs, and each copy's Copycat capture and Alley room. */
 constexpr SlotKind slotKinds[] { SlotKind::amp, SlotKind::cab, SlotKind::pedal, SlotKind::space };
 static_assert((int) SlotKind::amp == 0 && (int) SlotKind::cab == 1 && (int) SlotKind::pedal == 2 && (int) SlotKind::space == 3,
               "Preset::slotFile() relies on this order");
 
 int slotCount(SlotKind kind)
 {
-    return kind == SlotKind::pedal || kind == SlotKind::space ? 1 : Preset::numSlots;
+    return kind == SlotKind::pedal || kind == SlotKind::space ? maxPedalCopies : Preset::numSlots;
 }
 } // namespace
 
@@ -193,8 +193,12 @@ void Rig::requestSlots()
         add("cab", i, preset.cabs[(size_t) i]);
     }
 
-    add("pedal", 0, preset.capture);
-    add("space", 0, preset.space);
+    for (int copy = 0; copy < maxPedalCopies; ++copy)
+    {
+        add("pedal", copy, preset.capture[(size_t) copy]);
+        add("space", copy, preset.space[(size_t) copy]);
+    }
+
     processor.getEngine().restoreSlots(slots);
 }
 
@@ -395,21 +399,23 @@ void Rig::updateLatencyCompensation()
     // A pedal with latency counts once some scene of the preset uses it, or it is on now.
     auto& engine = processor.getEngine();
     const auto& layout = engine.getBoardLayout();
-    std::uint32_t mask = 0;
+    PedalMask mask;
 
-    for (const auto& pedal : pedalCatalog())
+    for (int u = 0; u < numPedalUnits; ++u)
     {
-        if (! layout.contains(pedal.type) || engine.getPedalboard().getPedalLatency(pedal.type) == 0)
+        const auto unit = PedalUnit::fromIndex(u);
+
+        if (! layout.contains(unit) || engine.getPedalboard().getPedalLatency(unit) == 0)
             continue;
 
-        bool used = livePlain(pedal.onId) > 0.5f;
+        const auto& onId = unitInfo(unit).onId;
+        bool used = livePlain(onId) > 0.5f;
 
         for (const auto& scene : preset.scenes)
-            if (const auto it = scene.values.find(pedal.onId); it != scene.values.end() && it->second > 0.5f)
+            if (const auto it = scene.values.find(onId); it != scene.values.end() && it->second > 0.5f)
                 used = true;
 
-        if (used)
-            mask |= 1u << (unsigned) pedal.type;
+        mask.set((size_t) u, used);
     }
 
     engine.setLatencyCompensated(mask);
@@ -591,7 +597,7 @@ t3k::Service& Rig::getTone3000()
 
 Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
 {
-    return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery : spaceRecovery;
+    return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery[(size_t) slot] : spaceRecovery[(size_t) slot];
 }
 
 void Rig::resolveSlotFiles()

@@ -42,6 +42,7 @@ struct Preset
     static constexpr int formatVersion = 1;
     static constexpr int numSlots = 4;
     static constexpr int numScenes = 8;
+    static constexpr int numPedalCopies = 3; // maxPedalCopies (PedalCatalog.h)
     static constexpr const char* fileExtension = ".dsgpreset";
 
     juce::String name { "New Preset" };
@@ -49,12 +50,12 @@ struct Preset
     std::map<juce::String, float> values; // preset-scope parameters
     std::array<Scene, numScenes> scenes;
     std::array<SlotFile, numSlots> amps, cabs;
-    SlotFile capture; // the Copycat pedal's NAM capture
-    SlotFile space;   // the Space pedal's room IR
+    std::array<SlotFile, numPedalCopies> capture; // each Copycat copy's NAM capture
+    std::array<SlotFile, numPedalCopies> space;   // each Alley copy's room IR
 
-    /** The file of a slot: amps and cabs by index, then the Copycat's capture (SlotKind::pedal) and the Space's room (SlotKind::space). */
-    SlotFile& slotFile(int kind, int index) { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : kind == 2 ? capture : space; }
-    const SlotFile& slotFile(int kind, int index) const { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : kind == 2 ? capture : space; }
+    /** The file of a slot: amps and cabs by index, then the Copycats' captures (SlotKind::pedal) and the Alleys' rooms (SlotKind::space), by copy. */
+    SlotFile& slotFile(int kind, int index) { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : kind == 2 ? capture[(size_t) index] : space[(size_t) index]; }
+    const SlotFile& slotFile(int kind, int index) const { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : kind == 2 ? capture[(size_t) index] : space[(size_t) index]; }
     double tempoBpm = 120.0;
     juce::var pedalboard; // pedal structure (BoardLayout::toVar); anything else means the default board
 

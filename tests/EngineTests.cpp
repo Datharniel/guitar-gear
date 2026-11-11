@@ -495,11 +495,43 @@ TEST_CASE("The Copycat's capture is saved in the plugin state and in presets", "
     REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
 
     dsg::Preset preset;
-    preset.capture = { exampleModel("A2.nam").getFullPathName(), "123", "456" };
-    const auto parsed = dsg::Preset::fromJson(preset.toJson());
+    preset.capture[0] = { exampleModel("A2.nam").getFullPathName(), "123", "456" };
+    preset.capture[2] = { exampleModel("lstm.nam").getFullPathName(), {}, {} };
+    const auto json = preset.toJson();
+    REQUIRE(json.contains("\"capture\""));   // the first copy keeps the pre-milestone 9 name
+    REQUIRE(json.contains("\"capture_3\""));
+    const auto parsed = dsg::Preset::fromJson(json);
     REQUIRE(parsed.preset.has_value());
     REQUIRE(parsed.preset->capture == preset.capture);
-    REQUIRE(dsg::Preset::fromJson(dsg::Preset().toJson()).preset->capture.isEmpty());
+    REQUIRE(dsg::Preset::fromJson(dsg::Preset().toJson()).preset->capture[0].isEmpty());
+}
+
+TEST_CASE("Each Copycat copy has its own capture, in the engine, the plugin state and presets", "[engine][capture][state][copies]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    juce::MemoryBlock saved;
+
+    {
+        dsg::PluginProcessor source;
+        source.prepareToPlay(48000.0, 128);
+        auto& engine = source.getEngine();
+        engine.requestLoad(dsg::SlotKind::pedal, 0, exampleModel("A2.nam"));
+        engine.requestLoad(dsg::SlotKind::pedal, 2, exampleModel("lstm.nam"));
+        REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded
+                                       && engine.getSlotStatus(dsg::SlotKind::pedal, 2).state == Status::loaded; }));
+        REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 1).state == Status::empty);
+        REQUIRE(engine.getPedalboard().getCapture(0) != engine.getPedalboard().getCapture(2));
+        source.getStateInformation(saved);
+    }
+
+    dsg::PluginProcessor restored;
+    restored.prepareToPlay(48000.0, 128);
+    restored.setStateInformation(saved.getData(), (int) saved.getSize());
+    auto& engine = restored.getEngine();
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 2).state == Status::loaded; }));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 2).file == exampleModel("lstm.nam"));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 1).state == Status::empty);
 }
 
 TEST_CASE("Space pedal: loads a stereo room IR, rings in stereo with no latency, keeps its tail when switched off", "[engine][space]")

@@ -109,83 +109,10 @@ Browse, sign in and download. See [TONE3000](#tone3000).
 
 Before the amp the pedals are mono; after the cab they are stereo. Any pedal can sit in either zone.
 
-| Pedal | Type | Controls | Notes |
-|---|---|---|---|
-| Velvet Paw | Compressor | Sustain, Attack, Level, Blend | |
-| Pounce Boost | Boost | Gain (to +20 dB), Tone | clean |
-| Purr Drive | Overdrive | Drive, Tone, Level | as a tight boost before a high-gain amp: Drive low, Level up |
-| Claw | Distortion | Gain, Tone, Level | |
-| Hairball | Fuzz | Fuzz, Tone, Level | |
-| Prowl Wah | Wah | Position, Q, Mode, Sensitivity | Expression or Auto (follows your picking) |
-| Hush | Gate | Threshold, Release | listens to the clean guitar, wherever it sits |
-| Pride Chorus | Chorus | Rate, Depth, Mix | |
-| Rosette | Phaser | Rate, Depth, Feedback, Stages | |
-| Whisker | Flanger | Rate, Depth, Feedback, Manual | |
-| Tail Swish | Tremolo | Rate, Depth, Wave, Pan | |
-| Nine Lives | Vibrato | Rate, Depth | |
-| Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong | trails |
-| Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation | trails |
-| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring; trails |
-| Stripes | Graphic EQ | 100 Hz to 6.4 kHz (±12 dB), Level | |
-| Tiptoe | Volume | Volume | for the expression pedal |
-| Litter | Octaver | Oct Down, Oct Up, Dry | tracks single notes down to a low E1, no latency |
-| Yowl | Pitch shifter (whammy) | Position, Interval, Mix | heel down = your guitar; toe down = the interval (+2 octaves to −2 octaves) |
-| Copycat | NAM capture | Gain, Level | runs a NAM capture of a pedal; its screen shows the capture |
-| Alley | Space | Mix, Level | the room your guitar plays in: a room IR (stereo, up to 8 s); trails |
-
-- **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
-- **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. **Tap** sets the tempo, and the time of delays set to *Free*.
-- **Expression pedal:** right-click a scene > *Expression pedal controls*. Wah Position, Volume and Whammy Position are at the top; any knob of the chain is in the list.
-- **Copycat:**
-  - Click its screen: load a `.nam`, find a pedal on TONE3000, or clear it.
-  - Or drop a `.nam` file on the pedal.
-  - Pedal tones loaded from the TONE3000 page go into it, and it is put on the board for you.
-- **Alley:**
-  - Click its screen: load a room IR (`.wav`, `.aif`, `.flac`), find a *space* on TONE3000, or clear it.
-  - Or drop a file on the pedal.
-- **Yowl and Litter** are made for single notes. On chords, Yowl warbles like a hardware whammy, and Litter fades out. Yowl's shifted sound trails your playing by a few milliseconds (about 6 ms on high notes, up to 25 ms on a low E1), as hardware whammies do.
-- **Latency:**
-  - Overdrive, Distortion and Fuzz are oversampled and add about 3 samples each, only when a scene of the preset uses them.
-  - Everything else, Alley included, adds none at 48 kHz.
-  - The header shows the total.
-
-
-
-### Factory presets
-
-The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted.
-
-| # | Preset | Scenes | Tones (TONE3000, by their creators) |
-|---|---|---|---|
-| 0 | Starter Rig | Distortion, Clean, Ambient Clean | your own files |
-| 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient, Crunch, Atmos Lead | EVH 5150 50W Stealth (petrc), 1971 Fender Twin Reverb (dahmanmusic), Mesa Dual Rectifier 2025 (Deathblossomaudio); Mesa Oversized 4x12 V30 (jpisoutoftune), Mesa OS 4x12 (scottcorgan), Matchless 2x12 (wendycabs) |
-| 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | the same |
-| 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | Marshall Plexi Super Lead 1959 (diogodamin), 1971 Fender Twin Reverb, Vox AC30HW (bhindman); Marshall 1960TV 4x12 Greenback (OutmodedElectronics), Matchless 2x12 |
-| 4 | Hard Rock | Rhythm, Lead, Clean, Plexi, Wah Solo (expression pedal on the wah), Big Rhythm | Marshall JCM800 2203 with an OD808 boost (scottcorgan), 1971 Fender Twin Reverb, Marshall Plexi; Marshall 1960TV Greenback, Matchless 2x12 |
-| 5 | Blues | Clean Blues, Edge, Lead, Dumble, Slapback, Trem Clean | Fender '65 Deluxe Reverb, plain and with a Klon (payday), 1976 Deluxe Reverb with the Dumble ODS mod (dahmanmusic); 1966 Deluxe Reverb 1x12 (guayabo2225), Matchless 2x12 |
-
-Factory presets keep their tones as TONE3000 ids, not as file paths, so they work on any computer:
-- a tone already in your TONE3000 library plays at once;
-- any other tone shows as *Missing* and downloads by itself once you are signed in to TONE3000 (TONE3000 page > *Connect...*).
-
-The scenes are levelled to within about 1 dB of each other, with leads about 1.5 dB above. Set the overall level with Output.
-
-## TONE3000 page
-
-Browse, sign in and download. See [TONE3000](#tone3000).
-
-### Settings page
-
-- **Appearance:** Dark or Light theme; window size from 75% to 200%.
-- **Input:** the guitar's input channel.
-- **Input calibration:** set *Interface level* to your interface's input level at 0 dBFS, in dBu (see its manual), so captures react like the real amp.
-- **Tuner and tempo:** A4 reference, *Mute while tuning*, *Follow host tempo*, and the **Tempo** knob.
-  - Click **Tap** on the beat. Right-click it to learn a footswitch for it.
-- **MIDI devices:** in the standalone app, *Pair Bluetooth MIDI...*.
-
-## Pedals
-
-Before the amp the pedals are mono; after the cab they are stereo. Any pedal can sit in either zone.
+**Up to three of each pedal.** Two overdrives in a row, a delay before the amp and another after the cab, two Copycats with different captures: each copy has its own settings in every scene.
+- **+** in the chain offers the next free copy (*Purr Drive 2*, *Purr Drive 3*).
+- Right-click a pedal > **Duplicate** puts the next copy right after it, with the same settings (and the same capture or room, for Copycat and Alley). Change it from there.
+- In REAPER the copies have their own parameters (*Overdrive 2 Drive*, ...), at the end of the list. Tap tempo sets every delay on *Free*.
 
 | Pedal | Type | Controls | Notes |
 |---|---|---|---|
@@ -231,10 +158,10 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 - **A preset is a complete rig.** It holds:
   - the pedalboard (which pedals, where, in which order);
-  - the files in the amp and cab slots, the Copycat and Alley (with their TONE3000 ids, when they came from there);
+  - the files in the amp and cab slots, and in each Copycat and Alley (with their TONE3000 ids, when they came from there);
   - the eight scenes;
   - input gain, output volume, normalisation and tempo.
-- **A scene** stores the gate, the amp slot and knobs, the cab slot and filters, every pedal (on/off and all its controls), and the expression pedal's target.
+- **A scene** stores the gate, the amp slot and knobs, the cab slot and filters, every pedal and every copy of a pedal (on/off and all its controls), and the expression pedal's target.
 - **SAVE** saves the active scene and the preset. Changing scene discards unsaved changes to the scene you leave.
 - **Files:** presets are readable JSON files (`.dsgpreset`):
   - macOS: `~/Library/Application Support/DsGuitarGear/Presets`
@@ -242,6 +169,25 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 - **Numbers:** each preset has a number, used by Program Change when MIDI selects presets.
 - **Missing files:** a preset whose files are missing still loads; those slots show *Missing*. Files that came from TONE3000 download again by themselves when you are signed in.
 - **MIDI mappings** are global, not per preset: `Settings.json` in the support folder (one level above `Presets`).
+
+### Factory presets
+
+The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted.
+
+| # | Preset | Scenes | Tones (TONE3000, by their creators) |
+|---|---|---|---|
+| 0 | Starter Rig | Distortion, Clean, Ambient Clean | your own files |
+| 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient, Crunch, Atmos Lead | EVH 5150 50W Stealth (petrc), 1971 Fender Twin Reverb (dahmanmusic), Mesa Dual Rectifier 2025 (Deathblossomaudio); Mesa Oversized 4x12 V30 (jpisoutoftune), Mesa OS 4x12 (scottcorgan), Matchless 2x12 (wendycabs) |
+| 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | the same |
+| 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | Marshall Plexi Super Lead 1959 (diogodamin), 1971 Fender Twin Reverb, Vox AC30HW (bhindman); Marshall 1960TV 4x12 Greenback (OutmodedElectronics), Matchless 2x12 |
+| 4 | Hard Rock | Rhythm, Lead, Clean, Plexi, Wah Solo (expression pedal on the wah), Big Rhythm | Marshall JCM800 2203 with an OD808 boost (scottcorgan), 1971 Fender Twin Reverb, Marshall Plexi; Marshall 1960TV Greenback, Matchless 2x12 |
+| 5 | Blues | Clean Blues, Edge, Lead, Dumble, Slapback, Trem Clean | Fender '65 Deluxe Reverb, plain and with a Klon (payday), 1976 Deluxe Reverb with the Dumble ODS mod (dahmanmusic); 1966 Deluxe Reverb 1x12 (guayabo2225), Matchless 2x12 |
+
+Factory presets keep their tones as TONE3000 ids, not as file paths, so they work on any computer:
+- a tone already in your TONE3000 library plays at once;
+- any other tone shows as *Missing* and downloads by itself once you are signed in to TONE3000 (TONE3000 page > *Connect...*).
+
+The scenes are levelled to within about 1 dB of each other, with leads about 1.5 dB above. Set the overall level with Output.
 
 ## TONE3000
 

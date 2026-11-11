@@ -18,7 +18,7 @@ class PluginProcessor;
     - Click a block to open its section below (Pre, Amp, Cab, Post).
     - Drag a pedal to reorder it or move it between zones; drop it on the bin
       to take it off the board.
-    - "+" adds a pedal to that zone.
+    - "+" adds a pedal to that zone (up to maxPedalCopies of each).
 */
 class ChainStrip final : public juce::Component,
                          public juce::DragAndDropContainer,
@@ -36,7 +36,7 @@ public:
     explicit ChainStrip(PluginProcessor& processor);
 
     /** A block was clicked: the section, and the pedal when it was a pedal. */
-    std::function<void(Section, std::optional<PedalType>)> onSelect;
+    std::function<void(Section, std::optional<PedalUnit>)> onSelect;
 
     void setSelected(Section section);
     Section getSelected() const noexcept { return selected; }
@@ -72,14 +72,14 @@ private:
 
         Kind kind;
         juce::Rectangle<float> bounds;
-        PedalType pedal = PedalType::compressor;
+        PedalUnit pedal;
         PedalZone zone = PedalZone::pre;
     };
 
     std::vector<Item> layoutItems() const;
     const Item* itemAt(juce::Point<float> p) const;
     juce::Rectangle<float> binArea() const;
-    std::pair<PedalZone, int> dropPosition(juce::Point<float> p, PedalType dragged) const;
+    std::pair<PedalZone, int> dropPosition(juce::Point<float> p, PedalUnit dragged) const;
     void showAddMenu(PedalZone zone, juce::Rectangle<float> near);
     juce::String slotText(bool amp) const;
 
@@ -90,7 +90,7 @@ private:
 
     const Item* pressed = nullptr;
     std::vector<Item> pressedItems;
-    std::optional<PedalType> pressedPedal;
+    std::optional<PedalUnit> pressedPedal;
     bool dragging = false;
     bool dropHover = false, binHover = false;
     juce::Point<float> dropAt;

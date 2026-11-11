@@ -80,17 +80,20 @@ juce::String shortLabel(juce::String name)
 }
 } // namespace
 
-PedalControls controlsFor(PedalType type)
+PedalControls controlsFor(PedalUnit unit)
 {
     PedalControls controls;
+    const auto type = unit.type;
     const auto& descriptor = describe(type);
-    controls.on = descriptor.onId;
+    const auto& info = unitInfo(unit);
+    controls.on = info.onId;
 
-    for (const auto& spec : descriptor.parameters)
+    for (size_t k = 0; k < descriptor.parameters.size(); ++k)
     {
-        const juce::String id(spec.id);
+        const auto& spec = descriptor.parameters[k];
+        const auto& id = info.parameterIds[(int) k];
 
-        if (isTreadle(type, id))
+        if (isTreadle(type, spec.id))
             controls.treadle = id;
         else if (spec.kind != PedalParameterSpec::Kind::number)
             controls.toggles.push_back(id);
@@ -103,15 +106,17 @@ PedalControls controlsFor(PedalType type)
     return controls;
 }
 
-PedalLook lookFor(PedalType type, const float* values, bool on)
+PedalLook lookFor(PedalUnit unit, const float* values, bool on)
 {
+    const auto type = unit.type;
     const auto& descriptor = describe(type);
     const auto style = styleFor(type);
 
     PedalLook look;
-    look.name = style.shortName;
+    look.name = unit.copy == 0 ? juce::String(style.shortName) : juce::String(style.shortName) + " " + juce::String(unit.copy + 1);
     look.icon = style.icon;
-    look.finish = { juce::Colour(style.paint), juce::Colour(style.ink), style.wear, 101u + (juce::uint32) type * 17u };
+    // Each copy wears differently, so two of the same pedal never look stamped out.
+    look.finish = { juce::Colour(style.paint), juce::Colour(style.ink), style.wear, 101u + (juce::uint32) type * 17u + (juce::uint32) unit.copy * 977u };
     look.on = on;
     look.form = type == PedalType::wah || type == PedalType::volume || type == PedalType::pitchShifter ? PedalForm::expression : PedalForm::stomp;
 
