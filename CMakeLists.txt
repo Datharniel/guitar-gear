@@ -129,6 +129,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/RigWidgets.cpp
     src/plugin/PluginEditor.cpp
     src/plugin/Tone3000Page.cpp
+    src/ui/AmpArt.cpp
     src/ui/DesignSheet.cpp
     src/ui/Fonts.cpp
     src/ui/LookAndFeel.cpp

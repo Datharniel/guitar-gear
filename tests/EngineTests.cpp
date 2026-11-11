@@ -261,7 +261,7 @@ TEST_CASE("Engine loads amps and cabs in the background", "[engine]")
     dsg::Engine::Settings settings;
 
     for (size_t offset = 0; offset < audio.size(); offset += 128)
-        engine.process(audio.data() + offset, 128, settings);
+        engine.process(audio.data() + offset, (int) std::min<size_t>(128, audio.size() - offset), settings);
 
     REQUIRE(dsg::test::allFinite(audio));
     REQUIRE(dsg::test::rmsDb(audio, 4800) > -40.0f);
