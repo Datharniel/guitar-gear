@@ -1,108 +1,278 @@
 # D's Guitar Gear
 
-A personal guitar amp-sim plugin for macOS. It plays NAM amp captures and cabinet IRs from TONE3000, through a pedalboard of its own, with scenes switched from a MIDI foot controller. It builds as VST3 (for REAPER), AU and a Standalone app.
+A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 21 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows.
 
-**Status:** milestone 3: presets, eight scenes per preset, MIDI Learn for any controller, on top of the amp and cab slots, gate, tuner and meters. The interface is still provisional. See [notes/PROGRESSO.md](notes/PROGRESSO.md).
+> **Safety:** start every session at a low volume. A wrong setting or a bug can be very loud in headphones. The plugin silences invalid audio and clamps its output just below 0 dBFS, but start quiet anyway.
 
-## Build
+**Contents:**
+1. [Install](#install)
+2. [First run](#first-run)
+3. [The interface](#the-interface)
+4. [Pedals](#pedals)
+5. [Presets and scenes](#presets-and-scenes)
+6. [TONE3000](#tone3000)
+7. [MIDI foot controllers](#midi-foot-controllers)
+8. [In REAPER](#in-reaper)
+9. [Troubleshooting](#troubleshooting)
+10. [Building from source](#building-from-source)
+11. [Credits and licences](#credits-and-licences)
 
-You need macOS on Apple Silicon, the Xcode Command Line Tools, CMake 3.24 or newer and Git. pluginval (in `/Applications`) is needed for the full check.
+## Install
+
+### macOS (Apple Silicon)
+
+Build from source (see [Building from source](#building-from-source)). A build installs:
+
+| Format | Where |
+|---|---|
+| VST3 | `~/Library/Audio/Plug-Ins/VST3/DsGuitarGear.vst3` |
+| AU | `~/Library/Audio/Plug-Ins/Components/DsGuitarGear.component` |
+| Standalone app | `~/Applications/DsGuitarGear.app` |
+
+### Windows (64-bit)
+
+Download the zip from the latest **Windows build** run on GitHub (Actions tab) and follow [docs/WINDOWS.md](docs/WINDOWS.md). In short: copy `DsGuitarGear.vst3` to `C:\Program Files\Common Files\VST3`, or run `DsGuitarGear.exe`.
+
+## First run
+
+1. **Standalone:** open the app, then Options > Audio/MIDI Settings. Choose your audio interface, 48 kHz, and a buffer of 128 samples (64 if your computer keeps up). The audio input is never muted at launch: the guitar is the input.
+2. **Settings > Input > Guitar on:** the input your guitar is plugged into (Input 1, Input 2 or both).
+3. The first time, a short setup asks for an amp. Load a `.nam` capture into slot A, or find one on TONE3000.
+4. Play. Set **Input** in the header so the input meter peaks around the middle. Set **Output** for your listening level.
+5. The **Starter Rig** preset has three scenes to start from: Distortion, Clean and Ambient Clean.
+
+## The interface
+
+### Header (always visible)
+
+- **Input** knob and meter.
+- **Gate:** on/off and **Threshold**. When on, it starts open and closes after its release, so the first note is never cut.
+- **Tuner:** the button turns the tuner on, which mutes the output unless *Mute while tuning* is off in Settings. The big tuner covers the pages; click anywhere on it to close it.
+- **The small screen next to Tuner** always shows the note you are playing and how far off it is, without muting anything. Click it to open the big tuner.
+- **Preset bar:**
+  - `<` and `>` step through presets;
+  - the name opens the list (load, save as new, open the folder);
+  - **SAVE** turns pink when something is unsaved.
+- **Output** knob and meter; CPU, sample rate and latency.
+- **Full screen:** the button with four corners, at the right of the tabs. The standalone app goes full screen (or use the title bar's maximise button). In a host, which owns the window, the plugin grows to fill the screen; click again to go back.
+
+### Scenes
+
+The eight footswitches under the tabs:
+- **Click** a scene to select it.
+- **Double-click** it to rename it.
+- **Right-click** it to:
+  - learn MIDI;
+  - copy it to another scene;
+  - choose what the expression pedal controls in that scene.
+
+### Rig page
+
+- **The chain strip:** IN, the pedals before the amp, AMP, CAB, the pedals after the cab, OUT.
+  - Click a block to show it below.
+  - Drag a pedal to reorder it or to move it across the amp; drop it on *DROP TO REMOVE* to take it off the board.
+  - **+** adds a pedal.
+- **Amp:** four slots (A to D) on the left; the amp head on the right.
+  - On the head:
+    - drag a knob up or down, or hold Shift and drag for fine steps;
+    - double-click a knob to reset it;
+    - right-click a knob for MIDI Learn;
+    - **A to D** pick the slot;
+    - **Norm** normalises each capture to the same loudness.
+  - In the slot list: **Load...** opens a file (or drop one on the slot), **T3K** finds one on TONE3000, **Clear** empties the slot.
+- **Cab:** four IR slots, the 4x12 cabinet, and its control box with High-Pass, Low-Pass, Level and Cab on/off. Turn the cab off for amp captures that include their own cab.
+- **Pre and Post:** the pedals at full size on a pedalboard. Everything on them is playable:
+  - stomp the switch to turn a pedal on or off;
+  - drag the knobs;
+  - click a toggle switch to step through its options;
+  - drag a treadle up or down;
+  - right-click any control for MIDI Learn, or the pedal itself to move or remove it.
+
+### Presets page
+
+Your presets on the left. MIDI on the right: the settings, the learned mappings and a **MIDI monitor** showing every message the plugin receives.
+
+### TONE3000 page
+
+Browse, sign in and download. See [TONE3000](#tone3000).
+
+### Settings page
+
+- **Appearance:** Dark or Light theme; window size from 75% to 200%.
+- **Input:** the guitar's input channel.
+- **Input calibration:** set *Interface level* to your interface's input level at 0 dBFS, in dBu (see its manual), so captures react like the real amp.
+- **Tuner and tempo:** A4 reference, *Mute while tuning*, *Follow host tempo*, and the **Tempo** knob.
+  - Click **Tap** on the beat. Right-click it to learn a footswitch for it.
+- **MIDI devices:** in the standalone app, *Pair Bluetooth MIDI...*.
+
+## Pedals
+
+Before the amp the pedals are mono; after the cab they are stereo. Any pedal can sit in either zone.
+
+| Pedal | Type | Controls | Notes |
+|---|---|---|---|
+| Velvet Paw | Compressor | Sustain, Attack, Level, Blend | |
+| Pounce Boost | Boost | Gain (to +20 dB), Tone | clean |
+| Purr Drive | Overdrive | Drive, Tone, Level | as a tight boost before a high-gain amp: Drive low, Level up |
+| Claw | Distortion | Gain, Tone, Level | |
+| Hairball | Fuzz | Fuzz, Tone, Level | |
+| Prowl Wah | Wah | Position, Q, Mode, Sensitivity | Expression or Auto (follows your picking) |
+| Hush | Gate | Threshold, Release | listens to the clean guitar, wherever it sits |
+| Pride Chorus | Chorus | Rate, Depth, Mix | |
+| Rosette | Phaser | Rate, Depth, Feedback, Stages | |
+| Whisker | Flanger | Rate, Depth, Feedback, Manual | |
+| Tail Swish | Tremolo | Rate, Depth, Wave, Pan | |
+| Nine Lives | Vibrato | Rate, Depth | |
+| Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong | trails |
+| Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation | trails |
+| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring; trails |
+| Stripes | Graphic EQ | 100 Hz to 6.4 kHz (±12 dB), Level | |
+| Tiptoe | Volume | Volume | for the expression pedal |
+| Litter | Octaver | Oct Down, Oct Up, Dry | tracks single notes down to a low E1, no latency |
+| Yowl | Pitch shifter (whammy) | Position, Interval, Mix | heel down = your guitar; toe down = the interval (+2 octaves to −2 octaves) |
+| Copycat | NAM capture | Gain, Level | runs a NAM capture of a pedal; its screen shows the capture |
+| Alley | Space | Mix, Level | the room your guitar plays in: a room IR (stereo, up to 8 s); trails |
+
+- **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
+- **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. **Tap** sets the tempo, and the time of delays set to *Free*.
+- **Expression pedal:** right-click a scene > *Expression pedal controls*. Wah Position, Volume and Whammy Position are at the top; any knob of the chain is in the list.
+- **Copycat:**
+  - Click its screen: load a `.nam`, find a pedal on TONE3000, or clear it.
+  - Or drop a `.nam` file on the pedal.
+  - Pedal tones loaded from the TONE3000 page go into it, and it is put on the board for you.
+- **Alley:**
+  - Click its screen: load a room IR (`.wav`, `.aif`, `.flac`), find a *space* on TONE3000, or clear it.
+  - Or drop a file on the pedal.
+- **Yowl and Litter** are made for single notes. On chords, Yowl warbles like a hardware whammy, and Litter fades out. Yowl's shifted sound trails your playing by a few milliseconds (about 6 ms on high notes, up to 25 ms on a low E1), as hardware whammies do.
+- **Latency:**
+  - Overdrive, Distortion and Fuzz are oversampled and add about 3 samples each, only when a scene of the preset uses them.
+  - Everything else, Alley included, adds none at 48 kHz.
+  - The header shows the total.
+
+## Presets and scenes
+
+- **A preset is a complete rig.** It holds:
+  - the pedalboard (which pedals, where, in which order);
+  - the files in the amp and cab slots, the Copycat and Alley (with their TONE3000 ids, when they came from there);
+  - the eight scenes;
+  - input gain, output volume, normalisation and tempo.
+- **A scene** stores the gate, the amp slot and knobs, the cab slot and filters, every pedal (on/off and all its controls), and the expression pedal's target.
+- **SAVE** saves the active scene and the preset. Changing scene discards unsaved changes to the scene you leave.
+- **Files:** presets are readable JSON files (`.dsgpreset`):
+  - macOS: `~/Library/Application Support/DsGuitarGear/Presets`
+  - Windows: `%APPDATA%\DsGuitarGear\Presets`
+- **Numbers:** each preset has a number, used by Program Change when MIDI selects presets.
+- **Missing files:** a preset whose files are missing still loads; those slots show *Missing*. Files that came from TONE3000 download again by themselves when you are signed in.
+- **MIDI mappings** are global, not per preset: `Settings.json` in the support folder (one level above `Presets`).
+
+## TONE3000
+
+Amps, cabs, pedals and spaces come from [TONE3000](https://www.tone3000.com). Powered by TONE3000.
+
+- **Connect:** TONE3000 page > *Connect...* opens tone3000.com in your browser; sign in there (a free account works). The standalone app and each host sign in once; the login is kept in a private file in the support folder. *Disconnect* deletes it.
+- **Browse:**
+  1. Choose the type at the top (Amps, Amps + cab, Cabs, Pedals, Spaces).
+  2. Click *Browse TONE3000...* (or the **T3K** button of a slot, or *Find ... on TONE3000* on the Copycat's or Alley's screen) to open the catalogue in your browser, already filtered.
+  3. Pick a tone, come back, choose a model and click *Download and load*.
+- **Your lists:** favorites, created, downloaded, trending and latest, with each tone's creator and licence.
+- **Downloaded models** live in the `TONE3000` folder inside the support folder. If a tone became private or was deleted, the slot offers *Find* to let TONE3000 suggest a replacement.
+- Without internet, the plugin keeps playing whatever is on disk.
+- **Building it yourself:** the plugin needs a TONE3000 publishable key (`t3k_pub_...`, from tone3000.com > Settings > API Keys). Copy `.env.example` to `.env`, put the key in it and rebuild. Never use the secret key (`t3k_cs_...`).
+
+## MIDI foot controllers
+
+Any controller works: the plugin learns what it sends (Program Change, Control Change or notes, on any channel).
+
+- **Default:** Program Change 0 to 7 selects scenes 1 to 8. In the MIDI panel (Presets page) you can make Program Change select presets instead, and count programs from 1.
+- **MIDI Learn:**
+  1. Right-click a knob, a switch, a pedal control, a scene or **Tap**, and choose *Learn MIDI*.
+  2. Press the footswitch.
+  3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
+- **MIDI monitor:** if nothing happens, look at the monitor on the Presets page. It shows what really arrives.
+- **Standalone:** every MIDI input opens automatically, including devices that connect later. For Bluetooth, use *Pair Bluetooth MIDI...* in Settings. On macOS you can also pair in Audio MIDI Setup > Window > Show MIDI Studio > Configure Bluetooth (not in System Settings > Bluetooth).
+
+### M-Vave Chocolate
+
+- Pick the mode in M-Vave's **CubeSuite** app. Mode numbers differ between models and sources, so trust the pedal's display and the MIDI monitor.
+- **Standalone or AU:** *Program Change* mode works with the defaults (A to D = scenes 1 to 4; the E and F combinations change banks).
+- **VST3 (REAPER):**
+  1. Hosts do not pass Program Change to VST3 plugins, so use a *Control Change* mode.
+  2. Learn each footswitch on a scene with right-click > *Learn MIDI*.
+  3. If a footswitch sends 127 on press and 0 on release, choose *Toggle on press* (or *Every message* for scene buttons), so the release does nothing.
+- Some modes send group-change messages on the E and F combinations. The MIDI monitor shows them; they do nothing unless you learn them.
+
+## In REAPER
+
+### Plugin and guitar track
+
+1. REAPER > Settings > Plug-ins > VST: make sure the VST3 folder is listed, then *Re-scan*. The plugin appears as **VST3: D's Guitar Gear** (and **AU: D's Guitar Gear** on macOS).
+2. Settings > Audio > Device: your interface, *Request sample rate* 48000, *Request block size* 128.
+3. Insert a track, add the plugin, set the track's input to **Input: Mono** on your guitar channel, record-arm it and keep monitoring on.
+
+### The foot controller (a REAPER track records either audio or MIDI, so the controller needs its own track)
+
+1. Settings > Audio > MIDI Devices: right-click the controller, *Enable input*.
+2. Insert a second track. Set its input to **Input: MIDI** > your controller > *All channels*; record-arm it with monitoring on.
+3. On that track, click *Route* > *Add new send* > the guitar track. Set the send to **MIDI only**.
+4. Press a footswitch: the plugin's MIDI monitor shows the message.
+5. **Alternative (no second track):** REAPER's own Learn on the plugin's **Scene** parameter: plugin window > *Param* > *Learn*, press the footswitch, and use *Toggle* mode if the footswitch sends press and release.
+
+### Projects
+
+The project saves the whole rig: the preset, the scene, every knob and the files in the slots. Reopening it gives the same sound, as long as the files are still there. Missing TONE3000 files download again by themselves.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| No sound | **Guitar on** in Settings (the right input?); the input meter moves?; the **Tuner** is not on (it mutes); the track is armed with monitoring; the amp slot has a capture; Output is not at minimum |
+| Sound only on one side, or the guitar in both input channels | Settings > Input > Guitar on: Input 1 or Input 2, not both |
+| Crackles or dropouts | Raise the buffer (128 to 256); the CPU in the header; each NAM capture costs a few percent, and A2 or "lite" captures cost less |
+| A slot says *Missing* | The file moved or was deleted. Load it again, or sign in to TONE3000 so it downloads again |
+| *Could not load* on a slot | The file is not a NAM capture (`.nam`) or an IR (`.wav`, `.aif`, `.flac`); the message says why |
+| Footswitch does nothing | The MIDI monitor (Presets page): nothing there? In REAPER, see the MIDI send steps above; in VST3, use Control Change, not Program Change |
+| Scene changes back on release | Right-click the scene > the mapping > *Toggle on press* or *Every message* |
+| *Invalid audio was silenced* in the header | A capture or pedal produced invalid audio; the plugin muted it and reloaded the capture. If it repeats with one capture, try another |
+| TONE3000 page cannot connect | Internet; the browser sign-in finished; *Disconnect* and *Connect...* again. Windows: allow the app through the firewall if asked (the sign-in returns to the plugin on 127.0.0.1) |
+| The plugin is not in REAPER | *Re-scan* (Settings > Plug-ins > VST). macOS AU: run `killall -9 AudioComponentRegistrar` and restart REAPER |
+| Windows: "unknown publisher" | The build is not signed: *More info* > *Run anyway* |
+
+## Building from source
+
+### macOS
+
+You need an Apple Silicon Mac, the Xcode Command Line Tools, CMake 3.24 or newer and Git. The full check also needs [pluginval](https://github.com/Tracktion/pluginval) 1.0.4 in `/Applications`.
 
 ```sh
 git clone --recurse-submodules https://github.com/Datharniel/guitar-gear.git
 cd guitar-gear
-scripts/check.sh            # build, unit tests, pluginval and auval
+scripts/check.sh            # build, unit tests, CPU benchmark, pluginval (VST3 + AU) and auval
+scripts/check.sh --quick    # build and unit tests only
 ```
 
-After a build:
+### Windows
 
-- the VST3 is in `~/Library/Audio/Plug-Ins/VST3/DsGuitarGear.vst3`;
-- the AU is in `~/Library/Audio/Plug-Ins/Components/DsGuitarGear.component`;
-- the Standalone app is in `~/Applications/DsGuitarGear.app`.
+On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, and attaches a zip to the run.
 
-## Presets and scenes
+To enable TONE3000 in that build, add the publishable key as a repository secret named `T3K_PUBLISHABLE_KEY`.
 
-- Presets are readable JSON files in `~/Library/Application Support/DsGuitarGear/Presets` (the preset list has "Open the preset folder").
-- Each preset has eight scenes. A scene stores the gate, the amp slot and its knobs, the cab slot and its filters, and every pedal (on/off and all its controls).
-- The pedalboard layout (which pedals, where and in which order) belongs to the preset and is saved with **SAVE**.
-- Changing scene discards unsaved changes to the scene you leave. When something is unsaved, the **SAVE** button turns pink; it saves the active scene and the preset file.
-- MIDI mappings are global, not per preset: `~/Library/Application Support/DsGuitarGear/Settings.json`.
+On a Windows PC:
 
-## Pedals
+```sh
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --target DsGuitarGear_VST3 DsGuitarGear_Standalone
+```
 
-The **Pedals** page (button at the top) shows the pedalboard: the pedals before the amp (mono) and after the cab (stereo).
+### Documentation for developers
 
-| Pedal | Type | Controls |
-|---|---|---|
-| Velvet Paw | Compressor | Sustain, Attack, Level, Blend |
-| Pounce Boost | Boost | Gain (up to +20 dB, clean), Tone |
-| Purr Drive | Overdrive | Drive, Tone, Level |
-| Claw | Distortion | Gain, Tone, Level |
-| Hairball | Fuzz | Fuzz, Tone, Level |
-| Prowl Wah | Wah | Position, Q, Mode (Expression or Auto), Sensitivity |
-| Hush | Gate | Threshold, Release (listens to the clean guitar, wherever it sits) |
-| Pride Chorus | Chorus | Rate, Depth, Mix |
-| Rosette | Phaser | Rate, Depth, Feedback, Stages |
-| Whisker | Flanger | Rate, Depth, Feedback, Manual |
-| Tail Swish | Tremolo | Rate, Depth, Wave, Pan |
-| Nine Lives | Vibrato | Rate, Depth |
-| Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong |
-| Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation |
-| Savanna | Reverb | Mode (Room, Hall, Plate), Decay, Pre-Delay, Damping, Mix |
-| Stripes | Graphic EQ | 100 Hz to 6.4 kHz (+/-12 dB), Level |
-| Tiptoe | Volume | Volume |
-
-- **Move a pedal:** drag it by its name, also from one zone to the other. Right-click a pedal to move it, remove it, or learn MIDI for its on/off switch. *Add pedal...* brings removed pedals back.
-- **Delays and reverb** keep their tails when switched off or when the scene changes.
-- **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. *Tap* (or a footswitch learned on it: right-click Tap) sets the tempo, and the time of delays on *Free*.
-- **Expression pedal:** right-click a scene > *Expression pedal controls*: Wah Position and Volume are at the top.
-- **Latency:** Overdrive, Distortion and Fuzz are oversampled 4x and add about 3 samples (0.06 ms at 48 kHz) each, but only when some scene of the preset switches them on. The latency is shown on the Pedals page.
-
-## TONE3000
-
-Amps, cabs (and later pedal captures and spaces) come from [TONE3000](https://www.tone3000.com). Powered by TONE3000.
-
-- **Set up once:** the plugin needs a TONE3000 publishable key, made at tone3000.com > Settings > API Keys (it starts with `t3k_pub_`). Copy `.env.example` to `.env`, put the key in it and rebuild. `.env` is never committed. Never use the secret key (`t3k_cs_`).
-- **Connect:** on the **TONE3000** page, *Connect...* opens tone3000.com in your web browser; sign in there. The plugin in REAPER and the standalone app each sign in once; each keeps its login in a private file (readable only by your user) in `~/Library/Application Support/DsGuitarGear/TONE3000`. *Disconnect* deletes it.
-- **Choose a tone:** *Browse TONE3000...* (or the **T3K** button on an amp or cab slot) opens the TONE3000 catalogue in the browser, filtered to what the slot loads. Pick a tone, come back, choose a model and *Download and load*.
-- **Your lists:** favorites, created, downloaded, trending and latest, with each tone's creator and licence.
-- **Downloaded models** live in `~/Library/Application Support/DsGuitarGear/TONE3000`. Presets remember which TONE3000 tone and model each slot uses: if the file is gone, the plugin downloads it again; if the tone became private or was deleted, the slot's **Find** button lets TONE3000 offer a replacement.
-- Without internet the plugin keeps playing whatever is on disk.
-
-## MIDI foot controllers
-
-Any controller works: the plugin learns whatever it sends (Program Change, Control Change or notes, on any channel).
-
-- **Default:** Program Change 0 to 7 selects scenes 1 to 8. In the MIDI panel you can make Program Change select presets instead, and show program numbers from 1.
-- **MIDI Learn:** right-click a knob, a switch, a scene or *Tap*, choose *Learn MIDI*, then press the footswitch. Right-click again to choose how the message is read (every message, above 0 = on, toggle on every message, toggle on press) or to remove the mapping.
-- **MIDI monitor:** the bottom right panel shows every message the plugin receives.
-- **Standalone:** MIDI inputs open automatically. Bluetooth controllers: use *Pair Bluetooth MIDI...* in the MIDI panel, or Audio MIDI Setup > Window > Show MIDI Studio > Configure Bluetooth.
-
-### In REAPER
-
-A REAPER track records either audio or MIDI, so the controller goes on a second track:
-
-1. REAPER > Settings > Audio > MIDI Devices: right-click the controller, *Enable input*.
-2. Guitar track: the plugin, input *Input: Mono* on your guitar channel, record-armed with monitoring.
-3. A second track: input *Input: MIDI* > your controller > *All channels*, record-armed with monitoring.
-4. On the second track, *Route* > *Add new send* to the guitar track, MIDI only.
-
-**VST3 and Program Change:** VST3 hosts may not pass Program Change to plugins (REAPER reportedly does not). If the MIDI monitor shows nothing when you press a Program Change footswitch in the VST3 version:
-
-- set the controller to send Control Change or notes and learn them, or
-- use the AU version of the plugin in REAPER (AU receives Program Change), or
-- use REAPER's own Learn on the plugin's **Scene** parameter (FX window > Param > Learn).
-
-## Safety
-
-Test at low volume. A DSP bug can produce a very loud noise in headphones. The plugin silences invalid audio and clamps the output just below 0 dBFS, but start quiet anyway.
-
-## Documentation
-
-- [notes/PLANO.md](notes/PLANO.md): the plan (Portuguese).
-- [notes/ARQUITETURA.md](notes/ARQUITETURA.md): the architecture (Portuguese).
+- [CLAUDE.md](CLAUDE.md): build commands, code layout, conventions and the real-time rules.
+- [notes/PLANO.md](notes/PLANO.md) (the plan), [notes/PROGRESSO.md](notes/PROGRESSO.md) (progress and decisions), [notes/ARQUITETURA.md](notes/ARQUITETURA.md) (architecture), all in Portuguese.
 - [notes/research/](notes/research/): notes on each dependency.
-- [CLAUDE.md](CLAUDE.md): build commands, conventions and real-time rules.
-- [THIRD_PARTY.md](THIRD_PARTY.md): licences.
 
-The full user manual (REAPER setup, MIDI controllers, troubleshooting) arrives in milestone 8.
+## Credits and licences
+
+Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter typeface. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
+
+Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
+
+Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.

@@ -4,6 +4,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "plugin/RigPanels.h"
 #include "ui/Fonts.h"
 #include "ui/InterfaceSettings.h"
 #include "ui/Painters.h"
@@ -227,14 +228,30 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
     for (auto* knob : { &interfaceLevel, &tunerReference, &tempo })
         knob->setCompact(true);
 
+    tap.setTooltip("Tap tempo: click on the beat. Sets the tempo, and the time of delays set to Free. Right-click: MIDI Learn");
+    tap.onClick = [this] { processor.tapTempo(); };
+
     bluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
     bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
-                                                                        &tunerReference, &tempo, &tone3000Link })
+                                                                        &tunerReference, &tempo, &tap, &tone3000Link })
         addAndMakeVisible(c);
 
     addChildComponent(bluetooth);
+}
+
+void SettingsPage::TapButton::mouseDown(const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        MidiTarget target;
+        target.kind = MidiTarget::Kind::tapTempo;
+        showMidiLearnMenu(processor, target, this);
+        return;
+    }
+
+    juce::TextButton::mouseDown(e);
 }
 
 void SettingsPage::paint(juce::Graphics& g)
@@ -269,8 +286,8 @@ void SettingsPage::paint(juce::Graphics& g)
     g.drawFittedText(juce::String(juce::CharPointer_UTF8(identity::pluginName)) + " " + identity::version
                          + "  -  a personal amp, cab and pedal plugin by " + identity::companyName + ".\n\n"
                          + "Amps and cabs: Neural Amp Modeler captures and impulse responses, Powered by TONE3000.\n"
-                         + "Built with JUCE, NeuralAmpModelerCore (MIT), Eigen, nlohmann/json, AudioDSPTools and the Inter typeface "
-                           "(SIL Open Font License). Licences in THIRD_PARTY.md.\n\n"
+                         + "Built with JUCE, NeuralAmpModelerCore (MIT), Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and "
+                           "Linear (MIT) and the Inter typeface (SIL Open Font License). Licences in THIRD_PARTY.md.\n\n"
                          + "Each TONE3000 tone belongs to its creator; its licence is shown with it.",
                      text.withTrimmedBottom(30), juce::Justification::topLeft, 12);
 }
@@ -306,6 +323,8 @@ void SettingsPage::resized()
     tunerArea.removeFromTop(22);
     tunerMute.setBounds(tunerArea.removeFromTop(32).removeFromLeft(220));
     followHost.setBounds(tunerArea.removeFromTop(32).removeFromLeft(220));
+    tunerArea.removeFromTop(6);
+    tap.setBounds(tunerArea.removeFromTop(34).removeFromLeft(110));
 
     auto midi = area.removeFromTop(150).reduced(18, 0).withTrimmedTop(92);
     bluetooth.setBounds(midi.removeFromTop(34).removeFromLeft(210));

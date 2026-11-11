@@ -1,6 +1,6 @@
 # Third-party software
 
-D's Guitar Gear is a personal, non-distributed project. This file keeps the licence notices of everything it builds on. If the plugin is ever distributed, every obligation below applies, and JUCE requires either AGPLv3 compliance or a commercial licence.
+D's Guitar Gear is a personal project. This file keeps the licence notices of everything it builds on. Giving a build to anyone (even a friend) is distribution: every obligation below applies, and JUCE requires either AGPLv3 compliance (the complete source offered to whoever gets the build) or a commercial licence.
 
 ## Built into the plugin
 
@@ -15,25 +15,21 @@ D's Guitar Gear is a personal, non-distributed project. This file keeps the lice
 | AudioDSPTools (ResamplingContainer, LanczosResampler) | v0.1.1 | MIT, © 2023 Steven Atkinson; iPlug2 zlib-style notice in the headers (altered versions must be marked; we include them unmodified); the Lanczos code derives from Surge's sst-basic-blocks (GPL-3.0-or-later) with an explicit file-only exception allowing MIT/BSD use, quoted in `LanczosResampler.h` | inside NAM Core |
 | WDL heapbuf/ptrlist (used by AudioDSPTools) | as shipped | zlib-style, © Cockos | inside AudioDSPTools |
 | Inter (Regular, Medium, SemiBold, Bold; static instances from Google Fonts) | 4.x | SIL Open Font License 1.1, © 2020 The Inter Project Authors. Licence text in `assets/fonts/OFL-Inter.txt` | https://github.com/rsms/inter |
+| Signalsmith Stretch | 1.4.0 (`a670068`) | MIT, © 2022 Geraint Luff / Signalsmith Audio Ltd. Header-only; used for the shimmer reverb | https://github.com/Signalsmith-Audio/signalsmith-stretch |
+| Signalsmith Linear | 0.6.4 (`de55e6a`) | MIT, © 2025 Signalsmith Audio. Header-only (FFT for Stretch) | https://github.com/Signalsmith-Audio/linear |
 | TONE3000 API Integration Guide, JUCE example (`tone-3000/t3k-api`, commit `cc37a11`) | — | MIT, © 2026 TONE3000. `src/t3k/` adapts its OAuth, loopback, HTTP, client and Keychain code | https://github.com/tone-3000/t3k-api |
-
-Coming in later milestones, with their notices added here when they enter the build:
-
-| Component | Licence | Notes |
-|---|---|---|
-| Signalsmith Stretch 1.4.0 and Signalsmith Linear | MIT | Milestone 7, only if it meets the latency target |
 
 ## Used only for building and testing
 
 | Component | Version | Licence |
 |---|---|---|
 | Catch2 | v3.16.1 | BSL-1.0 |
-| pluginval | 1.0.4 | GPLv3 (separate tool, not linked) |
+| pluginval | 1.0.4 | GPLv3 (separate tool, not linked; downloaded by the Windows build workflow) |
 
 ## Tones
 
-Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DsGuitarGear/TONE3000`).
+Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DsGuitarGear/TONE3000`, or `%APPDATA%\DsGuitarGear\TONE3000` on Windows).
 
 ## Licence texts
 
-The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`).
+The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`, `external/signalsmith-stretch/LICENSE.txt`, `external/signalsmith-linear/LICENSE.txt`).

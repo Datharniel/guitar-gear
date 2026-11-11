@@ -64,6 +64,19 @@ private:
     juce::ToggleButton calibrate { "Input calibration" }, tunerMute { "Mute while tuning" }, followHost { "Follow host tempo" };
     juce::AudioProcessorValueTreeState::ButtonAttachment calibrateAttachment, tunerMuteAttachment, followHostAttachment;
     ParameterKnob interfaceLevel, tunerReference, tempo;
+
+    /** Tap tempo: click on the beat (from the second tap); right-click to learn a footswitch for it. */
+    class TapButton final : public juce::TextButton
+    {
+    public:
+        explicit TapButton(PluginProcessor& p) : juce::TextButton("Tap"), processor(p) {}
+        void mouseDown(const juce::MouseEvent& e) override;
+
+    private:
+        PluginProcessor& processor;
+    };
+
+    TapButton tap { processor };
     juce::TextButton bluetooth { "Pair Bluetooth MIDI..." };
     juce::HyperlinkButton tone3000Link { "tone3000.com", juce::URL("https://www.tone3000.com") };
 };
