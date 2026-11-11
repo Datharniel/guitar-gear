@@ -52,12 +52,12 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     for (auto* label : { &status, &message, &notice })
     {
         label->setFont(uiFont(13.5f));
-        label->setColour(juce::Label::textColourId, colours::text);
+        label->setColour(juce::Label::textColourId, colours::text());
     }
 
     status.setFont(uiFont(15.0f, juce::Font::bold));
     message.setJustificationType(juce::Justification::centredLeft);
-    website.setColour(juce::HyperlinkButton::textColourId, colours::accent);
+    website.setColour(juce::HyperlinkButton::textColourId, colours::accent());
     website.setFont(uiFont(13.0f), false, juce::Justification::centred);
 
     connect.onClick = [this] { connectOrDisconnect(); };
@@ -73,9 +73,9 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     listChoice.onChange = [this] { reloadList(false); };
     refresh.onClick = [this] { reloadList(false); };
 
-    search.setTextToShowWhenEmpty("Search these lists by title...", colours::dimText);
-    search.setColour(juce::TextEditor::backgroundColourId, colours::raised);
-    search.setColour(juce::TextEditor::textColourId, colours::text);
+    search.setTextToShowWhenEmpty("Search these lists by title...", colours::dimText());
+    search.setColour(juce::TextEditor::backgroundColourId, colours::raised());
+    search.setColour(juce::TextEditor::textColourId, colours::text());
     search.setFont(uiFont(14.0f));
     search.setTooltip("Filters your lists by title. To search the whole TONE3000 catalogue, use Browse TONE3000 (its own search, in the browser).");
     search.onTextChange = [this] { searchChanged(); };
@@ -84,13 +84,13 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
 
     list.setModel(this);
     list.setRowHeight(rowHeight);
-    list.setColour(juce::ListBox::backgroundColourId, colours::surface);
+    list.setColour(juce::ListBox::backgroundColourId, colours::surface());
 
     description.setMultiLine(true, true);
     description.setReadOnly(true);
     description.setScrollbarsShown(true);
-    description.setColour(juce::TextEditor::backgroundColourId, colours::surface);
-    description.setColour(juce::TextEditor::textColourId, colours::dimText);
+    description.setColour(juce::TextEditor::backgroundColourId, colours::surface());
+    description.setColour(juce::TextEditor::textColourId, colours::dimText());
     description.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
 
     load.onClick = [this] { downloadAndLoad(); };
@@ -106,7 +106,7 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
                    "project, not an official TONE3000 partner.",
                    juce::dontSendNotification);
     notice.setJustificationType(juce::Justification::topLeft);
-    notice.setColour(juce::Label::backgroundColourId, colours::raised);
+    notice.setColour(juce::Label::backgroundColourId, colours::raised());
     noticeContinue.onClick = [this]
     {
         service->markIntroductionSeen();
@@ -214,7 +214,7 @@ void Tone3000Page::updateStatus()
 void Tone3000Page::setMessage(const juce::String& text, bool isError)
 {
     message.setText(text, juce::dontSendNotification);
-    message.setColour(juce::Label::textColourId, isError ? colours::bad : colours::dimText);
+    message.setColour(juce::Label::textColourId, isError ? colours::bad() : colours::dimText());
 }
 
 //==============================================================================
@@ -487,7 +487,7 @@ void Tone3000Page::paintListBoxItem(int row, juce::Graphics& g, int width, int h
         return;
 
     const auto& tone = tones.getReference(row);
-    g.fillAll(selected ? colours::raised : colours::surface);
+    g.fillAll(selected ? colours::raised() : colours::surface());
 
     auto area = juce::Rectangle<int>(0, 0, width, height).reduced(6, 4);
     const auto thumb = area.removeFromLeft(height - 8);
@@ -496,15 +496,15 @@ void Tone3000Page::paintListBoxItem(int row, juce::Graphics& g, int width, int h
         g.drawImage(*image, thumb.toFloat(), juce::RectanglePlacement::centred);
     else
     {
-        g.setColour(colours::raised.brighter(0.1f));
+        g.setColour(colours::raised().brighter(0.1f));
         g.fillRoundedRectangle(thumb.toFloat(), 4.0f);
     }
 
     area.removeFromLeft(10);
-    g.setColour(tone.isLoadable() ? colours::text : colours::dimText);
+    g.setColour(tone.isLoadable() ? colours::text() : colours::dimText());
     g.setFont(uiFont(14.0f, juce::Font::bold));
     g.drawText(tone.title, area.removeFromTop(area.getHeight() / 2), juce::Justification::bottomLeft, true);
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(12.0f));
     g.drawText(t3k::gearLabel(tone.gear) + "  |  " + t3k::formatLabel(tone.format) + "  |  " + tone.creator.name()
                    + (tone.isLoadable() ? juce::String() : "  (not supported)"),
@@ -720,17 +720,17 @@ const juce::Image* Tone3000Page::imageFor(const juce::String& url)
 void Tone3000Page::paint(juce::Graphics& g)
 {
     auto area = getLocalBounds();
-    g.setColour(colours::surface);
+    g.setColour(colours::surface());
     g.fillRoundedRectangle(area.toFloat(), 8.0f);
 
     // Branding, as the TONE3000 API terms ask.
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(12.5f));
     g.drawText("Powered by TONE3000", website.getBounds().translated(-136, 0).withWidth(130), juce::Justification::centredRight);
 
     // Detail panel
     const auto detailArea = getLocalBounds().reduced(14).withTrimmedTop(96).withTrimmedLeft(560);
-    g.setColour(colours::raised);
+    g.setColour(colours::raised());
     g.fillRoundedRectangle(detailArea.toFloat(), 8.0f);
 
     auto inner = detailArea.reduced(14);
@@ -739,7 +739,7 @@ void Tone3000Page::paint(juce::Graphics& g)
 
     if (detail == nullptr)
     {
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.setFont(uiFont(14.0f));
         g.drawText("Pick a tone in a list, or Browse TONE3000.", detailArea, juce::Justification::centred);
         return;
@@ -751,23 +751,23 @@ void Tone3000Page::paint(juce::Graphics& g)
         g.drawImage(*image, imageArea.toFloat(), juce::RectanglePlacement::centred);
     else
     {
-        g.setColour(colours::surface);
+        g.setColour(colours::surface());
         g.fillRoundedRectangle(imageArea.toFloat(), 6.0f);
     }
 
     top.removeFromLeft(14);
-    g.setColour(colours::text);
+    g.setColour(colours::text());
     g.setFont(uiFont(19.0f, juce::Font::bold));
     g.drawText(detail->loading ? juce::String("Loading...") : tone.title, top.removeFromTop(30), juce::Justification::centredLeft, true);
 
     if (! detail->loading)
     {
-        g.setColour(colours::accent);
+        g.setColour(colours::accent());
         g.setFont(uiFont(14.0f));
         g.drawText(t3k::gearLabel(tone.gear) + "  |  " + t3k::formatLabel(tone.format), top.removeFromTop(22), juce::Justification::centredLeft);
-        g.setColour(colours::text);
+        g.setColour(colours::text());
         g.drawText("by " + tone.creator.name(), top.removeFromTop(22), juce::Justification::centredLeft);
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.drawText("License: " + t3k::licenseLabel(tone.license), top.removeFromTop(22), juce::Justification::centredLeft);
         g.drawText(juce::String(detail->models.size()) + " model" + (detail->models.size() == 1 ? "" : "s") + " this plugin can load",
                    top.removeFromTop(22), juce::Justification::centredLeft);

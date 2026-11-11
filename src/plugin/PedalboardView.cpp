@@ -31,7 +31,7 @@ public:
         label.setText(spec.name, juce::dontSendNotification);
         label.setJustificationType(juce::Justification::centred);
         label.setFont(uiFont(13.0f));
-        label.setColour(juce::Label::textColourId, colours::dimText);
+        label.setColour(juce::Label::textColourId, colours::dimText());
 
         for (int i = 0; i < (int) spec.choices.size(); ++i)
             box.addItem(spec.choices[(size_t) i], i + 1);
@@ -132,24 +132,24 @@ void PedalCard::refresh()
 void PedalCard::paint(juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(colours::raised);
+    g.setColour(colours::raised());
     g.fillRoundedRectangle(area, 8.0f);
-    g.setColour(isOn ? colours::accent : colours::surface.brighter(0.3f));
+    g.setColour(isOn ? colours::accent() : colours::surface().brighter(0.3f));
     g.drawRoundedRectangle(area, 8.0f, isOn ? 2.0f : 1.0f);
 
     // Name bar (the drag handle) with the LED.
     auto header = getLocalBounds().removeFromTop(headerHeight).reduced(10, 2);
     const auto led = header.removeFromRight(12).withSizeKeepingCentre(10, 10).toFloat();
-    g.setColour(isOn ? colours::accent : colours::background);
+    g.setColour(isOn ? colours::accent() : colours::background());
     g.fillEllipse(led);
-    g.setColour(colours::dimText.withAlpha(0.6f));
+    g.setColour(colours::dimText().withAlpha(0.6f));
     g.drawEllipse(led, 1.0f);
 
     const auto& d = describe(type);
-    g.setColour(colours::text);
+    g.setColour(colours::text());
     g.setFont(uiFont(14.0f, juce::Font::bold));
     g.drawText(d.displayName, header.removeFromTop(15), juce::Justification::centredLeft);
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(11.0f));
     g.drawText(d.typeName, header, juce::Justification::centredLeft);
 }
@@ -261,22 +261,22 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        g.setColour(colours::surface);
+        g.setColour(colours::surface());
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 8.0f);
 
         if (dropIndicator >= 0)
         {
-            g.setColour(colours::accent);
+            g.setColour(colours::accent());
             g.fillRect(dropIndicator - viewport.getViewPositionX() - 2, zoneLabelHeight, 4, cardHeight);
         }
 
-        g.setColour(colours::accent);
+        g.setColour(colours::accent());
         g.setFont(uiFont(14.0f, juce::Font::bold));
         g.drawText(title, getLocalBounds().reduced(12, 0).removeFromTop(zoneLabelHeight), juce::Justification::centredLeft);
 
         if (cards.empty())
         {
-            g.setColour(colours::dimText);
+            g.setColour(colours::dimText());
             g.setFont(uiFont(13.0f));
             g.drawText("No pedals here. Drag one in, or use Add pedal.", getLocalBounds().withTrimmedTop(zoneLabelHeight),
                        juce::Justification::centred);
@@ -386,11 +386,11 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto area = getLocalBounds().toFloat().reduced(1.0f);
-        const auto colour = hovering ? colours::bad : dragging ? colours::accent : colours::dimText.withAlpha(0.5f);
+        const auto colour = hovering ? colours::bad() : dragging ? colours::accent() : colours::dimText().withAlpha(0.5f);
 
         if (hovering)
         {
-            g.setColour(colours::bad.withAlpha(0.2f));
+            g.setColour(colours::bad().withAlpha(0.2f));
             g.fillRoundedRectangle(area, 8.0f);
         }
 
@@ -448,7 +448,7 @@ PedalboardView::PedalboardView(PluginProcessor& processorToUse)
     tap.onPopup = [this] { showMidiLearnMenu(processor, { MidiTarget::Kind::tapTempo, 0, {} }, &tap); };
     addPedal.onClick = [this] { showAddMenu(); };
     hint.setFont(uiFont(12.5f));
-    hint.setColour(juce::Label::textColourId, colours::dimText);
+    hint.setColour(juce::Label::textColourId, colours::dimText());
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &tempo, &followHost, &tap, &addPedal, &hint, pre.get(), post.get(), removeTarget.get() })
         addAndMakeVisible(c);

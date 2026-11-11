@@ -25,6 +25,8 @@ struct Theme
     juce::Colour knobBodyTop, knobBodyBottom, knobEdge, knobTrack, knobPointer;
     juce::Colour leopardBase, leopardSpot, leopardCentre;
     juce::Colour ledOff, metalLight, metalDark, rubber;
+    juce::Colour good, warning, bad; // meters and status text (readable on `surface`)
+    juce::Colour floor;              // the pedalboard and amp area behind the gear
 
     static Theme dark()
     {
@@ -49,6 +51,10 @@ struct Theme
         t.metalLight = juce::Colour(0xffd9d9df);
         t.metalDark = juce::Colour(0xff6b6b75);
         t.rubber = juce::Colour(0xff1e1e24);
+        t.good = juce::Colour(0xff2ee59d);
+        t.warning = juce::Colour(0xffffc23d);
+        t.bad = juce::Colour(0xffff4d4d);
+        t.floor = juce::Colour(0xff111113);
         return t;
     }
 
@@ -75,9 +81,17 @@ struct Theme
         t.metalLight = juce::Colour(0xfff4f4f7);
         t.metalDark = juce::Colour(0xff9a9aa5);
         t.rubber = juce::Colour(0xfff4e4ec);
+        t.good = juce::Colour(0xff0a7d4f);
+        t.warning = juce::Colour(0xff8a5a00);
+        t.bad = juce::Colour(0xffc0262d);
+        t.floor = juce::Colour(0xffe9e4e7);
         return t;
     }
 };
+
+/** The theme the interface is drawn with now (dark by default). Message thread. */
+const Theme& currentTheme();
+void setCurrentTheme(const Theme& theme);
 
 /** WCAG 2 contrast ratio between two colours (1 to 21). */
 inline float contrastRatio(juce::Colour a, juce::Colour b)

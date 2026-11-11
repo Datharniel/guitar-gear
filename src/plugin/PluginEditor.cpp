@@ -29,9 +29,9 @@ float gainToDb(float gain)
 
 void drawPanel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title)
 {
-    g.setColour(colours::surface);
+    g.setColour(colours::surface());
     g.fillRoundedRectangle(area.toFloat(), 8.0f);
-    g.setColour(colours::accent);
+    g.setColour(colours::accent());
     g.setFont(uiFont(15.0f, juce::Font::bold));
     g.drawText(title, area.reduced(14, 8).removeFromTop(20), juce::Justification::centredLeft);
 }
@@ -84,7 +84,7 @@ void LevelMeter::paint(juce::Graphics& g)
     constexpr float minDb = -60.0f;
     auto area = getLocalBounds().toFloat();
 
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(13.0f));
     g.drawText(label, area.removeFromLeft(32.0f), juce::Justification::centredLeft);
 
@@ -92,18 +92,18 @@ void LevelMeter::paint(juce::Graphics& g)
     g.drawText(valueText + " dB", area.removeFromRight(64.0f), juce::Justification::centredRight);
 
     auto bar = area.reduced(4.0f, 5.0f);
-    g.setColour(colours::raised);
+    g.setColour(colours::raised());
     g.fillRoundedRectangle(bar, 3.0f);
 
     const auto proportion = [](float db) { return juce::jlimit(0.0f, 1.0f, (db - minDb) / -minDb); };
-    const auto colour = displayedDb > -1.0f ? colours::bad : displayedDb > -12.0f ? colours::warning : colours::good;
+    const auto colour = displayedDb > -1.0f ? colours::bad() : displayedDb > -12.0f ? colours::warning() : colours::good();
 
     g.setColour(colour);
     g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * proportion(displayedDb)), 3.0f);
 
     if (heldDb > minDb)
     {
-        g.setColour(colours::text);
+        g.setColour(colours::text());
         const float x = bar.getX() + bar.getWidth() * proportion(heldDb);
         g.fillRect(juce::Rectangle<float>(x - 1.0f, bar.getY(), 2.0f, bar.getHeight()));
     }
@@ -137,13 +137,13 @@ void MidiMonitorView::setDroppedCount(std::uint32_t count)
 
 void MidiMonitorView::paint(juce::Graphics& g)
 {
-    g.setColour(colours::raised);
+    g.setColour(colours::raised());
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
     auto content = getLocalBounds().reduced(10, 6);
 
     if (lines.empty())
     {
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.setFont(uiFont(13.0f));
         g.drawFittedText("No MIDI received yet. Press a footswitch or move a controller.", content,
                          juce::Justification::centred, 2);
@@ -166,16 +166,16 @@ void MidiMonitorView::paint(juce::Graphics& g)
         if (x + columnWidth > content.getRight() + 40)
             break;
 
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.drawText(line.time, x, y, 68, lineHeight, juce::Justification::centredLeft);
-        g.setColour(colours::text);
+        g.setColour(colours::text());
         g.drawText(line.text, x + 70, y, columnWidth - 74, lineHeight, juce::Justification::centredLeft);
         ++row;
     }
 
     if (dropped > 0)
     {
-        g.setColour(colours::warning);
+        g.setColour(colours::warning());
         g.setFont(uiFont(12.0f));
         g.drawText(juce::String(dropped) + " messages dropped", getLocalBounds().reduced(10, 4),
                    juce::Justification::bottomRight);
@@ -193,11 +193,11 @@ Knob::Knob(PluginProcessor& processor, const char* parameterId, const juce::Stri
     auto& state = processor.getParameters();
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, knobWidth, 18);
-    slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
-    slider.setColour(juce::Slider::rotarySliderOutlineColourId, colours::raised);
-    slider.setColour(juce::Slider::thumbColourId, colours::text);
+    slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent());
+    slider.setColour(juce::Slider::rotarySliderOutlineColourId, colours::raised());
+    slider.setColour(juce::Slider::thumbColourId, colours::text());
     slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    slider.setColour(juce::Slider::textBoxTextColourId, colours::text);
+    slider.setColour(juce::Slider::textBoxTextColourId, colours::text());
     slider.addMouseListener(&learnTrigger, true);
 
     // Double-click returns to the parameter's default.
@@ -207,7 +207,7 @@ Knob::Knob(PluginProcessor& processor, const char* parameterId, const juce::Stri
     label.setText(name, juce::dontSendNotification);
     label.setJustificationType(juce::Justification::centred);
     label.setFont(uiFont(13.0f));
-    label.setColour(juce::Label::textColourId, colours::dimText);
+    label.setColour(juce::Label::textColourId, colours::dimText());
 
     addAndMakeVisible(slider);
     addAndMakeVisible(label);
@@ -229,8 +229,8 @@ Toggle::Toggle(PluginProcessor& processor, const char* parameterId, const juce::
     : button(name),
       attachment(processor.getParameters(), parameterId, button)
 {
-    button.setColour(juce::ToggleButton::textColourId, colours::text);
-    button.setColour(juce::ToggleButton::tickColourId, colours::accent);
+    button.setColour(juce::ToggleButton::textColourId, colours::text());
+    button.setColour(juce::ToggleButton::tickColourId, colours::accent());
     button.onPopup = [&processor, this, id = juce::String(parameterId)]
     {
         showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, id }, &button);
@@ -249,7 +249,7 @@ SlotList::SlotList(PluginProcessor& processorToUse, SlotKind slotKind, const cha
         auto& row = rows[(size_t) i];
         row.select.setButtonText(params::slotNames[i]);
         row.select.setClickingTogglesState(false);
-        row.select.setColour(juce::TextButton::buttonOnColourId, colours::accent);
+        row.select.setColour(juce::TextButton::buttonOnColourId, colours::accent());
         row.select.onClick = [this, i] { selectSlot(i); };
         row.load.onClick = [this, i] { choose(i); };
         row.clear.onClick = [this, i]
@@ -267,9 +267,9 @@ SlotList::SlotList(PluginProcessor& processorToUse, SlotKind slotKind, const cha
         };
 
         row.name.setFont(uiFont(14.0f));
-        row.name.setColour(juce::Label::textColourId, colours::text);
+        row.name.setColour(juce::Label::textColourId, colours::text());
         row.detail.setFont(uiFont(11.5f));
-        row.detail.setColour(juce::Label::textColourId, colours::dimText);
+        row.detail.setColour(juce::Label::textColourId, colours::dimText());
         row.name.setInterceptsMouseClicks(false, false);
         row.detail.setInterceptsMouseClicks(false, false);
 
@@ -332,7 +332,7 @@ void SlotList::refresh()
         auto& row = rows[(size_t) i];
         const auto status = processor.getEngine().getSlotStatus(kind, i);
         juce::String name, detail;
-        auto nameColour = colours::text;
+        auto nameColour = colours::text();
 
         using State = Engine::SlotStatus::State;
 
@@ -340,11 +340,11 @@ void SlotList::refresh()
         {
             case State::empty:
                 name = "Empty";
-                nameColour = colours::dimText;
+                nameColour = colours::dimText();
                 break;
             case State::loading:
                 name = "Loading " + status.pendingFile.getFileName() + "...";
-                nameColour = colours::warning;
+                nameColour = colours::warning();
                 break;
             case State::loaded:
                 name = status.file.getFileNameWithoutExtension();
@@ -352,11 +352,11 @@ void SlotList::refresh()
                 break;
             case State::failed:
                 name = "Could not load";
-                nameColour = colours::bad;
+                nameColour = colours::bad();
                 break;
             case State::missing:
                 name = "Missing: " + status.file.getFileName();
-                nameColour = colours::bad;
+                nameColour = colours::bad();
                 break;
         }
 
@@ -379,22 +379,22 @@ void SlotList::refresh()
         if (recovery.state == Rig::Recovery::State::downloading)
         {
             name = "Downloading from TONE3000...";
-            nameColour = colours::warning;
+            nameColour = colours::warning();
         }
 
         if (recovery.state == Rig::Recovery::State::failed || recovery.state == Rig::Recovery::State::needsReplacement)
         {
             detail = recovery.message + (recovery.state == Rig::Recovery::State::needsReplacement ? " Click Find for a replacement." : "");
-            row.detail.setColour(juce::Label::textColourId, colours::bad);
+            row.detail.setColour(juce::Label::textColourId, colours::bad());
         }
         else if (status.error.isNotEmpty())
         {
             detail = status.error;
-            row.detail.setColour(juce::Label::textColourId, colours::bad);
+            row.detail.setColour(juce::Label::textColourId, colours::bad());
         }
         else
         {
-            row.detail.setColour(juce::Label::textColourId, colours::dimText);
+            row.detail.setColour(juce::Label::textColourId, colours::dimText());
         }
 
         row.name.setText(name, juce::dontSendNotification);
@@ -435,7 +435,7 @@ void SlotList::paint(juce::Graphics& g)
         return;
 
     const int rowHeight = getHeight() / Engine::numSlots;
-    g.setColour(colours::accent.withAlpha(0.25f));
+    g.setColour(colours::accent().withAlpha(0.25f));
     g.fillRoundedRectangle(juce::Rectangle<int>(0, dragRow * rowHeight, getWidth(), rowHeight).toFloat(), 6.0f);
 }
 
@@ -543,12 +543,12 @@ void TunerDisplay::update(bool tunerOn, float referenceA4)
 void TunerDisplay::paint(juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    g.setColour(colours::raised);
+    g.setColour(colours::raised());
     g.fillRoundedRectangle(area, 6.0f);
 
     if (! active)
     {
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.setFont(uiFont(15.0f));
         g.drawText("Tuner off", area, juce::Justification::centred);
         return;
@@ -556,14 +556,14 @@ void TunerDisplay::paint(juce::Graphics& g)
 
     if (! hasReading)
     {
-        g.setColour(colours::dimText);
+        g.setColour(colours::dimText());
         g.setFont(uiFont(15.0f));
         g.drawText("Play a single string", area, juce::Justification::centred);
         return;
     }
 
     const float absCents = std::abs(reading.cents);
-    const auto colour = absCents < 2.0f ? colours::good : absCents < 10.0f ? colours::warning : colours::bad;
+    const auto colour = absCents < 2.0f ? colours::good() : absCents < 10.0f ? colours::warning() : colours::bad();
 
     auto noteArea = area.removeFromLeft(140.0f);
     g.setColour(colour);
@@ -579,9 +579,9 @@ void TunerDisplay::paint(juce::Graphics& g)
 
     // Needle on a -50..+50 cent scale.
     auto scale = area.reduced(16.0f, 22.0f);
-    g.setColour(colours::surface);
+    g.setColour(colours::surface());
     g.fillRoundedRectangle(scale, 4.0f);
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.fillRect(juce::Rectangle<float>(scale.getCentreX() - 1.0f, scale.getY() - 6.0f, 2.0f, scale.getHeight() + 12.0f));
 
     const float x = scale.getCentreX() + scale.getWidth() * 0.5f * juce::jlimit(-1.0f, 1.0f, reading.cents / 50.0f);
@@ -645,7 +645,7 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
     for (auto* button : { &rigPageButton, &pedalsPageButton, &tone3000PageButton })
     {
         button->setClickingTogglesState(false);
-        button->setColour(juce::TextButton::buttonOnColourId, colours::accent);
+        button->setColour(juce::TextButton::buttonOnColourId, colours::accent());
         button->setColour(juce::TextButton::textColourOnId, juce::Colours::black);
         addAndMakeVisible(button);
     }
@@ -674,7 +674,7 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
 
     // While learning MIDI, a banner says what to do; clicking it cancels.
     learnBanner.setButtonText("Waiting for MIDI: press a footswitch or move a controller (click here to cancel)");
-    learnBanner.setColour(juce::TextButton::buttonColourId, colours::accent);
+    learnBanner.setColour(juce::TextButton::buttonColourId, colours::accent());
     learnBanner.setColour(juce::TextButton::textColourOffId, juce::Colours::black);
     learnBanner.onClick = [this] { pluginProcessor.cancelMidiLearn(); learnBanner.setVisible(false); };
     addChildComponent(learnBanner);
@@ -797,14 +797,14 @@ void PluginEditor::timerCallback()
 
 void PluginEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(colours::background);
+    g.fillAll(colours::background());
 
     auto header = layout.header.reduced(20, 0);
-    g.setColour(colours::accent);
+    g.setColour(colours::accent());
     g.setFont(uiFont(24.0f, juce::Font::bold));
     g.drawText(juce::CharPointer_UTF8(identity::pluginName), header, juce::Justification::centredLeft);
 
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(13.0f));
     const auto rate = pluginProcessor.getSampleRate();
     g.drawText(cpuText + "   |   " + limiterText + "   |   "
@@ -824,7 +824,7 @@ void PluginEditor::paint(juce::Graphics& g)
     drawPanel(g, layout.output, "Output");
     drawPanel(g, layout.midi, "");
 
-    g.setColour(colours::dimText);
+    g.setColour(colours::dimText());
     g.setFont(uiFont(12.0f));
     g.drawText("Drop a .nam file on a slot, or use Load", layout.amp.reduced(14, 10).removeFromTop(20),
                juce::Justification::centredRight);
@@ -834,9 +834,9 @@ void PluginEditor::paint(juce::Graphics& g)
     if (faultVisibleUntil != 0)
     {
         auto banner = layout.output.reduced(12).removeFromBottom(28);
-        g.setColour(colours::bad);
+        g.setColour(colours::bad());
         g.fillRoundedRectangle(banner.toFloat(), 5.0f);
-        g.setColour(colours::text);
+        g.setColour(colours::text());
         g.setFont(uiFont(12.5f, juce::Font::bold));
         g.drawText("Invalid audio was silenced", banner, juce::Justification::centred);
     }

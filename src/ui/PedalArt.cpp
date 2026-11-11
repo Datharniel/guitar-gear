@@ -678,9 +678,18 @@ std::vector<juce::Point<float>> togglePlaces(size_t knobs, size_t toggles)
     }
 }
 
+juce::Rectangle<float> expressionFace(juce::Rectangle<float> bounds)
+{
+    return bounds.withTrimmedLeft(bounds.getWidth() * 0.04f)
+        .withTrimmedRight(bounds.getWidth() * 0.06f)
+        .withTrimmedTop(bounds.getHeight() * 0.025f)
+        .withTrimmedBottom(bounds.getHeight() * 0.14f);
+}
+
 void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook& look)
 {
-    const auto face = pedalFace(bounds);
+    const auto parts = pedalParts(bounds, look);
+    const auto face = parts.face;
     const float fw = face.getWidth();
     const auto& finish = look.finish;
     drawEnclosure(g, face, bounds.getHeight() * 0.075f, finish);
@@ -691,45 +700,31 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
     g.drawText(juce::String::fromUTF8("\xe2\x96\xb2   9V DC   \xe2\x96\xbc"), face.withHeight(fw * 0.06f).translated(0.0f, fw * 0.012f),
                juce::Justification::centred);
 
-    const auto at = [&](juce::Point<float> unit) { return juce::Point<float> { face.getX() + unit.x * fw, face.getY() + unit.y * face.getHeight() }; };
-
-    if (! look.sliders.empty())
+    for (size_t i = 0; i < parts.sliders.size(); ++i)
     {
-        // Faders across the top (graphic EQ), each with its label under it.
-        const auto row = juce::Rectangle<float>(face.getX() + fw * 0.07f, face.getY() + face.getHeight() * 0.07f, fw * 0.86f, face.getHeight() * 0.36f);
-        const float step = row.getWidth() / (float) look.sliders.size();
-
-        for (size_t i = 0; i < look.sliders.size(); ++i)
-        {
-            auto column = row.withX(row.getX() + step * (float) i).withWidth(step);
-            const auto slot = column.withTrimmedBottom(fw * 0.07f).reduced(step * 0.32f, 0.0f);
-            drawFader(g, slot, look.sliders[i].value, finish.ink);
-            drawLabel(g, look.sliders[i].label, column.removeFromBottom(fw * 0.05f).expanded(step * 0.2f, 0.0f), fw * 0.03f, finish.ink);
-        }
-    }
-    else
-    {
-        const auto places = knobPlaces(std::min<size_t>(4, std::max<size_t>(1, look.knobs.size())));
-
-        for (size_t i = 0; i < places.size() && i < look.knobs.size(); ++i)
-            drawKnobWithLabel(g, at(places[i].centre), places[i].radius * fw, look.knobs[i], places[i].labelAbove, fw, finish.ink);
+        drawFader(g, parts.sliders[i], look.sliders[i].value, finish.ink);
+        drawLabel(g, look.sliders[i].label,
+                  juce::Rectangle<float>(parts.sliders[i].getWidth() * 3.2f, fw * 0.05f)
+                      .withCentre({ parts.sliders[i].getCentreX(), parts.sliders[i].getBottom() + fw * 0.045f }),
+                  fw * 0.03f, finish.ink);
     }
 
-    const auto toggles = togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(2, look.toggles.size()));
+    for (size_t i = 0; i < parts.knobs.size(); ++i)
+        drawKnobWithLabel(g, parts.knobs[i].centre, parts.knobs[i].radius, look.knobs[i], parts.knobs[i].labelAbove, fw, finish.ink);
 
-    for (size_t i = 0; i < toggles.size(); ++i)
-        drawToggleWithLabels(g, at(toggles[i]), fw * 0.035f, look.toggles[i], fw, finish.ink);
+    for (size_t i = 0; i < parts.toggles.size(); ++i)
+        drawToggleWithLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], fw, finish.ink);
 
     // The icon, screen-printed in the middle.
     const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
     drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
 
     // Stomp switch, LED and the short name.
-    const juce::Point<float> stomp { face.getCentreX(), face.getY() + face.getHeight() * 0.8f };
+    const auto stomp = parts.stomp;
     g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), stomp.x, stomp.y, juce::Colours::black.withAlpha(0.0f),
                                            stomp.x + fw * 0.2f, stomp.y, true));
     g.fillEllipse(circle(stomp.translated(fw * 0.01f, fw * 0.02f), fw * 0.2f));
-    drawStompSwitch(g, stomp, fw * 0.12f, look.on);
+    drawStompSwitch(g, stomp, parts.stompRadius, look.on);
     drawJewelLed(g, stomp.translated(fw * 0.21f, 0.0f), fw * 0.032f, look.on, juce::Colour(0xffff2e93));
     drawLabel(g, look.name, juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, fw, fw * 0.09f), fw * 0.07f, finish.ink);
 }
@@ -741,18 +736,15 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
 */
 void drawExpression(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook& look)
 {
-    const auto face = bounds.withTrimmedLeft(bounds.getWidth() * 0.04f)
-                          .withTrimmedRight(bounds.getWidth() * 0.06f)
-                          .withTrimmedTop(bounds.getHeight() * 0.025f)
-                          .withTrimmedBottom(bounds.getHeight() * 0.14f);
+    const auto parts = pedalParts(bounds, look);
+    const auto face = parts.face;
     const float fw = face.getWidth();
-    const float fh = face.getHeight();
     const auto& finish = look.finish;
     drawEnclosure(g, face, bounds.getHeight() * 0.075f, finish);
 
     // Treadle: a metal frame around ribbed rubber.
     const float toeDown = juce::jlimit(0.0f, 1.0f, look.treadle);
-    auto treadle = juce::Rectangle<float>(face.getX() + fw * 0.06f, face.getY() + fh * 0.05f, fw * 0.54f, fh * 0.9f);
+    auto treadle = parts.treadle;
     treadle = treadle.withTrimmedTop(treadle.getHeight() * 0.035f * toeDown); // a raised toe looks a little longer
     const float r = fw * 0.04f;
 
@@ -785,7 +777,6 @@ void drawExpression(juce::Graphics& g, juce::Rectangle<float> bounds, const Peda
             g.fillRect(rubber.getX(), y, rubber.getWidth(), fw * 0.006f);
         }
 
-        // The pink cat's eye of the brand, embossed on the rubber.
         drawPedalIcon(g, juce::Rectangle<float>(rubber.getWidth() * 0.55f, rubber.getWidth() * 0.45f)
                              .withCentre({ rubber.getCentreX(), rubber.getY() + rubber.getHeight() * 0.25f }),
                       look.icon, finish.ink.withAlpha(0.85f), juce::Colour(0xff111114), finish.seed);
@@ -794,31 +785,87 @@ void drawExpression(juce::Graphics& g, juce::Rectangle<float> bounds, const Peda
     g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.drawRoundedRectangle(rubber, r * 0.6f, fw * 0.006f);
 
-    // Control column: knobs from the top, then the toggles, then the switch.
-    const float cx = face.getX() + fw * 0.8f;
-    const float knobR = fw * 0.062f;
     const float labelScale = fw * 0.7f;
-    float y = face.getY() + fh * 0.07f;
 
-    for (const auto& knob : look.knobs)
-    {
-        drawKnobWithLabel(g, { cx, y + knobR / 0.735f }, knobR, knob, false, labelScale, finish.ink);
-        y += knobR / 0.735f * 2.0f + labelScale * 0.09f;
-    }
+    for (size_t i = 0; i < parts.knobs.size(); ++i)
+        drawKnobWithLabel(g, parts.knobs[i].centre, parts.knobs[i].radius, look.knobs[i], false, labelScale, finish.ink);
 
-    for (const auto& toggle : look.toggles)
-    {
-        y += labelScale * 0.07f;
-        drawToggleWithLabels(g, { cx, y + labelScale * 0.03f }, fw * 0.024f, toggle, labelScale, finish.ink);
-        y += labelScale * 0.16f;
-    }
+    for (size_t i = 0; i < parts.toggles.size(); ++i)
+        drawToggleWithLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], labelScale, finish.ink);
 
-    const juce::Point<float> stomp { cx, face.getY() + fh * 0.8f };
-    drawStompSwitch(g, stomp, fw * 0.08f, look.on);
-    drawJewelLed(g, stomp.translated(-fw * 0.12f, 0.0f), fw * 0.02f, look.on, juce::Colour(0xffff2e93));
-    drawLabel(g, look.name, juce::Rectangle<float>(cx - fw * 0.18f, face.getY() + fh * 0.9f, fw * 0.36f, fw * 0.07f), fw * 0.05f, finish.ink);
+    drawStompSwitch(g, parts.stomp, parts.stompRadius, look.on);
+    drawJewelLed(g, parts.stomp.translated(-fw * 0.12f, 0.0f), fw * 0.02f, look.on, juce::Colour(0xffff2e93));
+    drawLabel(g, look.name, juce::Rectangle<float>(parts.stomp.x - fw * 0.18f, face.getY() + face.getHeight() * 0.9f, fw * 0.36f, fw * 0.07f),
+              fw * 0.05f, finish.ink);
 }
 } // namespace
+
+PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
+{
+    PedalParts parts;
+
+    if (look.form == PedalForm::expression)
+    {
+        const auto face = expressionFace(bounds);
+        const float fw = face.getWidth(), fh = face.getHeight();
+        parts.face = face;
+        parts.treadle = { face.getX() + fw * 0.06f, face.getY() + fh * 0.05f, fw * 0.54f, fh * 0.9f };
+
+        const float cx = face.getX() + fw * 0.8f;
+        const float knobR = fw * 0.062f;
+        const float labelScale = fw * 0.7f;
+        float y = face.getY() + fh * 0.07f;
+
+        for (size_t i = 0; i < look.knobs.size(); ++i)
+        {
+            parts.knobs.push_back({ { cx, y + knobR / 0.735f }, knobR, false });
+            y += knobR / 0.735f * 2.0f + labelScale * 0.09f;
+        }
+
+        parts.toggleSize = fw * 0.024f;
+
+        for (size_t i = 0; i < look.toggles.size(); ++i)
+        {
+            y += labelScale * 0.07f;
+            parts.toggles.push_back({ cx, y + labelScale * 0.03f });
+            y += labelScale * 0.16f;
+        }
+
+        parts.stomp = { cx, face.getY() + fh * 0.8f };
+        parts.stompRadius = fw * 0.08f;
+        return parts;
+    }
+
+    const auto face = pedalFace(bounds);
+    const float fw = face.getWidth(), fh = face.getHeight();
+    parts.face = face;
+    const auto at = [&](juce::Point<float> unit) { return juce::Point<float> { face.getX() + unit.x * fw, face.getY() + unit.y * fh }; };
+
+    if (! look.sliders.empty())
+    {
+        const auto row = juce::Rectangle<float>(face.getX() + fw * 0.07f, face.getY() + fh * 0.07f, fw * 0.86f, fh * 0.36f);
+        const float step = row.getWidth() / (float) look.sliders.size();
+
+        for (size_t i = 0; i < look.sliders.size(); ++i)
+            parts.sliders.push_back(row.withX(row.getX() + step * (float) i).withWidth(step).withTrimmedBottom(fw * 0.07f).reduced(step * 0.32f, 0.0f));
+    }
+    else
+    {
+        const auto places = knobPlaces(std::min<size_t>(4, std::max<size_t>(1, look.knobs.size())));
+
+        for (size_t i = 0; i < places.size() && i < look.knobs.size(); ++i)
+            parts.knobs.push_back({ at(places[i].centre), places[i].radius * fw, places[i].labelAbove });
+    }
+
+    parts.toggleSize = fw * 0.035f;
+
+    for (const auto& place : togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(2, look.toggles.size())))
+        parts.toggles.push_back(at(place));
+
+    parts.stomp = { face.getCentreX(), face.getY() + fh * 0.8f };
+    parts.stompRadius = fw * 0.12f;
+    return parts;
+}
 
 void drawToggleSwitch(juce::Graphics& g, juce::Point<float> c, float size, int position, int positions)
 {

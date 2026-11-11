@@ -5,6 +5,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "ui/Fonts.h"
 #include "ui/Theme.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -16,13 +17,12 @@ namespace
 {
 const ui::Theme& theme()
 {
-    static const auto dark = ui::Theme::dark();
-    return dark;
+    return ui::currentTheme();
 }
 
 juce::Font uiFont(float height, int style = juce::Font::plain)
 {
-    return juce::Font(juce::FontOptions(height, style));
+    return ui::font(height, (style & juce::Font::bold) != 0 ? ui::Weight::semibold : ui::Weight::regular);
 }
 
 const char* modeName(SwitchMode mode)

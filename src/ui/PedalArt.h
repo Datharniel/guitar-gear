@@ -79,6 +79,28 @@ struct PedalLook
     bool on = false;
 };
 
+/** Where each control of a pedal sits, for drawing and for the mouse. */
+struct PedalParts
+{
+    struct Knob
+    {
+        juce::Point<float> centre;
+        float radius = 0.0f; // the skirt; the glowing scale reaches radius / 0.735
+        bool labelAbove = true;
+    };
+
+    juce::Rectangle<float> face;
+    juce::Rectangle<float> treadle; // expression pedals only
+    std::vector<Knob> knobs;        // one per look.knobs
+    std::vector<juce::Point<float>> toggles;
+    float toggleSize = 0.0f;
+    std::vector<juce::Rectangle<float>> sliders; // one per look.sliders
+    juce::Point<float> stomp;
+    float stompRadius = 0.0f;
+};
+
+PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look);
+
 /** The enclosure's face area inside `bounds` (the rest is depth and shadow room). */
 juce::Rectangle<float> pedalFace(juce::Rectangle<float> bounds);
 
