@@ -1,5 +1,7 @@
 #include "ui/LookAndFeel.h"
 
+#include "ui/PedalArt.h"
+
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 
@@ -141,51 +143,31 @@ juce::Font LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight)
 
 void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool)
 {
-    // A pill switch on the left, the text after it.
+    // Hardware, like the amp's Norm and Power: a chrome bat lever on a hex nut (up = on), a jewel LED
+    // that lights with it, then the name.
     auto area = button.getLocalBounds().toFloat();
-    const float h = std::min(20.0f, area.getHeight() - 4.0f);
-    const auto track = juce::Rectangle<float>(h * 1.8f, h).withCentre({ area.getX() + h * 0.9f + 1.0f, area.getCentreY() });
+    const float h = std::min(22.0f, area.getHeight() - 2.0f);
     const bool on = button.getToggleState();
     const float alpha = button.isEnabled() ? 1.0f : 0.45f;
+    const juce::Point<float> lever { area.getX() + h * 0.6f, area.getCentreY() };
+    const juce::Point<float> led { area.getX() + h * 1.6f, area.getCentreY() };
 
-    // A recessed track (shadow inside along its top), pink and glowing when on.
-    const bool dark = theme.name == "Dark";
-    const auto trackColour = on ? theme.accent : (dark ? juce::Colour(0xff26252b) : juce::Colour(0xffd9cfd4));
-
-    if (on)
     {
-        g.setColour(theme.accent.withAlpha(0.22f * alpha));
-        g.fillRoundedRectangle(track.expanded(2.0f), h * 0.5f + 2.0f);
+        juce::Graphics::ScopedSaveState state(g);
+        g.setOpacity(alpha);
+        drawToggleSwitch(g, lever, h * 0.4f, on ? 0 : 1, 2);
+        drawJewelLed(g, led, h * 0.19f, on && button.isEnabled(), theme.accent);
     }
-
-    g.setColour(trackColour.withMultipliedAlpha(alpha));
-    g.fillRoundedRectangle(track, h * 0.5f);
-    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f * alpha), track.getX(), track.getY(), juce::Colours::transparentBlack, track.getX(),
-                                           track.getY() + h * 0.45f, false));
-    g.fillRoundedRectangle(track, h * 0.5f);
-    g.setColour(juce::Colours::white.withAlpha((dark ? 0.08f : 0.6f) * alpha));
-    g.drawLine(track.getX() + h * 0.5f, track.getBottom() - 0.5f, track.getRight() - h * 0.5f, track.getBottom() - 0.5f, 1.0f);
-
-    // The knob: a white bead with a shadow and a light from above.
-    const float knob = h - 4.0f;
-    const auto thumb = juce::Rectangle<float>(knob, knob).withCentre({ on ? track.getRight() - h * 0.5f : track.getX() + h * 0.5f, track.getCentreY() });
-    g.setColour(juce::Colours::black.withAlpha(0.35f * alpha));
-    g.fillEllipse(thumb.translated(0.0f, 1.5f));
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withMultipliedAlpha(alpha), thumb.getX(), thumb.getY(),
-                                           juce::Colour(0xffcfcbd4).withMultipliedAlpha(alpha), thumb.getX(), thumb.getBottom(), false));
-    g.fillEllipse(thumb);
-    g.setColour(juce::Colours::black.withAlpha(0.15f * alpha));
-    g.drawEllipse(thumb, 0.8f);
 
     if (highlighted)
     {
-        g.setColour(theme.accent.withAlpha(0.35f));
-        g.drawRoundedRectangle(track.expanded(1.5f), h * 0.5f + 1.5f, 1.5f);
+        g.setColour(theme.accent.withAlpha(0.3f));
+        g.drawEllipse(juce::Rectangle<float>(h * 1.05f, h * 1.05f).withCentre(lever), 1.2f);
     }
 
     g.setColour(button.findColour(juce::ToggleButton::textColourId).withMultipliedAlpha(alpha));
     g.setFont(font(std::min(15.0f, area.getHeight() * 0.62f)));
-    g.drawText(button.getButtonText(), area.withTrimmedLeft(track.getWidth() + 8.0f), juce::Justification::centredLeft, true);
+    g.drawText(button.getButtonText(), area.withTrimmedLeft(h * 2.15f), juce::Justification::centredLeft, true);
 }
 
 void LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box)

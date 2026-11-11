@@ -666,12 +666,32 @@ void drawEnclosure(juce::Graphics& g, juce::Rectangle<float> face, float depth, 
         g.fillRect(face);
     }
 
-    // Bevelled edge: highlight on top, dark line around.
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.35f), face.getX(), face.getY(), juce::Colours::white.withAlpha(0.0f),
-                                           face.getX(), face.getY() + face.getHeight() * 0.3f, false));
-    g.strokePath(top, juce::PathStrokeType(fw * 0.006f));
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    // The cast edge: a rounded band round the face, lit at the top left and in shade at the bottom right.
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(top);
+        const float band = fw * 0.03f;
+        juce::ColourGradient edge(juce::Colours::white.withAlpha(0.3f), face.getX(), face.getY(), juce::Colours::black.withAlpha(0.4f), face.getRight(),
+                                  face.getBottom(), false);
+        edge.addColour(0.5, juce::Colours::white.withAlpha(0.02f));
+        g.setGradientFill(edge);
+        g.strokePath(top, juce::PathStrokeType(band));
+
+        // Where the edge turns into the face: a soft dark line, so the face reads as slightly raised.
+        g.setColour(juce::Colours::black.withAlpha(0.12f));
+        g.drawRoundedRectangle(face.reduced(band * 0.5f), corner * 0.6f, fw * 0.004f);
+    }
+
+    // A thin bright line where the light glances off the top edge, and a dark outline.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.55f), face.getX(), face.getY(), juce::Colours::white.withAlpha(0.0f),
+                                           face.getX(), face.getY() + face.getHeight() * 0.25f, false));
+    g.strokePath(top, juce::PathStrokeType(fw * 0.005f));
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.drawRoundedRectangle(face.expanded(fw * 0.003f), corner, fw * 0.006f);
+
+    // The side wall's top edge catches the light too.
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.drawLine(face.getX() + corner, face.getBottom() + fw * 0.006f, face.getRight() - corner, face.getBottom() + fw * 0.006f, fw * 0.004f);
 }
 
 void drawLabel(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, float height, juce::Colour ink,
@@ -680,6 +700,26 @@ void drawLabel(juce::Graphics& g, const juce::String& text, juce::Rectangle<floa
     g.setColour(ink);
     g.setFont(font(height, weight, 0.14f));
     g.drawText(text.toUpperCase(), area, juce::Justification::centred);
+}
+
+/** A knob's printed name (above or below its scale). Returns where it was printed. */
+juce::Rectangle<float> drawKnobLabel(juce::Graphics& g, juce::Point<float> centre, float radius, const PedalKnobInfo& knob, bool labelAbove, float fw,
+                                     juce::Colour ink)
+{
+    const float labelHeight = fw * 0.06f;
+    const float ring = radius / 0.735f;
+    const auto label = juce::Rectangle<float>(centre.x - fw * 0.25f, labelAbove ? centre.y - ring - labelHeight * 1.05f : centre.y + ring + labelHeight * 0.05f,
+                                              fw * 0.5f, labelHeight);
+    drawLabel(g, knob.label, label, fw * 0.05f, ink);
+    return label.withSizeKeepingCentre(fw * 0.04f * (float) knob.label.length(), labelHeight * 0.8f);
+}
+
+/** A toggle's printed name above it and its choice below. */
+void drawToggleLabels(juce::Graphics& g, juce::Point<float> centre, float size, const PedalToggleInfo& toggle, float fw, juce::Colour ink)
+{
+    drawLabel(g, toggle.label, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, -size * 2.35f)), fw * 0.036f, ink);
+    drawLabel(g, toggle.selected, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, size * 2.35f)), fw * 0.034f,
+              ink.withAlpha(0.85f), Weight::medium);
 }
 
 void drawKnobWithLabel(juce::Graphics& g, juce::Point<float> centre, float radius, const PedalKnobInfo& knob, bool labelAbove, float fw,
@@ -727,57 +767,132 @@ juce::Rectangle<float> expressionFace(juce::Rectangle<float> bounds)
         .withTrimmedBottom(bounds.getHeight() * 0.14f);
 }
 
+/**
+    Wear on the print: small chips of the pedal's paint over the screen-printed areas only (labels, icon,
+    name), so the print looks rubbed where feet and cables have been. Deterministic per pedal.
+*/
+void chipPrint(juce::Graphics& g, const std::vector<juce::Rectangle<float>>& areas, const PedalFinish& finish, float fw)
+{
+    juce::Random random((juce::int64) finish.seed * 31 + 7);
+    const auto chip = finish.paint;
+
+    for (const auto& area : areas)
+    {
+        const int count = (int) (area.getWidth() * area.getHeight() / (fw * fw) * 900.0f * (0.3f + finish.wear));
+
+        for (int i = 0; i < count; ++i)
+        {
+            const float size = fw * (0.002f + 0.006f * random.nextFloat() * random.nextFloat());
+            const juce::Point<float> at { area.getX() + random.nextFloat() * area.getWidth(), area.getY() + random.nextFloat() * area.getHeight() };
+            g.setColour(chip.withAlpha(0.55f + 0.4f * random.nextFloat()));
+            g.fillEllipse(at.x, at.y, size * (1.0f + random.nextFloat()), size);
+        }
+    }
+}
+
+/** A jack socket sticking out of the side of the enclosure: a chrome hex nut round a dark hole, seen from the front. */
+void drawSideJack(juce::Graphics& g, juce::Rectangle<float> face, float y, bool right, float fw)
+{
+    const float w = fw * 0.045f, h = fw * 0.11f;
+    const auto nut = juce::Rectangle<float>(w, h).withCentre({ right ? face.getRight() + w * 0.42f : face.getX() - w * 0.42f, y });
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(nut.translated(fw * 0.006f, fw * 0.012f), w * 0.25f);
+    juce::ColourGradient chrome(juce::Colour(0xfff2f2f6), nut.getX(), nut.getY(), juce::Colour(0xff44444c), nut.getX(), nut.getBottom(), false);
+    chrome.addColour(0.45, juce::Colour(0xffb4b4bc));
+    chrome.addColour(0.55, juce::Colour(0xff6e6e76));
+    g.setGradientFill(chrome);
+    g.fillRoundedRectangle(nut, w * 0.25f);
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+
+    for (const float t : { 0.33f, 0.66f }) // the hex nut's flats
+        g.fillRect(nut.getX(), nut.getY() + nut.getHeight() * t, nut.getWidth(), std::max(0.6f, fw * 0.003f));
+
+    g.setColour(juce::Colours::white.withAlpha(0.5f));
+    g.fillRect(nut.getX() + w * 0.15f, nut.getY() + h * 0.08f, w * 0.12f, h * 0.84f);
+}
+
 void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook& look)
 {
     const auto parts = pedalParts(bounds, look);
     const auto face = parts.face;
     const float fw = face.getWidth();
     const auto& finish = look.finish;
+
     drawEnclosure(g, face, bounds.getHeight() * 0.075f, finish);
 
-    // Jack and power legend along the top edge.
-    g.setColour(finish.ink.withAlpha(0.7f));
-    g.setFont(font(fw * 0.03f, Weight::semibold, 0.14f));
-    g.drawText(juce::String::fromUTF8("\xe2\x96\xb2   9V DC   \xe2\x96\xbc"), face.withHeight(fw * 0.06f).translated(0.0f, fw * 0.012f),
-               juce::Justification::centred);
+    // The jacks on the sides (input on the right, output on the left), after the enclosure's shadow.
+    drawSideJack(g, face, face.getY() + face.getHeight() * 0.2f, true, fw);
+    drawSideJack(g, face, face.getY() + face.getHeight() * 0.2f, false, fw);
+
+    // The print: legends, labels, icon and name. Worn a little (chips) before the hardware goes on top.
+    std::vector<juce::Rectangle<float>> printed;
+
+    // The power jack on the top edge, with its legend.
+    {
+        const auto dc = juce::Rectangle<float>(fw * 0.09f, fw * 0.035f).withCentre({ face.getCentreX(), face.getY() + fw * 0.005f });
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3a40), dc.getX(), dc.getY(), juce::Colour(0xff0a0a0c), dc.getX(), dc.getBottom(), false));
+        g.fillRoundedRectangle(dc, dc.getHeight() * 0.3f);
+        g.setColour(finish.ink.withAlpha(0.7f));
+        g.setFont(font(fw * 0.028f, Weight::semibold, 0.14f));
+        const auto legend = face.withHeight(fw * 0.06f).translated(0.0f, fw * 0.022f);
+        g.drawText(juce::String::fromUTF8("\xe2\x96\xb2   9V DC   \xe2\x96\xbc"), legend, juce::Justification::centred);
+        printed.push_back(legend.withSizeKeepingCentre(fw * 0.4f, legend.getHeight() * 0.6f));
+    }
 
     for (size_t i = 0; i < parts.sliders.size(); ++i)
     {
-        drawFader(g, parts.sliders[i], look.sliders[i].value, finish.ink);
-        drawLabel(g, look.sliders[i].label,
-                  juce::Rectangle<float>(parts.sliders[i].getWidth() * 3.2f, fw * 0.05f)
-                      .withCentre({ parts.sliders[i].getCentreX(), parts.sliders[i].getBottom() + fw * 0.045f }),
-                  fw * 0.03f, finish.ink);
+        const auto label = juce::Rectangle<float>(parts.sliders[i].getWidth() * 3.2f, fw * 0.05f)
+                               .withCentre({ parts.sliders[i].getCentreX(), parts.sliders[i].getBottom() + fw * 0.045f });
+        drawLabel(g, look.sliders[i].label, label, fw * 0.03f, finish.ink);
+        printed.push_back(label.withSizeKeepingCentre(label.getWidth() * 0.5f, label.getHeight()));
     }
 
     for (size_t i = 0; i < parts.knobs.size(); ++i)
-        drawKnobWithLabel(g, parts.knobs[i].centre, parts.knobs[i].radius, look.knobs[i], parts.knobs[i].labelAbove, fw, finish.ink);
+        printed.push_back(drawKnobLabel(g, parts.knobs[i].centre, parts.knobs[i].radius, look.knobs[i], parts.knobs[i].labelAbove, fw, finish.ink));
 
     for (size_t i = 0; i < parts.toggles.size(); ++i)
-        drawToggleWithLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], fw, finish.ink);
+        drawToggleLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], fw, finish.ink);
 
-    // The icon, screen-printed in the middle; or a row of push buttons with their names above.
+    // The icon, screen-printed in the middle (or the names of the push buttons).
     if (parts.buttons.empty())
     {
         const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
         drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
+        printed.push_back(iconArea);
     }
 
     for (size_t i = 0; i < parts.buttons.size(); ++i)
-    {
-        drawPushButton(g, parts.buttons[i], parts.buttonRadius);
         drawLabel(g, look.buttons[i], juce::Rectangle<float>(fw * 0.26f, fw * 0.05f).withCentre(parts.buttons[i].translated(0.0f, -parts.buttonRadius * 1.75f)),
                   fw * 0.034f, finish.ink);
-    }
 
-    // Stomp switch, LED and the short name.
+    const auto nameArea = juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, fw, fw * 0.09f);
+    drawLabel(g, look.name, nameArea, fw * 0.07f, finish.ink);
+    printed.push_back(nameArea.withSizeKeepingCentre(fw * 0.6f, nameArea.getHeight() * 0.7f));
+    chipPrint(g, printed, finish, fw);
+
+    // The hardware on top.
+    for (size_t i = 0; i < parts.sliders.size(); ++i)
+        drawFader(g, parts.sliders[i], look.sliders[i].value, finish.ink);
+
+    for (size_t i = 0; i < parts.knobs.size(); ++i)
+        drawPedalKnob(g, parts.knobs[i].centre, parts.knobs[i].radius, look.knobs[i].value);
+
+    for (size_t i = 0; i < parts.toggles.size(); ++i)
+        drawToggleSwitch(g, parts.toggles[i], parts.toggleSize, look.toggles[i].position, look.toggles[i].positions);
+
+    for (size_t i = 0; i < parts.buttons.size(); ++i)
+        drawPushButton(g, parts.buttons[i], parts.buttonRadius);
+
+    // Stomp switch on its washer, and the LED.
     const auto stomp = parts.stomp;
     g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), stomp.x, stomp.y, juce::Colours::black.withAlpha(0.0f),
                                            stomp.x + fw * 0.2f, stomp.y, true));
     g.fillEllipse(circle(stomp.translated(fw * 0.01f, fw * 0.02f), fw * 0.2f));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8a8a92), stomp.x - parts.stompRadius, stomp.y - parts.stompRadius, juce::Colour(0xff26262c),
+                                           stomp.x + parts.stompRadius, stomp.y + parts.stompRadius, false));
+    g.fillEllipse(circle(stomp, parts.stompRadius * 1.07f)); // the washer under the nut
     drawStompSwitch(g, stomp, parts.stompRadius, look.on);
     drawJewelLed(g, stomp.translated(fw * 0.21f, 0.0f), fw * 0.032f, look.on, juce::Colour(0xffff2e93));
-    drawLabel(g, look.name, juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, fw, fw * 0.09f), fw * 0.07f, finish.ink);
 }
 
 /**
