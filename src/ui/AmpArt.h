@@ -62,4 +62,23 @@ void drawPedalboard(juce::Graphics& g, juce::Rectangle<float> bounds);
 /** A patch cable between two jacks (a short sagging cable with right-angle plugs). */
 void drawPatchCable(juce::Graphics& g, juce::Point<float> from, juce::Point<float> to, juce::Colour colour);
 
+/** A screwed-on brushed rose-gold plate with a drop shadow (the amp's faceplate material). */
+void drawRoseGoldPlate(juce::Graphics& g, juce::Rectangle<float> bounds, juce::uint32 seed);
+
+/** Dark ink for labels printed on the rose-gold plate. */
+juce::Colour plateInk();
+
+/** A label printed on the rose-gold plate, centred on `centre`. */
+void drawPlateLabel(juce::Graphics& g, const juce::String& text, juce::Point<float> centre, float height);
+
+/**
+    The room the gear stands in: a dark stage with a pink haze from above, a
+    faint geometric sigil of our own behind the gear and a floor line. Light
+    theme: a pale studio wall with the same haze.
+*/
+void drawStage(juce::Graphics& g, juce::Rectangle<float> bounds, float floorY, juce::uint32 seed);
+
+/** Our sigil: thin concentric rings, a diamond, crossing lines and dots. */
+void drawSigil(juce::Graphics& g, juce::Point<float> centre, float radius, juce::Colour colour);
+
 } // namespace dsg::ui

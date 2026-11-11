@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plugin/ChainStrip.h"
+#include "plugin/HardwareComponents.h"
 #include "plugin/ParameterKnob.h"
 #include "plugin/PedalComponent.h"
 #include "plugin/RigWidgets.h"
@@ -28,14 +29,28 @@ private:
 
     PluginProcessor& processor;
     PedalZone zone;
+    /** The pedalboard under the pedals, and the patch cables over them. */
+    class BoardRow final : public juce::Component
+    {
+    public:
+        explicit BoardRow(PedalShelf& owner) : shelf(owner) {}
+        void paint(juce::Graphics& g) override;
+        void paintOverChildren(juce::Graphics& g) override;
+
+    private:
+        PedalShelf& shelf;
+    };
+
+    juce::Rectangle<float> faceOf(const PedalComponent& pedal) const;
+
     juce::Viewport viewport;
-    juce::Component row;
+    BoardRow row { *this };
     std::vector<std::unique_ptr<PedalComponent>> pedals;
     BoardLayout shownLayout;
     bool built = false;
 };
 
-/** The amp: its four slots, and a faceplate with the big knobs. */
+/** The amp: its four slots, and the amp head on a stage (knobs, A-D channels, Normalise). */
 class AmpSection final : public juce::Component
 {
 public:
@@ -47,17 +62,15 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    juce::Rectangle<int> faceplate() const;
+    juce::Rectangle<int> stage() const;
 
     PluginProcessor& processor;
     SlotList slots;
-    ParameterKnob gain, bass, middle, treble, level;
-    juce::ToggleButton normalise { "Normalise volume" };
-    juce::AudioProcessorValueTreeState::ButtonAttachment normaliseAttachment;
+    AmpHeadComponent head;
     juce::String captureName, captureCredit;
 };
 
-/** The cab: its four slots, the filters and the level. */
+/** The cab: its four slots, and the cab with its control box on a stage. */
 class CabSection final : public juce::Component
 {
 public:
@@ -69,13 +82,11 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    juce::Rectangle<int> faceplate() const;
+    juce::Rectangle<int> stage() const;
 
     PluginProcessor& processor;
     SlotList slots;
-    ParameterKnob highPass, lowPass, level;
-    juce::ToggleButton cabOn { "Cab on" };
-    juce::AudioProcessorValueTreeState::ButtonAttachment cabOnAttachment;
+    CabComponent cabinet;
     juce::String irName, irCredit;
 };
 

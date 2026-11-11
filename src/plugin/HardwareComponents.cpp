@@ -1,0 +1,365 @@
+#include "plugin/HardwareComponents.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/RigPanels.h"
+#include "ui/AmpArt.h"
+#include "ui/Fonts.h"
+#include "ui/PedalArt.h"
+#include "ui/Theme.h"
+
+namespace dsg
+{
+
+HardwarePanel::HardwarePanel(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    setRepaintsOnMouseActivity(false);
+}
+
+float HardwarePanel::valueOf(const juce::String& id) const
+{
+    const auto* parameter = processor.getParameters().getParameter(id);
+    return parameter != nullptr ? parameter->getValue() : 0.0f;
+}
+
+int HardwarePanel::indexOf(const juce::String& id) const
+{
+    const auto* value = processor.getParameters().getRawParameterValue(id);
+    return value != nullptr ? juce::roundToInt(value->load()) : 0;
+}
+
+std::vector<float> HardwarePanel::watchedValues() const
+{
+    std::vector<float> values;
+
+    for (const auto& control : controls())
+        values.push_back(valueOf(control.parameterId));
+
+    return values;
+}
+
+void HardwarePanel::refresh()
+{
+    auto values = watchedValues();
+
+    if (values != lastValues)
+    {
+        lastValues = std::move(values);
+        repaint();
+    }
+}
+
+int HardwarePanel::findControl(juce::Point<float> position) const
+{
+    const auto all = controls();
+
+    for (size_t i = 0; i < all.size(); ++i)
+        if (position.getDistanceFrom(all[i].centre) <= all[i].radius)
+            return (int) i;
+
+    return -1;
+}
+
+juce::RangedAudioParameter* HardwarePanel::parameterOf(const Control& control) const
+{
+    return processor.getParameters().getParameter(control.parameterId);
+}
+
+void HardwarePanel::mouseMove(const juce::MouseEvent& e)
+{
+    const int index = findControl(e.position);
+
+    if (index < 0)
+    {
+        setMouseCursor(juce::MouseCursor::NormalCursor);
+        return;
+    }
+
+    setMouseCursor(controls()[(size_t) index].kind == Control::Kind::knob ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::PointingHandCursor);
+}
+
+void HardwarePanel::mouseDown(const juce::MouseEvent& e)
+{
+    const int index = findControl(e.position);
+
+    if (index < 0)
+        return;
+
+    const auto control = controls()[(size_t) index];
+    auto* parameter = parameterOf(control);
+
+    if (parameter == nullptr)
+        return;
+
+    if (e.mods.isPopupMenu())
+    {
+        showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, parameter->getParameterID() }, this);
+        return;
+    }
+
+    if (control.kind != Control::Kind::knob)
+    {
+        float next = 0.0f;
+
+        if (control.kind == Control::Kind::choice)
+        {
+            next = parameter->convertTo0to1((float) control.choice);
+        }
+        else
+        {
+            const int steps = std::max(2, parameter->getNumSteps());
+            const int current = juce::roundToInt(parameter->getValue() * (float) (steps - 1));
+            next = (float) ((current + 1) % steps) / (float) (steps - 1);
+        }
+
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(next);
+        parameter->endChangeGesture();
+        refresh();
+        return;
+    }
+
+    dragging = index;
+    dragStartValue = parameter->getValue();
+    parameter->beginChangeGesture();
+    bubble = parameter->getCurrentValueAsText();
+    bubbleAt = control.centre.translated(0.0f, -control.radius - 22.0f);
+    repaint();
+}
+
+void HardwarePanel::mouseDrag(const juce::MouseEvent& e)
+{
+    if (dragging < 0)
+        return;
+
+    const auto all = controls();
+
+    if ((size_t) dragging >= all.size())
+        return;
+
+    auto* parameter = parameterOf(all[(size_t) dragging]);
+
+    if (parameter == nullptr)
+        return;
+
+    const float fine = e.mods.isShiftDown() ? 0.15f : 1.0f;
+    parameter->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, dragStartValue - (float) e.getDistanceFromDragStartY() / 180.0f * fine));
+    bubble = parameter->getCurrentValueAsText();
+    refresh();
+    repaint();
+}
+
+void HardwarePanel::mouseUp(const juce::MouseEvent&)
+{
+    if (dragging >= 0)
+    {
+        const auto all = controls();
+
+        if ((size_t) dragging < all.size())
+            if (auto* parameter = parameterOf(all[(size_t) dragging]))
+                parameter->endChangeGesture();
+    }
+
+    dragging = -1;
+    bubble.clear();
+    repaint();
+}
+
+void HardwarePanel::mouseDoubleClick(const juce::MouseEvent& e)
+{
+    const int index = findControl(e.position);
+
+    if (index < 0 || controls()[(size_t) index].kind != Control::Kind::knob)
+        return;
+
+    if (auto* parameter = parameterOf(controls()[(size_t) index]))
+    {
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(parameter->getDefaultValue());
+        parameter->endChangeGesture();
+        refresh();
+    }
+}
+
+void HardwarePanel::paintOverChildren(juce::Graphics& g)
+{
+    if (bubble.isEmpty())
+        return;
+
+    const auto& theme = ui::currentTheme();
+    const auto font = ui::font(14.0f, ui::Weight::semibold);
+    const float w = juce::GlyphArrangement::getStringWidth(font, bubble) + 18.0f;
+    auto box = juce::Rectangle<float>(w, 26.0f).withCentre(bubbleAt);
+    box = box.constrainedWithin(getLocalBounds().toFloat().reduced(2.0f));
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+    g.fillRoundedRectangle(box.translated(0.0f, 2.0f), 8.0f);
+    g.setColour(theme.name == "Dark" ? theme.raised.brighter(0.1f) : juce::Colours::white);
+    g.fillRoundedRectangle(box, 8.0f);
+    g.setColour(theme.accent);
+    g.drawRoundedRectangle(box, 8.0f, 1.2f);
+    g.setColour(theme.text);
+    g.setFont(font);
+    g.drawText(bubble, box, juce::Justification::centred);
+}
+
+//==============================================================================
+namespace
+{
+const char* const ampKnobIds[] { params::id::ampGain, params::id::ampBass, params::id::ampMiddle, params::id::ampTreble, params::id::ampLevel };
+const char* const ampKnobNames[] { "Gain", "Bass", "Middle", "Treble", "Level" };
+} // namespace
+
+AmpHeadComponent::AmpHeadComponent(PluginProcessor& processorToUse)
+    : HardwarePanel(processorToUse)
+{
+    refresh();
+}
+
+juce::Rectangle<float> AmpHeadComponent::headArea() const
+{
+    const auto b = getLocalBounds().toFloat().withTrimmedLeft(34.0f).withTrimmedRight(44.0f).withTrimmedTop(6.0f).withTrimmedBottom(34.0f);
+    const float width = std::min(b.getWidth(), b.getHeight() * 2.4f);
+    return b.withSizeKeepingCentre(width, width / 2.4f);
+}
+
+std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
+{
+    const auto parts = ui::ampHeadParts(headArea(), std::size(ampKnobIds));
+    std::vector<Control> result;
+
+    for (size_t i = 0; i < parts.knobs.size(); ++i)
+        result.push_back({ Control::Kind::knob, ampKnobIds[i], parts.knobs[i], parts.knobRadius / 0.735f, 0 });
+
+    for (size_t i = 0; i < parts.channels.size(); ++i)
+        result.push_back({ Control::Kind::choice, params::id::ampSlot, parts.channels[i].getCentre(), parts.channels[i].getWidth() * 0.7f, (int) i });
+
+    result.push_back({ Control::Kind::toggle, params::id::ampNormalise, parts.normalise, parts.toggleSize * 3.0f, 0 });
+    return result;
+}
+
+std::vector<float> AmpHeadComponent::watchedValues() const
+{
+    auto values = HardwarePanel::watchedValues();
+
+    for (int i = 0; i < 4; ++i)
+        values.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded ? 1.0f : 0.0f);
+
+    return values;
+}
+
+void AmpHeadComponent::paint(juce::Graphics& g)
+{
+    ui::AmpHeadLook look;
+
+    for (size_t i = 0; i < std::size(ampKnobIds); ++i)
+        look.knobs.push_back({ ampKnobNames[i], valueOf(ampKnobIds[i]) });
+
+    look.channel = indexOf(params::id::ampSlot);
+
+    for (int i = 0; i < 4; ++i)
+        look.channelLoaded.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded);
+
+    look.normalise = valueOf(params::id::ampNormalise) > 0.5f;
+    look.on = look.channel >= 0 && look.channel < 4 && look.channelLoaded[(size_t) look.channel]; // the valves glow when a capture plays
+    ui::drawAmpHead(g, headArea(), look);
+}
+
+//==============================================================================
+CabComponent::CabComponent(PluginProcessor& processorToUse)
+    : HardwarePanel(processorToUse)
+{
+    refresh();
+}
+
+juce::Rectangle<float> CabComponent::cabArea() const
+{
+    const auto b = getLocalBounds().toFloat().withTrimmedTop(6.0f).withTrimmedBottom(20.0f);
+    const float height = std::min(b.getHeight(), b.getWidth() * 0.5f);
+    return b.withTrimmedLeft(30.0f).withWidth(height * 1.04f).withSizeKeepingCentre(height * 1.04f, height);
+}
+
+juce::Rectangle<float> CabComponent::plateArea() const
+{
+    const auto cab = cabArea();
+    const float x = cab.getRight() + 70.0f;
+    const float width = std::min(360.0f, (float) getWidth() - x - 40.0f);
+    return { x, cab.getBottom() - cab.getHeight() * 0.06f - 210.0f, width, 210.0f };
+}
+
+std::vector<HardwarePanel::Control> CabComponent::controls() const
+{
+    const auto plate = plateArea();
+    const float radius = std::min(30.0f, plate.getWidth() / 9.0f);
+    const float y = plate.getY() + plate.getHeight() * 0.47f;
+    std::vector<Control> result;
+    const char* const ids[] { params::id::cabHighPass, params::id::cabLowPass, params::id::cabLevel };
+
+    for (int i = 0; i < 3; ++i)
+        result.push_back({ Control::Kind::knob, ids[i], { plate.getX() + plate.getWidth() * (0.2f + 0.3f * (float) i), y }, radius / 0.735f, 0 });
+
+    result.push_back({ Control::Kind::toggle, params::id::cabOn, { plate.getX() + plate.getWidth() * 0.2f, plate.getBottom() - plate.getHeight() * 0.17f }, 16.0f, 0 });
+    return result;
+}
+
+std::vector<float> CabComponent::watchedValues() const
+{
+    auto values = HardwarePanel::watchedValues();
+    values.push_back((float) indexOf(params::id::cabSlot));
+    return values;
+}
+
+void CabComponent::paint(juce::Graphics& g)
+{
+    const bool on = valueOf(params::id::cabOn) > 0.5f;
+    ui::drawSpeakerCab(g, cabArea(), { {}, on });
+
+    // The control box, with a speaker cable running to the cab.
+    const auto plate = plateArea();
+    const auto all = controls();
+    {
+        const juce::Point<float> from { plate.getX() + 6.0f, plate.getCentreY() + 30.0f };
+        const juce::Point<float> to { cabArea().getRight() - 18.0f, cabArea().getBottom() - cabArea().getHeight() * 0.25f };
+        juce::Path cable;
+        cable.startNewSubPath(from);
+        cable.cubicTo(from.translated(-40.0f, 90.0f), to.translated(30.0f, 120.0f), to);
+        g.setColour(juce::Colours::black.withAlpha(0.4f));
+        g.strokePath(cable, juce::PathStrokeType(7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(2.0f, 4.0f));
+        g.setColour(juce::Colour(0xff121214));
+        g.strokePath(cable, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(juce::Colours::white.withAlpha(0.16f));
+        g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-1.0f, -1.2f));
+    }
+
+    ui::drawRoseGoldPlate(g, plate, 47);
+    const float labelH = 10.5f;
+    ui::drawPlateLabel(g, "Cab controls", { plate.getCentreX(), plate.getY() + 18.0f }, labelH);
+    const char* const names[] { "High-Pass", "Low-Pass", "Level" };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& knob = all[(size_t) i];
+        const float r = knob.radius * 0.735f;
+        ui::drawPlateLabel(g, names[i], knob.centre.translated(0.0f, -r - 18.0f), labelH);
+        ui::drawPedalKnob(g, knob.centre, r, valueOf(knob.parameterId));
+
+        // The value under the knob.
+        if (const auto* parameter = processor.getParameters().getParameter(knob.parameterId))
+        {
+            g.setColour(ui::plateInk().withAlpha(0.75f));
+            g.setFont(ui::font(11.0f, ui::Weight::medium));
+            g.drawText(parameter->getCurrentValueAsText(), juce::Rectangle<float>(110.0f, 16.0f).withCentre(knob.centre.translated(0.0f, r + 24.0f)),
+                       juce::Justification::centred);
+        }
+    }
+
+    const auto& toggle = all[3];
+    ui::drawToggleSwitch(g, toggle.centre, 7.0f, on ? 0 : 1, 2);
+    g.setColour(ui::plateInk());
+    g.setFont(ui::font(11.0f, ui::Weight::bold, 0.14f));
+    g.drawText(on ? "CAB ON" : "CAB OFF (AMP ONLY)", juce::Rectangle<float>(plate.getWidth() * 0.6f, 20.0f).withPosition(toggle.centre.x + 22.0f, toggle.centre.y - 10.0f),
+               juce::Justification::centredLeft);
+    ui::drawJewelLed(g, { plate.getRight() - 30.0f, toggle.centre.y }, 7.0f, on, juce::Colour(0xffff2e93));
+}
+
+} // namespace dsg

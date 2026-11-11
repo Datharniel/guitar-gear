@@ -121,6 +121,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
     src/plugin/ChainStrip.cpp
+    src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
     src/plugin/Pages.cpp
     src/plugin/ParameterKnob.cpp

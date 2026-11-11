@@ -706,3 +706,122 @@ void drawPatchCable(juce::Graphics& g, juce::Point<float> from, juce::Point<floa
 }
 
 } // namespace dsg::ui
+
+namespace dsg::ui
+{
+
+juce::Colour plateInk()
+{
+    return faceInk;
+}
+
+void drawPlateLabel(juce::Graphics& g, const juce::String& text, juce::Point<float> centre, float height)
+{
+    g.setColour(faceInk);
+    g.setFont(font(height, Weight::bold, 0.16f));
+    const float width = juce::GlyphArrangement::getStringWidth(font(height, Weight::bold, 0.16f), text.toUpperCase()) + height;
+    g.drawText(text.toUpperCase(), juce::Rectangle<float>(width, height * 1.4f).withCentre(centre), juce::Justification::centred);
+}
+
+void drawRoseGoldPlate(juce::Graphics& g, juce::Rectangle<float> fp, juce::uint32 seed)
+{
+    juce::Path plate;
+    plate.addRoundedRectangle(fp, 5.0f);
+    juce::DropShadow(juce::Colours::black.withAlpha(0.7f), 14, { 0, 5 }).drawForPath(g, plate);
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(plate);
+        brushedMetal(g, fp, roseGold, seed);
+    }
+
+    g.setColour(juce::Colours::white.withAlpha(0.5f));
+    g.drawLine(fp.getX() + 5.0f, fp.getY() + 1.0f, fp.getRight() - 5.0f, fp.getY() + 1.0f, 1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.drawRoundedRectangle(fp, 5.0f, 1.0f);
+    const float screwR = juce::jlimit(2.5f, 5.0f, std::min(fp.getWidth(), fp.getHeight()) * 0.03f);
+
+    for (const auto& s : { fp.getTopLeft().translated(screwR * 2.4f, screwR * 2.4f), fp.getTopRight().translated(-screwR * 2.4f, screwR * 2.4f),
+                           fp.getBottomLeft().translated(screwR * 2.4f, -screwR * 2.4f), fp.getBottomRight().translated(-screwR * 2.4f, -screwR * 2.4f) })
+        screw(g, s, screwR, 0.6f + s.x * 0.01f);
+}
+
+void drawSigil(juce::Graphics& g, juce::Point<float> c, float r, juce::Colour colour)
+{
+    g.setColour(colour);
+    const float line = std::max(1.0f, r * 0.006f);
+
+    g.drawEllipse(circle(c, r), line);
+    g.drawEllipse(circle(c, r * 0.94f), line * 0.6f);
+    g.drawEllipse(circle(c, r * 0.42f), line);
+
+    // A tall diamond through the rings, and a smaller one turned on its side.
+    juce::Path diamond;
+    diamond.startNewSubPath(c.x, c.y - r * 1.12f);
+    diamond.lineTo(c.x + r * 0.5f, c.y);
+    diamond.lineTo(c.x, c.y + r * 1.12f);
+    diamond.lineTo(c.x - r * 0.5f, c.y);
+    diamond.closeSubPath();
+    diamond.startNewSubPath(c.x - r * 0.72f, c.y);
+    diamond.lineTo(c.x, c.y - r * 0.28f);
+    diamond.lineTo(c.x + r * 0.72f, c.y);
+    diamond.lineTo(c.x, c.y + r * 0.28f);
+    diamond.closeSubPath();
+    g.strokePath(diamond, juce::PathStrokeType(line));
+
+    // Crossing lines and a crescent at the top.
+    g.drawLine(c.x - r, c.y, c.x + r, c.y, line * 0.6f);
+    g.drawLine(c.x, c.y - r * 1.25f, c.x, c.y + r * 1.25f, line * 0.6f);
+    juce::Path crescent;
+    crescent.addCentredArc(c.x, c.y - r * 0.66f, r * 0.14f, r * 0.14f, 0.0f, pi * 0.65f, pi * 1.35f, true);
+    g.strokePath(crescent, juce::PathStrokeType(line * 1.4f));
+
+    // Dots on the outer ring.
+    for (int i = 0; i < 12; ++i)
+    {
+        const float a = (float) i / 12.0f * 2.0f * pi + pi / 12.0f;
+        const float d = i % 3 == 0 ? r * 0.035f : r * 0.018f;
+        g.fillEllipse(circle({ c.x + std::cos(a) * r * 1.06f, c.y + std::sin(a) * r * 1.06f }, d));
+    }
+}
+
+void drawStage(juce::Graphics& g, juce::Rectangle<float> b, float floorY, juce::uint32 seed)
+{
+    const bool dark = currentTheme().name == "Dark";
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(b.toNearestInt());
+
+    // The back wall.
+    g.setGradientFill(juce::ColourGradient(dark ? juce::Colour(0xff141217) : juce::Colour(0xffe9e4e7), b.getX(), b.getY(),
+                                           dark ? juce::Colour(0xff09080a) : juce::Colour(0xffd9d2d6), b.getX(), floorY, false));
+    g.fillRect(b.withBottom(floorY));
+
+    // The sigil, barely there, behind the gear.
+    drawSigil(g, { b.getCentreX(), b.getY() + (floorY - b.getY()) * 0.5f }, (floorY - b.getY()) * 0.42f,
+              (dark ? pink : juce::Colour(0xff8a2a5c)).withAlpha(dark ? 0.07f : 0.08f));
+
+    // Haze from a light above.
+    juce::ColourGradient haze(pink.withAlpha(dark ? 0.16f : 0.1f), b.getCentreX(), b.getY() - b.getHeight() * 0.1f, pink.withAlpha(0.0f), b.getCentreX(),
+                              b.getY() + b.getHeight() * 0.75f, true);
+    g.setGradientFill(haze);
+    g.fillRect(b);
+
+    // The floor: a darker band with a soft line where it meets the wall.
+    g.setGradientFill(juce::ColourGradient(dark ? juce::Colour(0xff0d0c0f) : juce::Colour(0xffcfc7cc), b.getX(), floorY,
+                                           dark ? juce::Colour(0xff040405) : juce::Colour(0xffbdb3b9), b.getX(), b.getBottom(), false));
+    g.fillRect(b.withTop(floorY));
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.15f));
+    g.fillRect(b.getX(), floorY, b.getWidth(), 1.5f);
+
+    // Dust in the light.
+    juce::Random random((juce::int64) seed);
+
+    for (int i = 0; i < 60; ++i)
+    {
+        const juce::Point<float> p { b.getX() + random.nextFloat() * b.getWidth(), b.getY() + random.nextFloat() * (floorY - b.getY()) };
+        const float fall = 1.0f - std::abs(p.x - b.getCentreX()) / (b.getWidth() * 0.5f);
+        g.setColour((dark ? juce::Colours::white : pink).withAlpha(0.05f * fall * random.nextFloat()));
+        g.fillEllipse(circle(p, 0.6f + random.nextFloat() * 1.2f));
+    }
+}
+
+} // namespace dsg::ui

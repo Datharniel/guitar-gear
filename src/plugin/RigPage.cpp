@@ -3,6 +3,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
@@ -12,41 +13,6 @@ namespace dsg
 
 namespace
 {
-/** The panel the amp and cab controls sit on: dark metal with a pink pinstripe and a leopard trim. */
-void drawFaceplate(juce::Graphics& g, juce::Rectangle<float> area, juce::uint32 seed)
-{
-    const auto& theme = ui::currentTheme();
-    juce::Path panel;
-    panel.addRoundedRectangle(area, 14.0f);
-    juce::DropShadow(juce::Colours::black.withAlpha(0.6f), 24, { 0, 10 }).drawForPath(g, panel);
-
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a2930), area.getX(), area.getY(), juce::Colour(0xff121115), area.getX(), area.getBottom(), false));
-    g.fillPath(panel);
-
-    // Brushed metal: faint horizontal lines.
-    {
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(panel);
-        juce::Random random((juce::int64) seed);
-
-        for (float y = area.getY(); y < area.getBottom(); y += 2.0f)
-        {
-            g.setColour(juce::Colours::white.withAlpha(0.012f + 0.02f * random.nextFloat()));
-            g.fillRect(area.getX(), y, area.getWidth(), 1.0f);
-        }
-
-        // Leopard trim along the top.
-        ui::drawLeopard(g, area.withHeight(16.0f), ui::LeopardVariant::classic, theme, seed, 0.45f);
-        g.setColour(juce::Colours::black.withAlpha(0.35f));
-        g.fillRect(area.getX(), area.getY() + 16.0f, area.getWidth(), 2.0f);
-    }
-
-    g.setColour(juce::Colour(0xffff2e93).withAlpha(0.8f));
-    g.drawRoundedRectangle(area.reduced(9.0f).withTrimmedTop(14.0f), 8.0f, 1.2f);
-    g.setColour(juce::Colours::white.withAlpha(0.08f));
-    g.drawRoundedRectangle(area.reduced(0.5f), 14.0f, 1.0f);
-}
-
 void drawCard(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title)
 {
     const auto& theme = ui::currentTheme();
@@ -150,26 +116,30 @@ void PedalShelf::showPedal(PedalType type)
 void PedalShelf::resized()
 {
     viewport.setBounds(getLocalBounds());
-    const float height = (float) getHeight() - 22.0f;
-    float x = 20.0f;
+    const float height = (float) getHeight() - 70.0f; // the pedals stand inside the board's frame
+    float x = 30.0f;
 
     for (auto& pedal : pedals)
     {
         const float width = PedalComponent::widthFor(pedal->getType(), height);
-        pedal->setBounds(juce::Rectangle<float>(x, 6.0f, width, height).toNearestInt());
+        pedal->setBounds(juce::Rectangle<float>(x, 26.0f, width, height).toNearestInt());
         x += width - height * 0.035f; // the shadow room of one pedal is the gap to the next
     }
 
-    row.setSize(std::max((int) x + 6, viewport.getWidth()), getHeight() - 12);
+    row.setSize(std::max((int) x + 40, viewport.getWidth()), getHeight() - 12);
 }
 
 void PedalShelf::paint(juce::Graphics& g)
 {
     const auto& theme = ui::currentTheme();
     const auto area = getLocalBounds().toFloat();
-    g.setGradientFill(juce::ColourGradient(theme.floor.brighter(theme.name == "Dark" ? 0.06f : 0.0f), 0.0f, area.getY(), theme.floor.darker(0.08f), 0.0f,
-                                           area.getBottom(), false));
-    g.fillRoundedRectangle(area, 12.0f);
+    {
+        juce::Path clip;
+        clip.addRoundedRectangle(area, 12.0f);
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(clip);
+        ui::drawStage(g, area, area.getBottom(), zone == PedalZone::pre ? 7u : 9u);
+    }
 
     if (pedals.empty())
     {
@@ -181,16 +151,59 @@ void PedalShelf::paint(juce::Graphics& g)
     }
 }
 
+juce::Rectangle<float> PedalShelf::faceOf(const PedalComponent& pedal) const
+{
+    const auto b = pedal.getBounds().toFloat();
+    return ui::pedalFace(b.withWidth(b.getWidth() / (1.0f + PedalComponent::shadowRight)).withHeight(b.getHeight() / (1.0f + PedalComponent::shadowBelow)));
+}
+
+void PedalShelf::BoardRow::paint(juce::Graphics& g)
+{
+    if (shelf.pedals.empty())
+        return;
+
+    const float right = shelf.faceOf(*shelf.pedals.back()).getRight() + 34.0f;
+    ui::drawPedalboard(g, juce::Rectangle<float>(10.0f, 8.0f, right - 10.0f, (float) getHeight() - 24.0f));
+}
+
+void PedalShelf::BoardRow::paintOverChildren(juce::Graphics& g)
+{
+    if (shelf.pedals.empty())
+        return;
+
+    // Guitar (or amp) in, a cable between each pair, and out to the next stage.
+    const juce::Colour pink(0xffff2e93), black(0xff1c1c20);
+    const auto jackIn = [&](size_t i) { const auto f = shelf.faceOf(*shelf.pedals[i]); return juce::Point<float>(f.getX() + 14.0f, f.getY() + 8.0f); };
+    const auto jackOut = [&](size_t i) { const auto f = shelf.faceOf(*shelf.pedals[i]); return juce::Point<float>(f.getRight() - 14.0f, f.getY() + 8.0f); };
+
+    for (size_t i = 0; i + 1 < shelf.pedals.size(); ++i)
+        ui::drawPatchCable(g, jackOut(i), jackIn(i + 1), i % 2 == 0 ? pink : black);
+}
+
 //==============================================================================
+namespace
+{
+/** The capture's or IR's name and credit, centred under the gear. */
+void drawNameplate(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& kind, const juce::String& name, const juce::String& credit)
+{
+    const auto& theme = ui::currentTheme();
+    const bool dark = theme.name == "Dark";
+    g.setColour(theme.accentText);
+    g.setFont(ui::font(11.0f, ui::Weight::bold, 0.3f));
+    g.drawText(kind, area.removeFromTop(16.0f), juce::Justification::centred);
+    g.setColour(dark ? juce::Colours::white : theme.text);
+    g.setFont(ui::font(20.0f, ui::Weight::semibold, 0.02f));
+    g.drawText(name, area.removeFromTop(26.0f), juce::Justification::centred, true);
+    g.setColour(theme.dimText);
+    g.setFont(ui::font(12.0f));
+    g.drawText(credit, area.removeFromTop(18.0f), juce::Justification::centred, true);
+}
+} // namespace
+
 AmpSection::AmpSection(PluginProcessor& processorToUse)
     : processor(processorToUse),
       slots(processorToUse, SlotKind::amp, params::id::ampSlot),
-      gain(processorToUse, params::id::ampGain, "Gain"),
-      bass(processorToUse, params::id::ampBass, "Bass"),
-      middle(processorToUse, params::id::ampMiddle, "Middle"),
-      treble(processorToUse, params::id::ampTreble, "Treble"),
-      level(processorToUse, params::id::ampLevel, "Level"),
-      normaliseAttachment(processorToUse.getParameters(), params::id::ampNormalise, normalise)
+      head(processorToUse)
 {
     slots.onTone3000 = [this](SlotKind k, int s, int t)
     {
@@ -198,20 +211,15 @@ AmpSection::AmpSection(PluginProcessor& processorToUse)
             onTone3000(k, s, t);
     };
 
-    normalise.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffe8e8ee));
-
-    for (auto* knob : { &gain, &bass, &middle, &treble, &level })
-        knob->setTextColours(juce::Colour(0xffb9b9c2), juce::Colours::white); // the faceplate is dark in both themes
-
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &slots, &gain, &bass, &middle, &treble, &level, &normalise })
-        addAndMakeVisible(c);
-
+    addAndMakeVisible(slots);
+    addAndMakeVisible(head);
     refresh();
 }
 
 void AmpSection::refresh()
 {
     slots.refresh();
+    head.refresh();
     juce::String name, credit;
     selectedSlotText(processor, SlotKind::amp, name, credit);
 
@@ -223,7 +231,7 @@ void AmpSection::refresh()
     }
 }
 
-juce::Rectangle<int> AmpSection::faceplate() const
+juce::Rectangle<int> AmpSection::stage() const
 {
     return getLocalBounds().withTrimmedLeft(420);
 }
@@ -232,43 +240,29 @@ void AmpSection::paint(juce::Graphics& g)
 {
     drawCard(g, getLocalBounds().withWidth(404).toFloat(), "Amp slots  (NAM captures)");
 
-    const auto plate = faceplate().toFloat();
-    drawFaceplate(g, plate, 7);
+    const auto area = stage().toFloat();
+    {
+        juce::Path clip;
+        clip.addRoundedRectangle(area, 12.0f);
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(clip);
+        ui::drawStage(g, area, (float) head.getBottom() - 30.0f, 3);
+    }
 
-    auto text = plate.reduced(34.0f, 0.0f).withTrimmedTop(38.0f).withHeight(56.0f);
-    g.setColour(juce::Colour(0xffff2e93));
-    g.setFont(ui::font(12.0f, ui::Weight::bold, 0.2f));
-    g.drawText("AMP", text.removeFromTop(16.0f), juce::Justification::centredLeft);
-    g.setColour(juce::Colours::white);
-    g.setFont(ui::font(22.0f, ui::Weight::semibold));
-    g.drawText(captureName, text.removeFromTop(26.0f), juce::Justification::centredLeft, true);
-    g.setColour(juce::Colour(0xffb9b9c2));
-    g.setFont(ui::font(12.5f));
-    g.drawText(captureCredit, text, juce::Justification::centredLeft, true);
+    drawNameplate(g, area.withTop((float) head.getBottom() + 4.0f).reduced(24.0f, 0.0f), "AMP", captureName, captureCredit);
 }
 
 void AmpSection::resized()
 {
     slots.setBounds(getLocalBounds().withWidth(404).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
-
-    auto plate = faceplate().reduced(30, 0).withTrimmedTop(110).withTrimmedBottom(24);
-    auto knobs = plate.removeFromTop(std::min(plate.getHeight() - 50, 190));
-    const int w = knobs.getWidth() / 5;
-
-    for (auto* knob : { &gain, &bass, &middle, &treble, &level })
-        knob->setBounds(knobs.removeFromLeft(w).reduced(4, 0));
-
-    normalise.setBounds(plate.removeFromTop(40).withSizeKeepingCentre(220, 28));
+    head.setBounds(stage().withTrimmedTop(24).withTrimmedBottom(76).reduced(8, 0));
 }
 
 //==============================================================================
 CabSection::CabSection(PluginProcessor& processorToUse)
     : processor(processorToUse),
       slots(processorToUse, SlotKind::cab, params::id::cabSlot),
-      highPass(processorToUse, params::id::cabHighPass, "High-Pass"),
-      lowPass(processorToUse, params::id::cabLowPass, "Low-Pass"),
-      level(processorToUse, params::id::cabLevel, "Level"),
-      cabOnAttachment(processorToUse.getParameters(), params::id::cabOn, cabOn)
+      cabinet(processorToUse)
 {
     slots.onTone3000 = [this](SlotKind k, int s, int t)
     {
@@ -276,20 +270,15 @@ CabSection::CabSection(PluginProcessor& processorToUse)
             onTone3000(k, s, t);
     };
 
-    cabOn.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffe8e8ee));
-
-    for (auto* knob : { &highPass, &lowPass, &level })
-        knob->setTextColours(juce::Colour(0xffb9b9c2), juce::Colours::white);
-
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &slots, &highPass, &lowPass, &level, &cabOn })
-        addAndMakeVisible(c);
-
+    addAndMakeVisible(slots);
+    addAndMakeVisible(cabinet);
     refresh();
 }
 
 void CabSection::refresh()
 {
     slots.refresh();
+    cabinet.refresh();
     juce::String name, credit;
     selectedSlotText(processor, SlotKind::cab, name, credit);
 
@@ -301,7 +290,7 @@ void CabSection::refresh()
     }
 }
 
-juce::Rectangle<int> CabSection::faceplate() const
+juce::Rectangle<int> CabSection::stage() const
 {
     return getLocalBounds().withTrimmedLeft(420);
 }
@@ -310,53 +299,24 @@ void CabSection::paint(juce::Graphics& g)
 {
     drawCard(g, getLocalBounds().withWidth(404).toFloat(), "Cab slots  (impulse responses)");
 
-    const auto plate = faceplate().toFloat();
-    drawFaceplate(g, plate, 11);
-
-    // Grille cloth: a fine woven band under the nameplate.
-    auto grille = plate.reduced(24.0f, 0.0f).withTrimmedTop(104.0f).withHeight(plate.getHeight() * 0.22f);
+    const auto area = stage().toFloat();
     {
+        juce::Path clip;
+        clip.addRoundedRectangle(area, 12.0f);
         juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(grille.toNearestInt());
-        g.setColour(juce::Colour(0xff0e0d11));
-        g.fillRect(grille);
-
-        for (float x = grille.getX() - grille.getHeight(); x < grille.getRight(); x += 4.0f)
-        {
-            g.setColour(juce::Colour(0xff3a3540).withAlpha(0.7f));
-            g.drawLine(x, grille.getBottom(), x + grille.getHeight(), grille.getY(), 1.0f);
-            g.setColour(juce::Colour(0xff26222a).withAlpha(0.7f));
-            g.drawLine(x, grille.getY(), x + grille.getHeight(), grille.getBottom(), 1.0f);
-        }
+        g.reduceClipRegion(clip);
+        ui::drawStage(g, area, (float) cabinet.getBottom() - 24.0f, 5);
     }
 
-    auto text = plate.reduced(34.0f, 0.0f).withTrimmedTop(38.0f).withHeight(56.0f);
-    g.setColour(juce::Colour(0xffff2e93));
-    g.setFont(ui::font(12.0f, ui::Weight::bold, 0.2f));
-    g.drawText("CAB", text.removeFromTop(16.0f), juce::Justification::centredLeft);
-    g.setColour(juce::Colours::white);
-    g.setFont(ui::font(22.0f, ui::Weight::semibold));
-    g.drawText(irName, text.removeFromTop(26.0f), juce::Justification::centredLeft, true);
-    g.setColour(juce::Colour(0xffb9b9c2));
-    g.setFont(ui::font(12.5f));
-    g.drawText(irCredit, text, juce::Justification::centredLeft, true);
+    // The IR's name above the control box.
+    const auto plate = cabinet.plateArea().translated((float) cabinet.getX(), (float) cabinet.getY());
+    drawNameplate(g, plate.withY(area.getY() + 40.0f).withHeight(64.0f).expanded(30.0f, 0.0f), "CAB", irName, irCredit);
 }
 
 void CabSection::resized()
 {
     slots.setBounds(getLocalBounds().withWidth(404).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
-
-    auto plate = faceplate().reduced(30, 0);
-    plate.removeFromTop(104 + (int) ((float) getHeight() * 0.22f) + 16);
-    plate.removeFromBottom(20);
-    auto knobs = plate.removeFromTop(std::min(plate.getHeight() - 46, 170));
-    const int w = std::min(170, knobs.getWidth() / 3);
-    knobs = knobs.withSizeKeepingCentre(w * 3, knobs.getHeight());
-
-    for (auto* knob : { &highPass, &lowPass, &level })
-        knob->setBounds(knobs.removeFromLeft(w).reduced(4, 0));
-
-    cabOn.setBounds(plate.removeFromTop(40).withSizeKeepingCentre(160, 28));
+    cabinet.setBounds(stage().withTrimmedTop(20).withTrimmedBottom(10).reduced(8, 0));
 }
 
 //==============================================================================
