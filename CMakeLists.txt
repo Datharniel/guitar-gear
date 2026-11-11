@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.24)   # 3.24 for $<LINK_LIBRARY:WHOLE_ARCHIVE,.
 # Must be set before project(): JUCE passes it on to its build helper (juceaide).
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
+# Windows: the Visual C++ runtime linked in, so the plugin needs no redistributable installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # ==============================================================================
 # Plugin identity: the ONE place where the name, version and codes live.
 #
@@ -164,8 +167,11 @@ target_link_libraries(dsg_shared INTERFACE
     dsg_assets
     juce::juce_audio_utils
     juce::juce_cryptography     # SHA-256 for the OAuth PKCE challenge (part of JUCE)
-    juce::juce_dsp
-    "-framework Security")      # Keychain and the system random generator
+    juce::juce_dsp)
+
+if(APPLE)
+    target_link_libraries(dsg_shared INTERFACE "-framework Security")  # the system random generator
+endif()
 
 target_compile_definitions(dsg_shared INTERFACE
     JUCE_WEB_BROWSER=0
@@ -174,6 +180,15 @@ target_compile_definitions(dsg_shared INTERFACE
 # ------------------------------------------------------------------------------
 # The plugin: VST3, AU and Standalone from the same code
 # ------------------------------------------------------------------------------
+# AU only exists on macOS; Windows builds make the VST3 and the Standalone app.
+if(APPLE)
+    set(DSG_FORMATS VST3 AU Standalone)
+    set(DSG_COPY_AFTER_BUILD TRUE)   # VST3 and AU go to ~/Library/Audio/Plug-Ins
+else()
+    set(DSG_FORMATS VST3 Standalone)
+    set(DSG_COPY_AFTER_BUILD FALSE)  # Windows: C:\Program Files\Common Files\VST3 needs admin rights
+endif()
+
 juce_add_plugin(DsGuitarGear
     PRODUCT_NAME                  "${DSG_PRODUCT_NAME}"
     PLUGIN_NAME                   "${DSG_PLUGIN_NAME}"
@@ -182,7 +197,7 @@ juce_add_plugin(DsGuitarGear
     PLUGIN_MANUFACTURER_CODE      ${DSG_MANUFACTURER_CODE}
     PLUGIN_CODE                   ${DSG_PLUGIN_CODE}
     VERSION                       ${DSG_VERSION}
-    FORMATS                       VST3 AU Standalone
+    FORMATS                       ${DSG_FORMATS}
     IS_SYNTH                      FALSE
     IS_MIDI_EFFECT                FALSE
     NEEDS_MIDI_INPUT              TRUE          # AU type becomes 'aumf' automatically
@@ -193,7 +208,7 @@ juce_add_plugin(DsGuitarGear
     MICROPHONE_PERMISSION_TEXT    "D's Guitar Gear needs audio input to hear your guitar."
     BLUETOOTH_PERMISSION_ENABLED  TRUE
     BLUETOOTH_PERMISSION_TEXT     "D's Guitar Gear uses Bluetooth to connect MIDI foot controllers."
-    COPY_PLUGIN_AFTER_BUILD       TRUE          # VST3 and AU go to ~/Library/Audio/Plug-Ins
+    COPY_PLUGIN_AFTER_BUILD       ${DSG_COPY_AFTER_BUILD}
     # Bundle file names come from PRODUCT_NAME (no apostrophe); this makes macOS show
     # the visible name, with the apostrophe, in the menu bar and Finder.
     PLIST_TO_MERGE "<plist><dict><key>CFBundleName</key><string>${DSG_PLUGIN_NAME}</string><key>CFBundleDisplayName</key><string>${DSG_PLUGIN_NAME}</string></dict></plist>")
@@ -217,14 +232,16 @@ target_include_directories(DsGuitarGear_Standalone PRIVATE
 
 # JUCE re-signs the VST3 and AU bundles, but never the Standalone app.
 # Seal it with an ad hoc signature so macOS sees a valid bundle.
-add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
-    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
-    VERBATIM)
+if(APPLE)
+    add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
+        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
+        VERBATIM)
+endif()
 
-# Install the standalone app in ~/Applications after each build, like the VST3 and AU.
+# Install the standalone app in ~/Applications after each build, like the VST3 and AU (macOS).
 option(DSG_INSTALL_STANDALONE "Copy the standalone app to ~/Applications after building" ON)
 
-if(DSG_INSTALL_STANDALONE)
+if(DSG_INSTALL_STANDALONE AND APPLE)
     set(dsg_standalone_install_dir "$ENV{HOME}/Applications")
     add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${dsg_standalone_install_dir}"
@@ -255,18 +272,20 @@ foreach(tool dsg_render dsg_bench dsg_t3k)
         juce::juce_recommended_warning_flags)
 endforeach()
 
-# Hosts other plugins (VST3 and AU) to read the latency they report.
-add_executable(dsg_latency_probe tools/latency/LatencyProbeMain.cpp)
-target_link_libraries(dsg_latency_probe PRIVATE
-    juce::juce_audio_processors
-    "-framework CoreAudioKit"   # AU hosting (AUGenericView)
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags)
-target_compile_definitions(dsg_latency_probe PRIVATE
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_PLUGINHOST_AU=1
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
+# Hosts other plugins (VST3 and AU) to read the latency they report (macOS only).
+if(APPLE)
+    add_executable(dsg_latency_probe tools/latency/LatencyProbeMain.cpp)
+    target_link_libraries(dsg_latency_probe PRIVATE
+        juce::juce_audio_processors
+        "-framework CoreAudioKit"   # AU hosting (AUGenericView)
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+    target_compile_definitions(dsg_latency_probe PRIVATE
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_AU=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+endif()
 
 # ------------------------------------------------------------------------------
 # Tests

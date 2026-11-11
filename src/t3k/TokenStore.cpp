@@ -2,10 +2,26 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include <sys/stat.h>
+#if ! JUCE_WINDOWS
+ #include <sys/stat.h>
+#endif
 
 namespace dsg::t3k
 {
+
+namespace
+{
+/** Only the user can read or write it (macOS: 0600). */
+bool makePrivate(const juce::File& f)
+{
+#if JUCE_WINDOWS
+    juce::ignoreUnused(f);
+    return true;
+#else
+    return ::chmod(f.getFullPathName().toRawUTF8(), S_IRUSR | S_IWUSR) == 0;
+#endif
+}
+} // namespace
 
 FileTokenStore::FileTokenStore(juce::File fileToUse)
     : file(std::move(fileToUse))
@@ -39,14 +55,14 @@ bool FileTokenStore::save(const juce::String& secret)
     const auto temporary = file.getSiblingFile(file.getFileName() + ".tmp");
     temporary.deleteFile();
 
-    if (! temporary.create() || ::chmod(temporary.getFullPathName().toRawUTF8(), S_IRUSR | S_IWUSR) != 0
-        || ! temporary.replaceWithText(secret, false, false, "\n"))
+    // Windows: files in the user's AppData are private to that user already (no POSIX permissions there).
+    if (! temporary.create() || ! makePrivate(temporary) || ! temporary.replaceWithText(secret, false, false, "\n"))
     {
         temporary.deleteFile();
         return false;
     }
 
-    ::chmod(temporary.getFullPathName().toRawUTF8(), S_IRUSR | S_IWUSR); // replaceWithText may recreate it
+    makePrivate(temporary); // replaceWithText may recreate it
     return temporary.moveFileTo(file);
 }
 

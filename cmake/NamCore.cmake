@@ -53,7 +53,12 @@ target_compile_definitions(nam_core
     PRIVATE NAM_ENABLE_A2_FAST)
 
 # Emitted after CMAKE_CXX_FLAGS_DEBUG, so it wins in Debug builds too.
-target_compile_options(nam_core PRIVATE -O3 -w)
+# MSVC (Windows builds): /O2 cannot be combined with Debug's run-time checks, so Release only there.
+if(MSVC)
+    target_compile_options(nam_core PRIVATE /w /bigobj $<$<NOT:$<CONFIG:Debug>>:/O2>)
+else()
+    target_compile_options(nam_core PRIVATE -O3 -w)
+endif()
 
 # Header-only Lanczos resampler from AudioDSPTools, used around models whose
 # training rate differs from the session rate. Included through

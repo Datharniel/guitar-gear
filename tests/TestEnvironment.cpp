@@ -15,7 +15,11 @@ struct TestSupportFolder
     TestSupportFolder()
     {
         folder.createDirectory();
+#if JUCE_WINDOWS
+        _putenv_s("DSG_SUPPORT_FOLDER", folder.getFullPathName().toRawUTF8());
+#else
         setenv("DSG_SUPPORT_FOLDER", folder.getFullPathName().toRawUTF8(), 1);
+#endif
     }
 
     ~TestSupportFolder() { folder.deleteRecursively(); }

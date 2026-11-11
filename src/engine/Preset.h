@@ -78,7 +78,7 @@ struct PresetParseResult
 /**
     The preset folder on disk. Message thread only.
 
-    Default location: ~/Library/Application Support/DsGuitarGear/Presets, a
+    Default location: ~/Library/Application Support/DsGuitarGear/Presets (Windows: %APPDATA%\\DsGuitarGear\\Presets), a
     folder macOS does not protect, so REAPER never asks for permission.
 */
 class PresetLibrary

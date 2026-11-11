@@ -1,5 +1,7 @@
 #include "engine/Preset.h"
 
+#include "engine/SupportFolder.h"
+
 #include "engine/Pedalboard.h"
 
 #include "plugin/Parameters.h"
@@ -249,10 +251,7 @@ PresetLibrary::PresetLibrary(juce::File folderToUse)
 
 juce::File PresetLibrary::defaultFolder()
 {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Application Support")
-        .getChildFile("DsGuitarGear")
-        .getChildFile("Presets");
+    return platformSupportFolder().getChildFile("Presets");
 }
 
 void PresetLibrary::rescan()

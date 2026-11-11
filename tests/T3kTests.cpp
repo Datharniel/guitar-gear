@@ -9,7 +9,9 @@
 #include <atomic>
 #include <thread>
 
-#include <sys/stat.h>
+#if ! JUCE_WINDOWS
+ #include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -514,14 +516,19 @@ TEST_CASE("The login file is private to the user and round-trips", "[t3k]")
     REQUIRE(store.save("{\"access_token\":\"a\"}"));
     REQUIRE(store.load() == "{\"access_token\":\"a\"}");
 
+#if ! JUCE_WINDOWS // Windows: the user's AppData is private already (no POSIX permissions)
     struct stat info {};
     REQUIRE(::stat(store.getFile().getFullPathName().toRawUTF8(), &info) == 0);
     REQUIRE((info.st_mode & 0777) == 0600); // only the user can read or write it
+#endif
 
     REQUIRE(store.save("second"));
     REQUIRE(store.load() == "second");
+
+#if ! JUCE_WINDOWS
     REQUIRE(::stat(store.getFile().getFullPathName().toRawUTF8(), &info) == 0);
     REQUIRE((info.st_mode & 0777) == 0600);
+#endif
 
     store.remove();
     REQUIRE_FALSE(store.getFile().exists());
