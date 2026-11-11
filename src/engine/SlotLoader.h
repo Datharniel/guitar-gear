@@ -21,7 +21,8 @@ enum class SlotKind
 {
     amp,
     cab,
-    pedal // the Copycat pedal's NAM capture (slot 0 only)
+    pedal, // the Copycat pedal's NAM capture (slot 0 only)
+    space  // the Space pedal's room IR (slot 0 only)
 };
 
 /**
@@ -50,7 +51,7 @@ public:
         SlotKind kind = SlotKind::amp;
         int slot = 0;
         NamModel* amp = nullptr;   // owned by whoever pops it (amp and pedal captures)
-        CabImpulse* cab = nullptr; // owned by whoever pops it
+        CabImpulse* cab = nullptr; // owned by whoever pops it (cab and space IRs)
         bool clear = false;
         double sampleRate = 0.0;   // rate the item was prepared for
         std::uint64_t id = 0;

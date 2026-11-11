@@ -305,7 +305,15 @@ namespace
 {
 Tone3000Page::Target targetFor(SlotKind kind)
 {
-    return kind == SlotKind::amp ? Tone3000Page::Target::amp : kind == SlotKind::cab ? Tone3000Page::Target::cab : Tone3000Page::Target::pedal;
+    switch (kind)
+    {
+        case SlotKind::amp: return Tone3000Page::Target::amp;
+        case SlotKind::cab: return Tone3000Page::Target::cab;
+        case SlotKind::pedal: return Tone3000Page::Target::pedal;
+        case SlotKind::space: break;
+    }
+
+    return Tone3000Page::Target::space;
 }
 } // namespace
 
@@ -595,6 +603,13 @@ void Tone3000Page::fillLoadTargets()
         return;
     }
 
+    if (tone.format == "ir" && tone.gear == Gear::space)
+    {
+        loadInto.addItem("Alley pedal (Space)", 1);
+        loadInto.setSelectedItemIndex(0, juce::dontSendNotification);
+        return;
+    }
+
     if (ampCapture || cabIr)
     {
         const auto kind = ampCapture ? SlotKind::amp : SlotKind::cab;
@@ -645,12 +660,7 @@ void Tone3000Page::updateDetail()
     openOnWebsite.setEnabled(has && detail->tone.url.isNotEmpty());
 
     if (has && loadInto.getNumItems() == 0)
-    {
-        const auto gear = detail->tone.gear;
-        setMessage(gear == Gear::space ? "Spaces load into the Space pedal, which arrives later in this milestone."
-                                       : "This plugin cannot load this kind of tone.",
-                   true);
-    }
+        setMessage("This plugin cannot load this kind of tone.", true);
 
     repaint();
 }
@@ -663,12 +673,13 @@ void Tone3000Page::downloadAndLoad()
     const auto tone = detail->tone;
     const auto model = detail->models[models.getSelectedItemIndex()];
     const bool pedal = tone.format == "nam" && tone.gear == Gear::pedal;
+    const bool space = tone.format == "ir" && tone.gear == Gear::space;
     const bool amp = tone.format == "nam" && ! pedal;
     const int slot = loadInto.getSelectedItemIndex();
     load.setEnabled(false);
     setMessage("Downloading " + model.name + "...");
 
-    service->download(tone, model, [safe = juce::Component::SafePointer<Tone3000Page>(this), tone, amp, pedal, slot](t3k::Result<t3k::Service::Fetched> result)
+    service->download(tone, model, [safe = juce::Component::SafePointer<Tone3000Page>(this), tone, amp, pedal, space, slot](t3k::Result<t3k::Service::Fetched> result)
     {
         if (safe == nullptr)
             return;
@@ -682,7 +693,8 @@ void Tone3000Page::downloadAndLoad()
         }
 
         auto& p = safe->processor;
-        p.getEngine().requestLoad(pedal ? SlotKind::pedal : amp ? SlotKind::amp : SlotKind::cab, pedal ? 0 : slot, result.value->file);
+        const auto kind = pedal ? SlotKind::pedal : space ? SlotKind::space : amp ? SlotKind::amp : SlotKind::cab;
+        p.getEngine().requestLoad(kind, pedal || space ? 0 : slot, result.value->file);
 
         // Hear it: select the slot in this scene.
         const auto setPlain = [&p](const char* id, float plain)
@@ -695,20 +707,21 @@ void Tone3000Page::downloadAndLoad()
             }
         };
 
-        if (pedal)
+        if (pedal || space)
         {
-            // The Copycat goes on the board (before the amp) if it is not there yet, and on in this scene.
+            // The pedal goes on the board if it is not there yet (Copycat before the amp, Alley after the cab), and on in this scene.
+            const auto type = pedal ? PedalType::capture : PedalType::space;
             auto layout = p.getRig().getBoardLayout();
 
-            if (! layout.contains(PedalType::capture))
+            if (! layout.contains(type))
             {
-                layout.place(PedalType::capture, PedalZone::pre, numPedalTypes);
+                layout.place(type, pedal ? PedalZone::pre : PedalZone::post, numPedalTypes);
                 p.getRig().setBoardLayout(layout);
             }
 
-            setPlain(describe(PedalType::capture).onId, 1.0f);
+            setPlain(describe(type).onId, 1.0f);
             safe->pendingSlot.reset();
-            safe->setMessage("Loaded \"" + tone.title + "\" into the Copycat pedal. Save the preset to keep it.");
+            safe->setMessage("Loaded \"" + tone.title + "\" into the " + (pedal ? "Copycat" : "Alley") + " pedal. Save the preset to keep it.");
             p.bumpStatusVersion();
             return;
         }

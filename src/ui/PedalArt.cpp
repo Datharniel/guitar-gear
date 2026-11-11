@@ -582,6 +582,16 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
             }
             break;
 
+        case PedalIcon::alley:
+            // A doorway at the end of an alley, a moon above it, and two eyes in the dark.
+            stroke(arc(a, { 0.5f, 0.55f }, 0.22f, 0.24f, pi, 2.0f * pi), 0.9f);
+            stroke(line(a, { 0.28f, 0.55f }, { 0.28f, 0.95f }), 0.9f);
+            stroke(line(a, { 0.72f, 0.55f }, { 0.72f, 0.95f }), 0.9f);
+            stroke(arc(a, { 0.84f, 0.14f }, 0.1f, 0.1f, 0.6f * pi, 1.6f * pi), 0.6f);
+            blob(g, unit(0.44f, 0.72f), a.getWidth() * 0.03f, a.getHeight() * 0.025f, ink, random);
+            blob(g, unit(0.56f, 0.72f), a.getWidth() * 0.03f, a.getHeight() * 0.025f, ink, random);
+            break;
+
         case PedalIcon::tiptoe:
             for (int k = 0; k < 3; ++k)
             {

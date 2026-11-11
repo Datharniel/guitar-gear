@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/SlotLoader.h"
 #include "ui/PedalLooks.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,8 +21,8 @@ class PluginProcessor;
     - stomp switch: click to switch the pedal on or off;
     - treadle (wah, volume): drag up (toe down) or down (heel down);
     - right-click a control: MIDI Learn for it; elsewhere: `onPedalMenu`.
-    - Copycat (NAM capture): a digital screen shows the capture's name; click
-      it for `onCaptureMenu`, or drop a .nam file on the pedal.
+    - Copycat (NAM capture) and Space (room IR): a digital screen shows the
+      file's name; click it for `onCaptureMenu`, or drop a file on the pedal.
 */
 class PedalComponent final : public juce::Component,
                               public juce::FileDragAndDropTarget
@@ -89,6 +90,10 @@ private:
     };
 
     Screen captureScreen() const;
+
+    /** The pedals that hold a file (Copycat: a NAM capture; Space: a room IR) have a screen. */
+    bool hasScreen() const noexcept { return type == PedalType::capture || type == PedalType::space; }
+    SlotKind fileKind() const noexcept { return type == PedalType::space ? SlotKind::space : SlotKind::pedal; }
     juce::Rectangle<float> screenArea() const;
     void paintScreen(juce::Graphics& g);
     juce::Rectangle<float> pedalArea() const;

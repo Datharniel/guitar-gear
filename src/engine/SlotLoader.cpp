@@ -180,7 +180,7 @@ void SlotLoader::load(const Request& request, double sampleRate, int maxBlockSiz
         return;
     }
 
-    if (request.kind != SlotKind::cab)
+    if (request.kind == SlotKind::amp || request.kind == SlotKind::pedal)
     {
         auto result = NamModel::load(request.file, sampleRate, maxBlockSize);
 
@@ -196,7 +196,7 @@ void SlotLoader::load(const Request& request, double sampleRate, int maxBlockSiz
     }
     else
     {
-        auto result = CabImpulse::load(request.file, sampleRate);
+        auto result = request.kind == SlotKind::space ? CabImpulse::loadSpace(request.file, sampleRate) : CabImpulse::load(request.file, sampleRate);
 
         if (result.impulse == nullptr)
         {

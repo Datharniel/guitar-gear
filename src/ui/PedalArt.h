@@ -35,7 +35,8 @@ enum class PedalIcon
     tiptoe,   // Tiptoe
     litter,   // Litter (octaver, milestone 7)
     yowl,     // Yowl (pitch shifter, milestone 7)
-    copycat   // Copycat (NAM capture, milestone 7)
+    copycat,  // Copycat (NAM capture, milestone 7)
+    alley     // Alley (Space: a room IR, milestone 7)
 };
 
 struct PedalFinish

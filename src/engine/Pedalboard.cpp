@@ -25,7 +25,7 @@ BoardLayout BoardLayout::allPedals()
 
     for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::chorus, PedalType::phaser,
                        PedalType::flanger, PedalType::vibrato, PedalType::tremolo, PedalType::tapeDelay,
-                       PedalType::digitalDelay, PedalType::reverb })
+                       PedalType::digitalDelay, PedalType::reverb, PedalType::space })
         layout.place(type, PedalZone::post, numPedalTypes);
 
     return layout;

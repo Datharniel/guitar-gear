@@ -140,10 +140,10 @@ private:
     int maxBlock = 0;
 
     mutable std::mutex statusMutex;
-    std::array<SlotStatus, numSlots> ampStatus, cabStatus, pedalStatus; // pedal: the Copycat, slot 0 only
+    std::array<SlotStatus, numSlots> ampStatus, cabStatus, pedalStatus, spaceStatus; // pedal, space: slot 0 only
 
     std::atomic<unsigned> staleAmpSlots { 0 }, staleCabSlots { 0 };
-    std::atomic<bool> staleCapture { false };
+    std::atomic<bool> staleCapture { false }, staleSpace { false };
 };
 
 } // namespace dsg

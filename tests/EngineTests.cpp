@@ -3,6 +3,7 @@
 #include "engine/AmpStage.h"
 #include "engine/Engine.h"
 #include "engine/Preset.h"
+#include "dsp/CabImpulse.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 
@@ -497,4 +498,79 @@ TEST_CASE("The Copycat's capture is saved in the plugin state and in presets", "
     REQUIRE(parsed.preset.has_value());
     REQUIRE(parsed.preset->capture == preset.capture);
     REQUIRE(dsg::Preset::fromJson(dsg::Preset().toJson()).preset->capture.isEmpty());
+}
+
+TEST_CASE("Space pedal: loads a stereo room IR, rings in stereo with no latency, keeps its tail when switched off", "[engine][space]")
+{
+    // A small stereo "room": decaying noise, different on each side, 0.6 s long.
+    const juce::TemporaryFile roomFile(".wav");
+    {
+        juce::AudioBuffer<float> room(2, 28800);
+        juce::Random random(7);
+
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < room.getNumSamples(); ++i)
+                room.setSample(c, i, (random.nextFloat() * 2.0f - 1.0f) * std::exp(-(float) i / 6000.0f) * (i == 0 ? 0.0f : 1.0f));
+
+        room.setSample(0, 0, 1.0f); // the direct sound
+        room.setSample(1, 0, 1.0f);
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream(roomFile.getFile().createOutputStream());
+        auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(48000.0).withNumChannels(2).withBitsPerSample(24));
+        REQUIRE(writer != nullptr);
+        REQUIRE(writer->writeFromAudioSampleBuffer(room, 0, room.getNumSamples()));
+    }
+
+    const auto impulse = dsg::CabImpulse::loadSpace(roomFile.getFile(), 48000.0);
+    REQUIRE(impulse.impulse != nullptr);
+    REQUIRE(impulse.impulse->buffer.getNumChannels() == 2);
+
+    dsg::Engine engine;
+    dsg::BoardLayout layout;
+    layout.place(dsg::PedalType::space, dsg::PedalZone::post, 0);
+    engine.setBoardLayout(layout);
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::space, 0, roomFile.getFile());
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::space, 0).state == Status::loaded; }));
+    REQUIRE(engine.getLatencySamples() == 0);
+
+    dsg::Engine::Settings settings;
+    settings.gate.enabled = false;
+    settings.pedals.on[(size_t) dsg::PedalType::space] = true;
+    settings.pedals.set("space_mix", 100.0f);
+
+    // A click, then silence: the room answers on both sides, differently.
+    std::vector<float> left(48000, 0.0f), right(48000, 0.0f);
+    left[2400] = 0.5f;
+
+    // JUCE builds the convolution engine in the background: give it a moment of silence first.
+    for (int k = 0; k < 200; ++k)
+    {
+        std::vector<float> l(128, 0.0f), r(128, 0.0f);
+        engine.process(l.data(), r.data(), 128, settings);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    for (size_t offset = 0; offset < left.size(); offset += 128)
+        engine.process(left.data() + offset, right.data() + offset, 128, settings);
+
+    REQUIRE(dsg::test::allFinite(left));
+    REQUIRE(dsg::test::allFinite(right));
+    REQUIRE(dsg::test::rmsDb(left.data() + 4800, 9600) > -60.0f);  // the tail rings
+    REQUIRE(dsg::test::maxAbsDifference(left, right) > 1.0e-4f); // in stereo
+
+    // Switched off while ringing: the tail carries on.
+    std::vector<float> l2(4800, 0.0f), r2(4800, 0.0f);
+    l2[0] = 0.5f;
+
+    for (size_t offset = 0; offset < l2.size(); offset += 128)
+        engine.process(l2.data() + offset, r2.data() + offset, (int) std::min<size_t>(128, l2.size() - offset), settings);
+
+    settings.pedals.on[(size_t) dsg::PedalType::space] = false;
+    std::vector<float> l3(9600, 0.0f), r3(9600, 0.0f);
+
+    for (size_t offset = 0; offset < l3.size(); offset += 128)
+        engine.process(l3.data() + offset, r3.data() + offset, 128, settings);
+
+    REQUIRE(dsg::test::rmsDb(l3.data() + 2400, 2400) > -70.0f);
 }

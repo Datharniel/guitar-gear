@@ -20,7 +20,7 @@ struct CabImpulse
     /** Files longer than this are rejected before decoding. */
     static constexpr double maxFileSeconds = 10.0;
 
-    juce::AudioBuffer<float> buffer; // 1 channel, at `sampleRate`
+    juce::AudioBuffer<float> buffer; // 1 channel at `sampleRate` (2 for a space)
     double sampleRate = 0.0;
     juce::File file;
 
@@ -37,6 +37,16 @@ struct CabImpulse
 
     /** Reads and prepares an IR file. Allocates: background thread. Never throws. */
     static LoadResult load(const juce::File& file, double sessionSampleRate, bool normalise = true);
+
+    /** Rooms for the Space pedal: stereo (or mono, copied to both sides), up to this long. */
+    static constexpr double maxSpaceSeconds = 8.0;
+
+    /**
+        Reads a room ("space") IR for the Space pedal: both channels (a mono file is
+        used on both sides), up to maxSpaceSeconds, resampled, normalised to unit
+        energy per side on average. Allocates: background thread. Never throws.
+    */
+    static LoadResult loadSpace(const juce::File& file, double sessionSampleRate);
 
     /** Builds an IR from samples already in memory (tests, presets). */
     static LoadResult fromSamples(const float* samples, int numSamples, double sourceRate,

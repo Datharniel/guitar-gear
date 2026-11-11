@@ -72,6 +72,8 @@ void PedalShelf::rebuild()
 
             if (type == PedalType::capture)
                 menu.addItem(3, "Capture...");
+            else if (type == PedalType::space)
+                menu.addItem(3, "Room...");
 
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&p), [safe = juce::Component::SafePointer<PedalShelf>(this), type,
                                                                                     pedalSafe = juce::Component::SafePointer<PedalComponent>(&p)](int r)
@@ -108,21 +110,23 @@ void PedalShelf::rebuild()
 
 void PedalShelf::showCaptureMenu(PedalComponent& pedal)
 {
-    const auto status = processor.getEngine().getSlotStatus(SlotKind::pedal, 0);
-    const auto recovery = processor.getRig().getRecovery(SlotKind::pedal, 0);
-    const bool hasCapture = status.state != Engine::SlotStatus::State::empty;
+    const bool space = pedal.getType() == PedalType::space;
+    const auto kind = space ? SlotKind::space : SlotKind::pedal;
+    const auto status = processor.getEngine().getSlotStatus(kind, 0);
+    const auto recovery = processor.getRig().getRecovery(kind, 0);
+    const bool hasFile = status.state != Engine::SlotStatus::State::empty;
 
     juce::PopupMenu menu;
-    menu.addSectionHeader("Copycat: NAM capture of a pedal");
-    menu.addItem(1, "Load a capture file (.nam)...");
-    menu.addItem(2, "Find a pedal capture on TONE3000...");
+    menu.addSectionHeader(space ? "Alley: the room your guitar plays in (a room IR)" : "Copycat: NAM capture of a pedal");
+    menu.addItem(1, space ? "Load a room IR (.wav)..." : "Load a capture file (.nam)...");
+    menu.addItem(2, space ? "Find a space on TONE3000..." : "Find a pedal capture on TONE3000...");
 
     if (recovery.state == Rig::Recovery::State::needsReplacement)
         menu.addItem(3, "Find a replacement on TONE3000...");
 
-    menu.addItem(4, "Clear the capture", hasCapture);
+    menu.addItem(4, space ? "Clear the room" : "Clear the capture", hasFile);
 
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pedal), [safe = juce::Component::SafePointer<PedalShelf>(this), recovery](int r)
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pedal), [safe = juce::Component::SafePointer<PedalShelf>(this), recovery, kind, space](int r)
     {
         if (safe == nullptr || r == 0)
             return;
@@ -131,21 +135,22 @@ void PedalShelf::showCaptureMenu(PedalComponent& pedal)
 
         if (r == 1)
         {
-            safe->chooser = std::make_unique<juce::FileChooser>("Load a NAM capture of a pedal", juce::File(), "*.nam");
+            safe->chooser = std::make_unique<juce::FileChooser>(space ? "Load a room impulse response" : "Load a NAM capture of a pedal", juce::File(),
+                                                                space ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam");
             safe->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                                       [safe](const juce::FileChooser& picked)
+                                       [safe, kind](const juce::FileChooser& picked)
             {
                 if (safe != nullptr && picked.getResult().existsAsFile())
-                    safe->processor.getEngine().requestLoad(SlotKind::pedal, 0, picked.getResult());
+                    safe->processor.getEngine().requestLoad(kind, 0, picked.getResult());
             });
         }
         else if ((r == 2 || r == 3) && safe->onTone3000)
         {
-            safe->onTone3000(SlotKind::pedal, 0, r == 3 ? recovery.toneId : 0);
+            safe->onTone3000(kind, 0, r == 3 ? recovery.toneId : 0);
         }
         else if (r == 4)
         {
-            engine.requestLoad(SlotKind::pedal, 0, {});
+            engine.requestLoad(kind, 0, {});
         }
 
         safe->refresh();

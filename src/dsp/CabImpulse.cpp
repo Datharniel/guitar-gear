@@ -2,6 +2,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -149,6 +150,112 @@ CabImpulse::LoadResult CabImpulse::fromSamples(const float* samples, int numSamp
 
     impulse->buffer.setSize(1, (int) resampled.size());
     std::copy(resampled.begin(), resampled.end(), impulse->buffer.getWritePointer(0));
+
+    result.impulse = std::move(impulse);
+    return result;
+}
+
+CabImpulse::LoadResult CabImpulse::loadSpace(const juce::File& fileToLoad, double sessionRate)
+{
+    LoadResult result;
+
+    if (! fileToLoad.existsAsFile())
+    {
+        result.error = "File not found: " + fileToLoad.getFullPathName();
+        return result;
+    }
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(fileToLoad));
+
+    if (reader == nullptr)
+    {
+        result.error = "Could not read " + fileToLoad.getFileName() + " as audio (WAV, AIFF or FLAC).";
+        return result;
+    }
+
+    if (reader->sampleRate < 8000.0 || reader->sampleRate > 384000.0 || reader->numChannels < 1
+        || reader->lengthInSamples <= 0 || (double) reader->lengthInSamples > 60.0 * reader->sampleRate)
+    {
+        result.error = fileToLoad.getFileName() + " is not a room impulse response this pedal can use.";
+        return result;
+    }
+
+    const int channels = (int) std::min(2u, reader->numChannels);
+    const int length = (int) reader->lengthInSamples;
+    juce::AudioBuffer<float> fileBuffer(channels, length);
+
+    if (! reader->read(&fileBuffer, 0, length, 0, true, channels > 1))
+    {
+        result.error = "Could not read the audio data in " + fileToLoad.getFileName() + ".";
+        return result;
+    }
+
+    auto impulse = std::make_unique<CabImpulse>();
+    impulse->sampleRate = sessionRate;
+    impulse->fileSampleRate = reader->sampleRate;
+    impulse->fileChannels = (int) reader->numChannels;
+    impulse->file = fileToLoad;
+
+    const auto maxLength = (size_t) std::lround(maxSpaceSeconds * sessionRate);
+    std::array<std::vector<float>, 2> sides;
+    double energy = 0.0;
+    float peak = 0.0f;
+
+    for (int c = 0; c < channels; ++c)
+    {
+        const float* samples = fileBuffer.getReadPointer(c);
+
+        for (int i = 0; i < length; ++i)
+        {
+            if (! std::isfinite(samples[i]))
+            {
+                result.error = fileToLoad.getFileName() + ": the impulse response contains invalid samples.";
+                return result;
+            }
+
+            peak = std::max(peak, std::abs(samples[i]));
+        }
+
+        auto resampled = resampleImpulse(samples, length, reader->sampleRate, sessionRate);
+
+        if (resampled.size() > maxLength)
+        {
+            // Long rooms are cut with a 200 ms fade, so the tail never stops dead.
+            resampled.resize(maxLength);
+            impulse->truncated = true;
+            const auto fadeLength = std::min(maxLength, (size_t) std::lround(0.2 * sessionRate));
+
+            for (size_t i = 0; i < fadeLength; ++i)
+                resampled[maxLength - 1 - i] *= (float) i / (float) fadeLength;
+        }
+
+        for (auto s : resampled)
+            energy += (double) s * s;
+
+        sides[(size_t) c] = std::move(resampled);
+    }
+
+    if (peak < silenceThreshold || energy <= 0.0)
+    {
+        result.error = fileToLoad.getFileName() + ": the impulse response is silent.";
+        return result;
+    }
+
+    if (channels == 1)
+        sides[1] = sides[0];
+
+    // Unit energy per side on average: rooms of any loudness land at a similar level.
+    const auto gain = (float) (1.0 / std::sqrt(energy / channels));
+    impulse->normalisationGainDb = juce::Decibels::gainToDecibels(gain);
+    const auto size = std::max(sides[0].size(), sides[1].size());
+    impulse->buffer.setSize(2, (int) size);
+    impulse->buffer.clear();
+
+    for (int c = 0; c < 2; ++c)
+        for (size_t i = 0; i < sides[(size_t) c].size(); ++i)
+            impulse->buffer.setSample(c, (int) i, sides[(size_t) c][i] * gain);
 
     result.impulse = std::move(impulse);
     return result;

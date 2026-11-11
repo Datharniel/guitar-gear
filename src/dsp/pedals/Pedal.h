@@ -4,6 +4,7 @@ namespace dsg
 {
 
 class NamModel;
+struct CabImpulse;
 
 /** What every pedal may need from the rest of the chain, per block. Audio thread. */
 struct PedalContext
@@ -72,6 +73,15 @@ public:
 
     /** Any thread: the capture produced invalid audio since the last call. */
     virtual bool takeCaptureFailed() noexcept { return false; }
+
+    //==========================================================================
+    // Room IR (the Space pedal only)
+
+    /** Audio thread (or message thread with audio stopped). Takes the samples out of `impulse`. */
+    virtual void installSpace(CabImpulse&) noexcept {}
+
+    /** Audio thread: no room any more (the pedal passes the guitar through). */
+    virtual void clearSpace() noexcept {}
 };
 
 } // namespace dsg

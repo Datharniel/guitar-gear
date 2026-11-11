@@ -14,7 +14,7 @@ public:
     explicit PedalSheet(dsg::ui::Theme themeToUse)
         : theme(std::move(themeToUse))
     {
-        setSize(1640, 1320);
+        setSize(1640, 1680);
     }
 
     void paint(juce::Graphics& g) override

@@ -43,7 +43,7 @@ void PedalComponent::refresh()
     if (const auto* on = processor.getParameters().getRawParameterValue(descriptor.onId))
         values.push_back(on->load());
 
-    const auto screen = type == PedalType::capture ? captureScreen() : Screen {};
+    const auto screen = hasScreen() ? captureScreen() : Screen {};
 
     if (values != lastValues || ! (screen == lastScreen))
     {
@@ -57,8 +57,9 @@ void PedalComponent::refresh()
 PedalComponent::Screen PedalComponent::captureScreen() const
 {
     using State = Engine::SlotStatus::State;
-    const auto status = processor.getEngine().getSlotStatus(SlotKind::pedal, 0);
-    const auto recovery = processor.getRig().getRecovery(SlotKind::pedal, 0);
+    const auto kind = fileKind();
+    const auto status = processor.getEngine().getSlotStatus(kind, 0);
+    const auto recovery = processor.getRig().getRecovery(kind, 0);
 
     // The model's name from the file: "382641 EVH 5153S Red.nam" -> "EVH 5153S Red" (TONE3000 files start with the model id).
     const auto nameOf = [](const juce::File& file)
@@ -84,7 +85,7 @@ PedalComponent::Screen PedalComponent::captureScreen() const
         case State::empty: break;
     }
 
-    return { "NO CAPTURE", "Click here or drop a .nam", 3 };
+    return kind == SlotKind::space ? Screen { "NO ROOM", "Click here or drop a room IR", 3 } : Screen { "NO CAPTURE", "Click here or drop a .nam", 3 };
 }
 
 juce::Rectangle<float> PedalComponent::screenArea() const
@@ -152,7 +153,11 @@ void PedalComponent::paintScreen(juce::Graphics& g)
 
 bool PedalComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
-    return type == PedalType::capture && files.size() == 1 && files[0].endsWithIgnoreCase(".nam");
+    if (! hasScreen() || files.size() != 1)
+        return false;
+
+    return type == PedalType::capture ? files[0].endsWithIgnoreCase(".nam")
+                                      : juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");
 }
 
 void PedalComponent::fileDragEnter(const juce::StringArray&, int, int)
@@ -170,7 +175,7 @@ void PedalComponent::fileDragExit(const juce::StringArray&)
 void PedalComponent::filesDropped(const juce::StringArray& files, int, int)
 {
     dropHover = false;
-    processor.getEngine().requestLoad(SlotKind::pedal, 0, juce::File(files[0]));
+    processor.getEngine().requestLoad(fileKind(), 0, juce::File(files[0]));
     refresh();
     repaint();
 }
@@ -185,7 +190,7 @@ void PedalComponent::paint(juce::Graphics& g)
 {
     ui::drawPedal(g, pedalArea(), currentLook());
 
-    if (type == PedalType::capture)
+    if (hasScreen())
         paintScreen(g);
 
     if (bubble.isNotEmpty())
@@ -252,7 +257,7 @@ juce::RangedAudioParameter* PedalComponent::parameterFor(Hit hit) const
 void PedalComponent::mouseMove(const juce::MouseEvent& e)
 {
     const auto hit = findPart(e.position);
-    const bool onScreen = type == PedalType::capture && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position);
+    const bool onScreen = hasScreen() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position);
     setMouseCursor(onScreen ? juce::MouseCursor::PointingHandCursor
                    : hit.part == Part::none ? juce::MouseCursor::NormalCursor
                    : hit.part == Part::knob || hit.part == Part::slider || hit.part == Part::treadle ? juce::MouseCursor::UpDownResizeCursor
@@ -264,7 +269,7 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     const auto hit = findPart(e.position);
     auto* parameter = parameterFor(hit);
 
-    if (type == PedalType::capture && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position))
+    if (hasScreen() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position))
     {
         if (onCaptureMenu)
             onCaptureMenu(*this);

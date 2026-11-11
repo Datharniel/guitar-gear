@@ -131,6 +131,10 @@ public:
     NamModel* getCapture() const noexcept { return pedals[(size_t) PedalType::capture]->getCapture(); }
     bool takeCaptureFailed() noexcept { return pedals[(size_t) PedalType::capture]->takeCaptureFailed(); }
 
+    /** The Space pedal's room IR (see Pedal::installSpace). */
+    void installSpace(CabImpulse& impulse) noexcept { pedals[(size_t) PedalType::space]->installSpace(impulse); }
+    void clearSpace() noexcept { pedals[(size_t) PedalType::space]->clearSpace(); }
+
 private:
     struct State
     {

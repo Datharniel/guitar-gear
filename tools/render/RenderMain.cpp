@@ -222,6 +222,7 @@ int renderPreset(const Options& options, juce::AudioBuffer<float>& audio, double
     std::cout << "Preset: " << processor.getRig().getPreset().name << ", scene " << options.scene << " (" << scene.name << ")" << std::endl;
 
     juce::AudioBuffer<float> chunk(2, block);
+    const auto started = std::chrono::steady_clock::now();
 
     for (int offset = 0; offset < audio.getNumSamples(); offset += block)
     {
@@ -237,7 +238,10 @@ int renderPreset(const Options& options, juce::AudioBuffer<float>& audio, double
             processor.updateFromEngine();
     }
 
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     printLevels("Output", audio);
+    std::cout << "Rendered " << audio.getNumSamples() / rate << " s of audio in " << seconds << " s ("
+              << 100.0 * seconds * rate / audio.getNumSamples() << "% of real time)." << std::endl;
     return writeOutput(options.output, audio, rate) ? 0 : 1;
 }
 

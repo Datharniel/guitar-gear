@@ -128,6 +128,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/Pedalboard.cpp
     src/engine/Preset.cpp
     src/engine/SlotLoader.cpp
+    src/engine/SpacePedal.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
     src/plugin/Rig.cpp

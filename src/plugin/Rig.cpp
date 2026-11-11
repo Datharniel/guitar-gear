@@ -13,12 +13,13 @@ namespace dsg
 namespace
 {
 /** Every slot a preset has files for: four amps, four cabs, and the Copycat pedal's capture. */
-constexpr SlotKind slotKinds[] { SlotKind::amp, SlotKind::cab, SlotKind::pedal };
-static_assert((int) SlotKind::amp == 0 && (int) SlotKind::cab == 1 && (int) SlotKind::pedal == 2, "Preset::slotFile() relies on this order");
+constexpr SlotKind slotKinds[] { SlotKind::amp, SlotKind::cab, SlotKind::pedal, SlotKind::space };
+static_assert((int) SlotKind::amp == 0 && (int) SlotKind::cab == 1 && (int) SlotKind::pedal == 2 && (int) SlotKind::space == 3,
+              "Preset::slotFile() relies on this order");
 
 int slotCount(SlotKind kind)
 {
-    return kind == SlotKind::pedal ? 1 : Preset::numSlots;
+    return kind == SlotKind::pedal || kind == SlotKind::space ? 1 : Preset::numSlots;
 }
 } // namespace
 
@@ -192,6 +193,7 @@ void Rig::requestSlots()
     }
 
     add("pedal", 0, preset.capture);
+    add("space", 0, preset.space);
     processor.getEngine().restoreSlots(slots);
 }
 
@@ -587,7 +589,7 @@ t3k::Service& Rig::getTone3000()
 
 Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
 {
-    return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : captureRecovery;
+    return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery : spaceRecovery;
 }
 
 void Rig::recoverMissingModels()
@@ -597,6 +599,7 @@ void Rig::recoverMissingModels()
     ampRecovery = {};
     cabRecovery = {};
     captureRecovery = {};
+    spaceRecovery = {};
     recoveryChanged = true;
 
     auto& engine = processor.getEngine();

@@ -40,6 +40,7 @@ Style styleFor(PedalType type)
         case PedalType::octaver: return { 0xff9c2a5f, 0xfff6f1f3, PedalIcon::litter, 0.5f, "Litter" };
         case PedalType::pitchShifter: return { 0xffff2e93, 0xff141216, PedalIcon::yowl, 0.5f, "Yowl" };
         case PedalType::capture: return { 0xff2a2530, 0xffd9a99b, PedalIcon::copycat, 0.5f, "Copycat" };
+        case PedalType::space: return { 0xff3d1b2f, 0xfff3d7e3, PedalIcon::alley, 0.55f, "Alley" };
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };
