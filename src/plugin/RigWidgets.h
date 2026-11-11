@@ -1,6 +1,5 @@
 #pragma once
 
-#include "dsp/Tuner.h"
 #include "engine/Engine.h"
 #include "engine/MidiMonitor.h"
 #include "plugin/Controls.h"
@@ -97,28 +96,6 @@ private:
     std::array<Row, Engine::numSlots> rows;
     std::unique_ptr<juce::FileChooser> chooser;
     int dragRow = -1;
-};
-
-/** Note name, octave, cents and a needle, refreshed from the tuner input. */
-class TunerDisplay final : public juce::Component
-{
-public:
-    explicit TunerDisplay(PluginProcessor& processor);
-
-    /** Message thread, about 30 times a second. */
-    void update(bool tunerOn, float referenceA4);
-    void paint(juce::Graphics& g) override;
-
-private:
-    PluginProcessor& processor;
-    PitchDetector detector;
-    double detectorRate = 0.0;
-    std::vector<float> window;
-    std::deque<float> recent; // last readings, for a steady display
-    bool active = false;
-    bool hasReading = false;
-    TunerReading reading;
-    int framesWithoutPitch = 0;
 };
 
 } // namespace dsg

@@ -681,30 +681,6 @@ void drawPedalboard(juce::Graphics& g, juce::Rectangle<float> r)
             screw(g, { x, r.getY() + r.getHeight() * (0.2f + 0.3f * (float) i) }, 3.0f, 0.4f);
 }
 
-void drawPatchCable(juce::Graphics& g, juce::Point<float> from, juce::Point<float> to, juce::Colour colour)
-{
-    const float sag = std::max(18.0f, std::abs(to.x - from.x) * 0.25f);
-    juce::Path cable;
-    cable.startNewSubPath(from);
-    cable.cubicTo(from.translated(sag * 0.4f, sag), to.translated(-sag * 0.4f, sag), to);
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.strokePath(cable, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(2.0f, 4.0f));
-    g.setColour(colour);
-    g.strokePath(cable, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour(juce::Colours::white.withAlpha(0.22f));
-    g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-0.8f, -1.2f));
-
-    // Right-angle plugs.
-    for (const auto& end : { from, to })
-    {
-        const auto plug = juce::Rectangle<float>(12.0f, 16.0f).withCentre(end);
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3a40), plug.getX(), plug.getY(), juce::Colour(0xff0a0a0c), plug.getRight(), plug.getY(), false));
-        g.fillRoundedRectangle(plug, 3.0f);
-        g.setColour(juce::Colour(0xffc9c9d0));
-        g.fillRect(plug.withHeight(3.0f).withY(plug.getY() + 2.0f));
-    }
-}
-
 } // namespace dsg::ui
 
 namespace dsg::ui

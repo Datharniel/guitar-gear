@@ -13,6 +13,7 @@
 //   dsg_snapshot design <output-folder> [scale]
 //       design-sheet-dark.png and design-sheet-light.png.
 
+#include "plugin/Parameters.h"
 #include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
@@ -75,6 +76,32 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
 #endif
 
     waitForLoads(processor);
+
+    // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
+    if (page.startsWith("tuner"))
+    {
+        if (! page.startsWith("tunerlcd"))
+            processor.getParameters().getParameter(dsg::params::id::tunerOn)->setValueNotifyingHost(1.0f);
+
+        juce::AudioBuffer<float> tone(2, 128);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+
+        for (int block = 0; block < 200; ++block)
+        {
+            for (int i = 0; i < 128; ++i)
+            {
+                const auto v = (float) (0.3 * std::sin(phase));
+                phase += juce::MathConstants<double>::twoPi * 82.0 / 48000.0;
+                tone.setSample(0, i, v);
+                tone.setSample(1, i, v);
+            }
+
+            processor.processBlock(tone, midi);
+        }
+
+        processor.updateFromEngine();
+    }
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditorAndMakeActive());
 
@@ -181,8 +208,8 @@ int main(int argc, char** argv)
 
     const juce::StringArray args(argv + 1, argc - 1);
 
-    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings, each with an optional "-light".
-    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings" }
+    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd, each with an optional "-light".
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);

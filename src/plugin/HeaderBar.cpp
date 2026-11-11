@@ -58,6 +58,7 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
       output(processorToUse, params::id::outputVolume, "Output"),
       gateAttachment(processorToUse.getParameters(), params::id::gateOn, gate),
       tunerAttachment(processorToUse.getParameters(), params::id::tunerOn, tuner),
+      tunerReader(processorToUse),
       presets(processorToUse)
 {
     for (auto* knob : { &input, &gateThreshold, &output })
@@ -70,8 +71,10 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
 
     tuner.setClickingTogglesState(true);
     tuner.setTooltip("Tuner (mutes the output while on, unless set otherwise in Settings)");
+    miniTuner.onClick = [this] { tuner.setToggleState(true, juce::sendNotification); }; // opens the big tuner
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &input, &inputMeter, &gate, &gateThreshold, &tuner, &presets, &output, &outputMeter })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &input, &inputMeter, &gate, &gateThreshold, &tuner, &miniTuner, &presets, &output,
+                                                                        &outputMeter })
         addAndMakeVisible(c);
 
     setLookAndFeel(&rackLook);
@@ -86,6 +89,8 @@ void HeaderBar::update()
 {
     inputMeter.push(processor.takeInputPeak());
     outputMeter.push(processor.takeOutputPeak());
+    tunerReader.update(processor.getParameters().getRawParameterValue(params::id::tunerReference)->load());
+    miniTuner.refresh();
 
     if (processor.takeOutputFault())
         faultUntil = juce::Time::getMillisecondCounter() + 3000;
@@ -145,7 +150,7 @@ void HeaderBar::paint(juce::Graphics& g)
         ui::drawLeopard(g, area.withHeight(8.0f), ui::LeopardVariant::classic, theme, 23, 0.35f);
     }
 
-    auto logo = area.withTrimmedTop(8.0f).removeFromLeft(230.0f).reduced(20.0f, 0.0f);
+    auto logo = area.withTrimmedTop(8.0f).removeFromLeft(222.0f).reduced(18.0f, 0.0f);
     g.setColour(juce::Colour(0xffff2e93));
     g.setFont(ui::font(25.0f, ui::Weight::bold, 0.02f));
     g.drawText(juce::CharPointer_UTF8(identity::pluginName), logo.withTrimmedBottom(18.0f), juce::Justification::bottomLeft);
@@ -162,7 +167,7 @@ void HeaderBar::paint(juce::Graphics& g)
     // Separators between the groups.
     g.setColour(juce::Colours::white.withAlpha(0.08f));
 
-    for (const int x : { 232, 356, 566, 676, 1046, 1162 })
+    for (const int x : { 222, 342, 530, 728, 1050, 1162 })
         g.fillRect((float) x, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
 }
 
@@ -171,18 +176,22 @@ void HeaderBar::resized()
     // Fixed columns (the separators in paint() sit between them).
     const auto column = [this](int x0, int x1) { return juce::Rectangle<int>(x0, 8, x1 - x0, getHeight() - 8); };
 
-    auto in = column(244, 350);
+    auto in = column(232, 336);
     input.setBounds(in.removeFromLeft(80).reduced(0, 4));
-    inputMeter.setBounds(in.removeFromLeft(8).withTrimmedLeft(0).reduced(0, 18).translated(6, 0));
+    inputMeter.setBounds(in.removeFromLeft(8).reduced(0, 18).translated(6, 0));
 
-    auto gateArea = column(368, 560);
-    gate.setBounds(gateArea.removeFromLeft(96).withSizeKeepingCentre(90, 26));
-    gateThreshold.setBounds(gateArea.removeFromLeft(86).reduced(0, 4));
+    auto gateArea = column(350, 524);
+    gate.setBounds(gateArea.removeFromLeft(90).withSizeKeepingCentre(84, 26));
+    gateThreshold.setBounds(gateArea.removeFromLeft(84).reduced(0, 4));
 
-    tuner.setBounds(column(578, 666).withSizeKeepingCentre(80, 34));
-    presets.setBounds(column(688, 1036).withSizeKeepingCentre(348, 40));
+    auto tunerArea = column(540, 720);
+    tuner.setBounds(tunerArea.removeFromLeft(76).withSizeKeepingCentre(72, 34));
+    tunerArea.removeFromLeft(6);
+    miniTuner.setBounds(tunerArea.withSizeKeepingCentre(tunerArea.getWidth(), 54));
 
-    auto out = column(1056, 1156);
+    presets.setBounds(column(738, 1042).withSizeKeepingCentre(304, 40));
+
+    auto out = column(1060, 1156);
     output.setBounds(out.removeFromLeft(80).reduced(0, 4));
     outputMeter.setBounds(out.removeFromLeft(8).reduced(0, 18).translated(6, 0));
 }

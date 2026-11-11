@@ -11,6 +11,8 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <algorithm>
+
 namespace dsg
 {
 
@@ -244,11 +246,11 @@ void PresetBar::paint(juce::Graphics& g)
 void PresetBar::resized()
 {
     auto area = getLocalBounds().reduced(8, 5);
-    previous.setBounds(area.removeFromLeft(36));
+    previous.setBounds(area.removeFromLeft(32));
     area.removeFromLeft(4);
-    next.setBounds(area.removeFromLeft(36));
-    area.removeFromLeft(10);
-    save.setBounds(area.removeFromRight(std::min(140, area.getWidth() / 4)));
+    next.setBounds(area.removeFromLeft(32));
+    area.removeFromLeft(8);
+    save.setBounds(area.removeFromRight(std::clamp(area.getWidth() / 4, 58, 140)));
     area.removeFromRight(8);
     name.setBounds(area);
 }

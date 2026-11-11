@@ -9,6 +9,7 @@
 // - Every MIDI input is opened automatically, including devices that connect later
 //   (for example a Bluetooth foot controller).
 // - The first launch proposes 48 kHz and 128 samples. Saved settings win afterwards.
+// - The title bar has a maximise button, which switches full screen.
 // - Settings live in ~/Library/Application Support/DsGuitarGear/, a path without
 //   an apostrophe, next to the user library.
 
@@ -78,6 +79,7 @@ public:
         mainWindow = std::make_unique<juce::StandaloneFilterWindow>(getApplicationName(),
                                                                     juce::Colour(0xff0b0b0d),
                                                                     std::move(holder));
+        mainWindow->setTitleBarButtonsRequired(juce::DocumentWindow::allButtons, false); // maximise = full screen
         mainWindow->setVisible(true);
     }
 

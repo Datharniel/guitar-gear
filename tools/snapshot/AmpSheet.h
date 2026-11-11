@@ -50,27 +50,20 @@ public:
         off.channel = 0;
         drawAmpHead(g, { 60.0f, 520.0f, 600.0f, 250.0f }, off);
 
-        // Pedalboard with four pedals and patch cables between them.
+        // Pedalboard with four pedals.
         const juce::Rectangle<float> board(700.0f, 600.0f, 900.0f, 600.0f);
         drawPedalboard(g, board);
 
         const dsg::PedalType chain[] { dsg::PedalType::compressor, dsg::PedalType::overdrive, dsg::PedalType::chorus, dsg::PedalType::digitalDelay };
         const float h = 340.0f, w = h * 0.62f;
         float x = board.getX() + 40.0f;
-        std::vector<juce::Rectangle<float>> faces;
 
         for (size_t i = 0; i < std::size(chain); ++i)
         {
             const juce::Rectangle<float> bounds(x, board.getY() + 150.0f, w, h);
-            faces.push_back(pedalFace(bounds));
             drawPedal(g, bounds, lookFor(chain[i], nullptr, i != 2));
             x += w + 4.0f;
         }
-
-        const juce::Colour cables[] { juce::Colour(0xffff2e93), juce::Colour(0xff1c1c20), juce::Colour(0xffff2e93) };
-
-        for (size_t i = 0; i + 1 < faces.size(); ++i)
-            drawPatchCable(g, { faces[i].getRight() - 14.0f, faces[i].getY() + 10.0f }, { faces[i + 1].getX() + 14.0f, faces[i + 1].getY() + 10.0f }, cables[i]);
     }
 
 private:

@@ -59,9 +59,6 @@ juce::Image tolexSurface(int width, int height, juce::uint32 seed);
 /** A pedalboard: an aluminium frame with slatted rails, for the pedals to sit on. */
 void drawPedalboard(juce::Graphics& g, juce::Rectangle<float> bounds);
 
-/** A patch cable between two jacks (a short sagging cable with right-angle plugs). */
-void drawPatchCable(juce::Graphics& g, juce::Point<float> from, juce::Point<float> to, juce::Colour colour);
-
 /** A screwed-on brushed rose-gold plate with a drop shadow (the amp's faceplate material). */
 void drawRoseGoldPlate(juce::Graphics& g, juce::Rectangle<float> bounds, juce::uint32 seed);
 

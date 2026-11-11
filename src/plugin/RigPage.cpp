@@ -162,20 +162,6 @@ void PedalShelf::BoardRow::paint(juce::Graphics& g)
     ui::drawPedalboard(g, juce::Rectangle<float>(10.0f, 8.0f, right - 10.0f, (float) getHeight() - 24.0f));
 }
 
-void PedalShelf::BoardRow::paintOverChildren(juce::Graphics& g)
-{
-    if (shelf.pedals.empty())
-        return;
-
-    // Guitar (or amp) in, a cable between each pair, and out to the next stage.
-    const juce::Colour pink(0xffff2e93), black(0xff1c1c20);
-    const auto jackIn = [&](size_t i) { const auto f = shelf.faceOf(*shelf.pedals[i]); return juce::Point<float>(f.getX() + 14.0f, f.getY() + 8.0f); };
-    const auto jackOut = [&](size_t i) { const auto f = shelf.faceOf(*shelf.pedals[i]); return juce::Point<float>(f.getRight() - 14.0f, f.getY() + 8.0f); };
-
-    for (size_t i = 0; i + 1 < shelf.pedals.size(); ++i)
-        ui::drawPatchCable(g, jackOut(i), jackIn(i + 1), i % 2 == 0 ? pink : black);
-}
-
 //==============================================================================
 namespace
 {

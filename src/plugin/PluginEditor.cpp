@@ -9,6 +9,7 @@
 #include "plugin/RigPanels.h"
 #include "plugin/RigWidgets.h"
 #include "plugin/Tone3000Page.h"
+#include "plugin/TunerViews.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 
@@ -22,6 +23,49 @@ constexpr int headerHeight = 92;
 constexpr int tabsHeight = 44;
 constexpr int scenesHeight = 46;
 constexpr int margin = 16;
+
+/** Four corner brackets: full screen (or, in a host, as big as the screen allows). */
+class FullScreenButton final : public juce::Button
+{
+public:
+    FullScreenButton() : juce::Button("Full screen")
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip(juce::JUCEApplicationBase::isStandaloneApp() ? "Full screen (click again to leave)"
+                                                                 : "Make the window as big as the screen allows (click again to go back)");
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const auto& theme = ui::currentTheme();
+        auto area = getLocalBounds().toFloat().reduced(1.0f);
+        g.setColour(theme.surface);
+        g.fillRoundedRectangle(area, 8.0f);
+
+        if (highlighted || down)
+        {
+            g.setColour(theme.accent.withAlpha(down ? 0.9f : 0.6f));
+            g.drawRoundedRectangle(area.reduced(0.5f), 8.0f, 1.2f);
+        }
+
+        // Corner brackets pointing out.
+        const auto icon = area.withSizeKeepingCentre(16.0f, 14.0f);
+        const float arm = 5.0f;
+        juce::Path brackets;
+
+        for (const auto corner : { icon.getTopLeft(), icon.getTopRight(), icon.getBottomLeft(), icon.getBottomRight() })
+        {
+            const float dx = corner.x < icon.getCentreX() ? arm : -arm;
+            const float dy = corner.y < icon.getCentreY() ? arm : -arm;
+            brackets.startNewSubPath(corner.x + dx, corner.y);
+            brackets.lineTo(corner);
+            brackets.lineTo(corner.x, corner.y + dy);
+        }
+
+        g.setColour(highlighted || down ? theme.accentText : theme.text.withAlpha(0.8f));
+        g.strokePath(brackets, juce::PathStrokeType(1.8f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
+    }
+};
 } // namespace
 
 /** Everything inside the window, laid out at the base size; the editor scales it. */
@@ -36,7 +80,7 @@ public:
           presets(p),
           tone3000(p),
           settings(p, interfaceSettings.theme, interfaceSettings.scale),
-          tunerDisplay(p)
+          tunerDisplay(header.getTunerReader(), p)
     {
         const char* names[] { "Rig", "Presets", "TONE3000", "Settings" };
 
@@ -59,6 +103,19 @@ public:
                 tone3000.findReplacement(kind, slot, replaceToneId);
             else
                 tone3000.browseFor(kind, slot);
+        };
+
+        fullScreen.onClick = [this] { if (onFullScreen) onFullScreen(); };
+        addAndMakeVisible(fullScreen);
+
+        tunerDisplay.onClose = [this]
+        {
+            if (auto* parameter = processor.getParameters().getParameter(params::id::tunerOn))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost(0.0f);
+                parameter->endChangeGesture();
+            }
         };
 
         learnBanner.setButtonText("Waiting for MIDI: press a footswitch or move a controller  (click to cancel)");
@@ -91,6 +148,7 @@ public:
     }
 
     std::function<void(Page)> onTab;
+    std::function<void()> onFullScreen;
 
     void show(Page shown)
     {
@@ -121,7 +179,9 @@ public:
 
         const bool tuning = processor.getParameters().getRawParameterValue(params::id::tunerOn)->load() > 0.5f;
         tunerDisplay.setVisible(tuning);
-        tunerDisplay.update(tuning, processor.getParameters().getRawParameterValue(params::id::tunerReference)->load());
+
+        if (tuning)
+            tunerDisplay.refresh();
 
         if (current == Page::presets)
             presets.update();
@@ -183,7 +243,7 @@ public:
         for (auto& tab : tabs)
             tab.setBounds(t.removeFromLeft(t.getWidth() / (int) (&tabs.back() - &tab + 1)).reduced(2, 0));
 
-        juce::ignoreUnused(tabsRow);
+        fullScreen.setBounds(tabsRow.getRight() - 40, headerHeight + 4, 40, tabsHeight - 8); // level with the tab pill
         area.removeFromTop(4);
         scenes.setBounds(area.removeFromTop(scenesHeight).reduced(margin - 3, 3));
         area.removeFromTop(10);
@@ -192,7 +252,7 @@ public:
         for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings })
             c->setBounds(pageArea);
 
-        tunerDisplay.setBounds(pageArea.withHeight(120).reduced(160, 0));
+        tunerDisplay.setBounds(getLocalBounds().withTrimmedTop(headerHeight)); // over everything but the header (its Tuner button closes it too)
 
         if (wizard != nullptr)
             wizard->setBounds(getLocalBounds());
@@ -204,6 +264,7 @@ private:
     PluginProcessor& processor;
     HeaderBar header;
     std::array<juce::TextButton, 4> tabs;
+    FullScreenButton fullScreen;
     SceneBar scenes;
     RigPage rig;
     PresetsPage presets;
@@ -230,10 +291,11 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
         // Setting up the window resizes it on the way; none of that is the player choosing a size.
         const juce::ScopedValueSetter<bool> guard(settingSize, true);
         rebuild();
+        constrainer.setSizeLimits((int) (baseWidth * ui::InterfaceSettings::minimumScale), (int) (baseHeight * ui::InterfaceSettings::minimumScale),
+                                  (int) (baseWidth * ui::InterfaceSettings::maximumScale), (int) (baseHeight * ui::InterfaceSettings::maximumScale));
+        constrainer.setFixedAspectRatio((double) baseWidth / (double) baseHeight);
+        setConstrainer(&constrainer);
         setResizable(true, true);
-        setResizeLimits((int) (baseWidth * ui::InterfaceSettings::minimumScale), (int) (baseHeight * ui::InterfaceSettings::minimumScale),
-                        (int) (baseWidth * ui::InterfaceSettings::maximumScale), (int) (baseHeight * ui::InterfaceSettings::maximumScale));
-        getConstrainer()->setFixedAspectRatio((double) baseWidth / (double) baseHeight);
     }
 
     applyScale(initialScale);
@@ -281,7 +343,8 @@ void PluginEditor::rebuild()
             }
         });
     };
-    content->getSettings().onScaleChange = [this](float scale) { applyScale(scale); };
+    content->getSettings().onScaleChange = [this](float scale) { scaleBeforeFit = 0.0f; applyScale(scale); };
+    content->onFullScreen = [this] { toggleFullScreen(); };
     addAndMakeVisible(*content);
     content->show(page);
     content->showSection(section);
@@ -323,6 +386,15 @@ void PluginEditor::timerCallback()
 {
     content->update();
 
+    // Full screen can also be switched from the window's title bar: lay the window out again when it changes.
+    if (const bool fullScreen = isFullScreen(); fullScreen != wasFullScreen)
+    {
+        wasFullScreen = fullScreen;
+
+        if (auto* window = getTopLevelComponent(); window != nullptr && window != this)
+            window->resized();
+    }
+
     // Remember a size chosen by dragging the window corner, a second after it settles.
     if (std::abs(settings.scale - savedScale) > 0.001f && ++settleTicks > refreshHz)
     {
@@ -332,6 +404,55 @@ void PluginEditor::timerCallback()
     }
 }
 
+bool PluginEditor::isFullScreen() const
+{
+    if (! juce::JUCEApplicationBase::isStandaloneApp())
+        return false;
+
+    auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent());
+    return window != nullptr && window->isFullScreen();
+}
+
+void PluginEditor::toggleFullScreen()
+{
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+    {
+        if (auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent()))
+            window->setFullScreen(! window->isFullScreen());
+
+        return;
+    }
+
+    // In a host the window is the host's: the most we can do is grow the editor to fill the screen.
+    if (scaleBeforeFit > 0.0f)
+    {
+        const float previous = scaleBeforeFit;
+        scaleBeforeFit = 0.0f;
+        applyScale(previous);
+        return;
+    }
+
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
+
+    if (display == nullptr)
+        return;
+
+    const auto room = display->userBounds;
+    const float fit = std::min(((float) room.getWidth() - 20.0f) / (float) baseWidth,
+                               ((float) room.getHeight() - 70.0f) / (float) baseHeight); // the host's title bar and borders
+    scaleBeforeFit = settings.scale;
+    applyScale(fit);
+}
+
+void PluginEditor::Constrainer::checkBounds(juce::Rectangle<int>& bounds, const juce::Rectangle<int>& previous, const juce::Rectangle<int>& limits,
+                                            bool isStretchingTop, bool isStretchingLeft, bool isStretchingBottom, bool isStretchingRight)
+{
+    if (owner.isFullScreen())
+        return; // the screen sets the size; resized() fits the drawing in
+
+    juce::ComponentBoundsConstrainer::checkBounds(bounds, previous, limits, isStretchingTop, isStretchingLeft, isStretchingBottom, isStretchingRight);
+}
+
 void PluginEditor::paint(juce::Graphics& g)
 {
     g.fillAll(ui::currentTheme().background);
@@ -339,14 +460,17 @@ void PluginEditor::paint(juce::Graphics& g)
 
 void PluginEditor::resized()
 {
-    const float scale = (float) getWidth() / (float) baseWidth;
+    // Scale the drawing to fit, centred (in full screen the window's shape is the screen's).
+    const float scale = std::min((float) getWidth() / (float) baseWidth, (float) getHeight() / (float) baseHeight);
+    const float x = ((float) getWidth() - (float) baseWidth * scale) * 0.5f;
+    const float y = ((float) getHeight() - (float) baseHeight * scale) * 0.5f;
 
-    if (! settingSize)
+    if (! settingSize && ! isFullScreen())
         settings.scale = juce::jlimit(ui::InterfaceSettings::minimumScale, ui::InterfaceSettings::maximumScale, scale);
 
     if (content != nullptr)
     {
-        content->setTransform(juce::AffineTransform::scale(scale));
+        content->setTransform(juce::AffineTransform::scale(scale).translated(x, y));
         content->setBounds(0, 0, baseWidth, baseHeight);
     }
 }

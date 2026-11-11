@@ -29,13 +29,12 @@ private:
 
     PluginProcessor& processor;
     PedalZone zone;
-    /** The pedalboard under the pedals, and the patch cables over them. */
+    /** The pedalboard under the pedals. */
     class BoardRow final : public juce::Component
     {
     public:
         explicit BoardRow(PedalShelf& owner) : shelf(owner) {}
         void paint(juce::Graphics& g) override;
-        void paintOverChildren(juce::Graphics& g) override;
 
     private:
         PedalShelf& shelf;

@@ -128,6 +128,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/PedalComponent.cpp
     src/plugin/RigPage.cpp
     src/plugin/RigWidgets.cpp
+    src/plugin/TunerViews.cpp
     src/plugin/PluginEditor.cpp
     src/plugin/Tone3000Page.cpp
     src/ui/AmpArt.cpp
