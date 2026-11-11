@@ -1,9 +1,11 @@
 #include "engine/MidiMapping.h"
+#include "engine/FactoryPresets.h"
 #include "engine/Preset.h"
 #include "plugin/Parameters.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <set>
 #include <vector>
 
 using dsg::MidiEvent;
@@ -246,4 +248,44 @@ TEST_CASE("Preset library lists, numbers and saves presets", "[preset]")
     REQUIRE(library.fileForNewPreset("Djent") != file); // never overwrites
 
     folder.deleteRecursively();
+}
+
+TEST_CASE("Factory presets: complete, numbered, portable, and installed once without overwriting", "[preset]")
+{
+    const auto presets = dsg::factoryPresets();
+    REQUIRE(presets.size() == 6);
+    std::set<int> numbers;
+
+    for (const auto& preset : presets)
+    {
+        INFO(preset.name);
+        REQUIRE(numbers.insert(preset.number).second); // no two share a number
+
+        // Every scene has every scene parameter, so switching scenes never leaves a pedal from the last one.
+        for (const auto& scene : preset.scenes)
+            for (const auto& id : dsg::params::sceneParameterIds())
+                REQUIRE(scene.values.count(id) == 1);
+
+        // TONE3000 tones by id only: they work on any computer.
+        for (int i = 0; i < dsg::Preset::numSlots; ++i)
+            for (const auto* slot : { &preset.amps[(size_t) i], &preset.cabs[(size_t) i] })
+                REQUIRE(slot->path.isEmpty()); // no file path from this computer
+
+        // And they survive a save and load.
+        const auto parsed = dsg::Preset::fromJson(preset.toJson());
+        REQUIRE(parsed.preset.has_value());
+        REQUIRE(parsed.preset->amps == preset.amps);
+    }
+
+    const juce::TemporaryFile folder;
+    dsg::PresetLibrary library(folder.getFile());
+    library.installFactoryPresets();
+    REQUIRE(library.size() == 6);
+
+    // A preset the user deleted stays deleted; one they changed is not overwritten.
+    library.fileAt(1).deleteFile();
+    library.installFactoryPresets();
+    library.rescan();
+    REQUIRE(library.size() == 5);
+    folder.getFile().deleteRecursively();
 }

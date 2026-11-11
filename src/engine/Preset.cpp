@@ -1,5 +1,7 @@
 #include "engine/Preset.h"
 
+#include "engine/FactoryPresets.h"
+
 #include "engine/SupportFolder.h"
 
 #include "engine/Pedalboard.h"
@@ -348,6 +350,29 @@ int PresetLibrary::nextNumber() const
         highest = std::max(highest, entry.number);
 
     return highest + 1;
+}
+
+void PresetLibrary::installFactoryPresets()
+{
+    folder.createDirectory();
+    const auto marker = folder.getChildFile(".factory-presets");
+
+    if (marker.loadFileAsString().trim().getIntValue() >= factoryPresetsVersion)
+        return;
+
+    for (const auto& preset : factoryPresets())
+    {
+        const auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
+
+        if (! file.exists())
+        {
+            juce::String error;
+            save(preset, file, error);
+        }
+    }
+
+    marker.replaceWithText(juce::String(factoryPresetsVersion));
+    rescan();
 }
 
 void PresetLibrary::ensureStarterRig()

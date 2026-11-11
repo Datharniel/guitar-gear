@@ -87,7 +87,8 @@ void Rig::initialiseForNewInstance()
     loadGlobalSettings();
     processor.publishMidiSettings(midiSettings);
 
-    // A new instance starts on preset 0 from the library, or the built-in starter rig.
+    // The presets that come with the plugin, once; then preset 0 from the library, or the built-in starter rig.
+    library.installFactoryPresets();
     library.rescan();
     const int first = library.indexOfNumber(0) >= 0 ? library.indexOfNumber(0) : (library.size() > 0 ? 0 : -1);
     juce::String error;
@@ -250,6 +251,7 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
 {
     preset = newPreset;
     presetFile = file;
+    resolveSlotFiles();
 
     // The scene table first, so the audio thread switches with the new values.
     publishSceneTable();
@@ -592,6 +594,38 @@ Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
     return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery : spaceRecovery;
 }
 
+void Rig::resolveSlotFiles()
+{
+    // Slots that name a TONE3000 model: its file in the library, wherever this computer keeps it.
+    // Factory presets (and presets from another computer) carry only the ids, or a path from elsewhere.
+    for (auto kind : slotKinds)
+    {
+        for (int i = 0; i < slotCount(kind); ++i)
+        {
+            auto& slot = preset.slotFile((int) kind, i);
+            const int toneId = slot.toneId.getIntValue();
+            const int modelId = slot.modelId.getIntValue();
+
+            if (toneId <= 0 || modelId <= 0)
+                continue;
+
+            if (juce::File::isAbsolutePath(slot.path) && juce::File(slot.path).existsAsFile())
+                continue;
+
+            if (const auto local = tone3000Library.findModel(toneId, modelId))
+            {
+                slot.path = local->getFullPathName();
+                continue;
+            }
+
+            // Not here yet: a path in the library that does not exist, so the slot shows as missing and downloads.
+            if (! juce::File::isAbsolutePath(slot.path))
+                slot.path = tone3000Library.getRoot().getChildFile(juce::String(toneId) + " (not downloaded yet)")
+                                .getChildFile(juce::String(modelId)).getFullPathName();
+        }
+    }
+}
+
 void Rig::recoverMissingModels()
 {
     // Anything still running belongs to the previous preset.
@@ -622,6 +656,7 @@ void Rig::recoverMissingModels()
             if (const auto local = tone3000Library.findModel(toneId, modelId))
             {
                 engine.requestLoad(kind, i, *local);
+                preset.slotFile((int) kind, i).path = local->getFullPathName(); // the same model: not a change to save
                 continue;
             }
 
@@ -641,6 +676,7 @@ void Rig::recoverMissingModels()
                 {
                     r = {};
                     processor.getEngine().requestLoad(kind, i, result.value->file);
+                    preset.slotFile((int) kind, i).path = result.value->file.getFullPathName(); // the same model: not a change to save
                     return;
                 }
 

@@ -240,8 +240,8 @@ TEST_CASE("Program Change can select presets by number", "[scenes][preset][midi]
     juce::String error;
 
     auto second = dsg::Preset::starterRig();
-    second.name = "Number One";
-    second.number = 1;
+    second.name = "Number Forty-Two";
+    second.number = 42; // clear of the factory presets (0 to 5)
     auto& library = r.getLibrary();
     const auto file = library.fileForNewPreset(second.name);
     REQUIRE(library.save(second, file, error));
@@ -251,10 +251,10 @@ TEST_CASE("Program Change can select presets by number", "[scenes][preset][midi]
     r.setMidiSettings(settings);
     rig.processor.updateFromEngine();
 
-    const auto pc = juce::MidiMessage::programChange(1, 1);
+    const auto pc = juce::MidiMessage::programChange(1, 42);
     rig.block(&pc);
     rig.processor.updateFromEngine();
-    REQUIRE(r.getPreset().name == "Number One");
+    REQUIRE(r.getPreset().name == "Number Forty-Two");
 
     settings.programChangeSelectsPresets = false;
     r.setMidiSettings(settings);
@@ -451,6 +451,19 @@ TEST_CASE("TONE3000 models: the preset keeps their ids, and finds them again in 
     REQUIRE(status.state == dsg::Engine::SlotStatus::State::loaded);
     REQUIRE(status.file == *stored);
     REQUIRE(r.getRecovery(dsg::SlotKind::amp, 0).state == dsg::Rig::Recovery::State::none);
+
+    // Ids only, no path (factory presets, presets from another computer): found in the library, and not "modified".
+    saved->amps[0].path = {};
+    r.loadPreset(*saved, {});
+    waitForLoads(rig);
+    REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).file == *stored);
+    REQUIRE_FALSE(r.isModified());
+
+    // Ids of a model this computer does not have: the slot shows as missing (and downloads when signed in).
+    saved->amps[0] = { {}, "777777", "888888" };
+    r.loadPreset(*saved, {});
+    waitForLoads(rig);
+    REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == dsg::Engine::SlotStatus::State::missing);
 
     library.getRoot().deleteRecursively();
 }

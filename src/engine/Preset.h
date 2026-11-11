@@ -114,6 +114,13 @@ public:
     /** Creates the folder and, if it has no presets, writes the starter rig. */
     void ensureStarterRig();
 
+    /**
+        Writes the factory presets (FactoryPresets.h) that are not in the folder yet, once per
+        factory version (a hidden marker file remembers it): a preset deleted on purpose stays
+        deleted, and a preset of the same name is never overwritten.
+    */
+    void installFactoryPresets();
+
 private:
     struct Entry
     {

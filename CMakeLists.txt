@@ -125,6 +125,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/AmpStage.cpp
     src/engine/CapturePedal.cpp
     src/engine/Engine.cpp
+    src/engine/FactoryPresets.cpp
     src/engine/MidiMapping.cpp
     src/engine/MidiMonitor.cpp
     src/engine/PedalCatalog.cpp

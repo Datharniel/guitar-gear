@@ -23,6 +23,7 @@ For the lowest latency, use the VST3 inside a DAW with your interface's ASIO dri
 Presets, settings and downloaded tones live in `%APPDATA%\DsGuitarGear` (paste that into the Explorer address bar).
 
 - **TONE3000**: open the TONE3000 page and sign in with your own free TONE3000 account to browse and download amps, cabs, pedals and spaces.
+- **Factory presets** (Modern Metal 8- and 6-String, Classic Rock, Hard Rock, Blues) are in the preset list from the first launch. Sign in to TONE3000 first: their amps and cabs then download by themselves the first time you load each preset.
 - **Presets from a friend**: copy the `.dsgpreset` files into `%APPDATA%\DsGuitarGear\Presets`.
   - Amps and cabs that came from TONE3000 download again by themselves when you are signed in.
   - Files the preset's author loaded from their own disk show as missing. Load your own files into those slots.
