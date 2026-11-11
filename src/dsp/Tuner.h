@@ -64,8 +64,8 @@ public:
 
     void prepare(double sampleRate);
 
-    /** How many of the most recent samples detect() needs. */
-    int getRequiredSamples() const noexcept { return windowSize + maxLag; }
+    /** How many of the most recent samples detect() needs (lags run up to maxLag + 1, for the sub-sample refinement). */
+    int getRequiredSamples() const noexcept { return windowSize + maxLag + 1; }
 
     /** `samples` must hold getRequiredSamples() values, oldest first. */
     Result detect(const float* samples);

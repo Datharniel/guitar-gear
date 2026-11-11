@@ -88,9 +88,10 @@ bool AuthFlow::begin(const Request& request, std::function<void(Outcome)> done)
     startTimer(timeoutMinutes * 60 * 1000);
 
     juce::StringArray described;
+    const auto parameters = parametersFor(request); // a local: looping over a temporary's keys would read freed memory
 
-    for (const auto& key : parametersFor(request).getAllKeys())
-        described.add(key + "=" + parametersFor(request)[key]);
+    for (const auto& key : parameters.getAllKeys())
+        described.add(key + "=" + parameters[key]);
 
     log("Started (" + described.joinIntoString(" ") + "), waiting on " + redirectUri);
 
