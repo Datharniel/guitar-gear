@@ -25,6 +25,12 @@ set(DSG_VERSION           "0.1.0")
 
 project(DsGuitarGear VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
 
+# Windows: no min/max macros from windows.h (they break std::min and std::max, in NAM's resampler too).
+# Empty, exactly as JUCE defines it, so the two definitions agree.
+if(WIN32)
+    add_compile_definitions(NOMINMAX=)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

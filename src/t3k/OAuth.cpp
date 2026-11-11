@@ -1,4 +1,8 @@
-#include <Security/Security.h> // before JUCE: MacTypes' Point would clash otherwise
+#if defined(__APPLE__)
+ #include <Security/Security.h> // before JUCE: MacTypes' Point would clash otherwise
+#else
+ #include <random>
+#endif
 
 #include "t3k/OAuth.h"
 
@@ -13,8 +17,17 @@ juce::String randomUrlSafeString(size_t numBytes)
 {
     juce::MemoryBlock bytes(numBytes);
 
+#if defined(__APPLE__)
     if (SecRandomCopyBytes(kSecRandomDefault, numBytes, bytes.getData()) != errSecSuccess)
         arc4random_buf(bytes.getData(), numBytes); // also cryptographic on macOS
+#else
+    // Windows: MSVC's random_device uses rand_s, a cryptographically secure generator.
+    std::random_device device;
+    auto* data = static_cast<unsigned char*>(bytes.getData());
+
+    for (size_t i = 0; i < numBytes; ++i)
+        data[i] = static_cast<unsigned char>(device() & 0xff);
+#endif
 
     return base64Url(bytes.getData(), bytes.getSize());
 }
