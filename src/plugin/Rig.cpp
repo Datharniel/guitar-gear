@@ -10,6 +10,18 @@
 namespace dsg
 {
 
+namespace
+{
+/** Every slot a preset has files for: four amps, four cabs, and the Copycat pedal's capture. */
+constexpr SlotKind slotKinds[] { SlotKind::amp, SlotKind::cab, SlotKind::pedal };
+static_assert((int) SlotKind::amp == 0 && (int) SlotKind::cab == 1 && (int) SlotKind::pedal == 2, "Preset::slotFile() relies on this order");
+
+int slotCount(SlotKind kind)
+{
+    return kind == SlotKind::pedal ? 1 : Preset::numSlots;
+}
+} // namespace
+
 const juce::Identifier Rig::stateType { "Rig" };
 
 namespace
@@ -179,6 +191,7 @@ void Rig::requestSlots()
         add("cab", i, preset.cabs[(size_t) i]);
     }
 
+    add("pedal", 0, preset.capture);
     processor.getEngine().restoreSlots(slots);
 }
 
@@ -283,13 +296,13 @@ void Rig::captureLive(int scene)
     auto& engine = processor.getEngine();
     preset.pedalboard = engine.getBoardLayout().toVar();
 
-    for (int i = 0; i < Preset::numSlots; ++i)
+    for (auto kind : slotKinds)
     {
-        for (auto kind : { SlotKind::amp, SlotKind::cab })
+        for (int i = 0; i < slotCount(kind); ++i)
         {
             const auto status = engine.getSlotStatus(kind, i);
             const auto file = status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
-            auto& slot = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+            auto& slot = preset.slotFile((int) kind, i);
 
             if (file.getFullPathName() != slot.path)
             {
@@ -408,13 +421,13 @@ bool Rig::slotsDiffer() const
 {
     auto& engine = processor.getEngine();
 
-    for (int i = 0; i < Preset::numSlots; ++i)
+    for (auto kind : slotKinds)
     {
-        for (auto kind : { SlotKind::amp, SlotKind::cab })
+        for (int i = 0; i < slotCount(kind); ++i)
         {
             const auto status = engine.getSlotStatus(kind, i);
             const auto file = status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
-            const auto& slot = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+            const auto& slot = preset.slotFile((int) kind, i);
 
             if ((file == juce::File() ? juce::String() : file.getFullPathName()) != slot.path)
                 return true;
@@ -574,7 +587,7 @@ t3k::Service& Rig::getTone3000()
 
 Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
 {
-    return (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) slot];
+    return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : captureRecovery;
 }
 
 void Rig::recoverMissingModels()
@@ -583,23 +596,24 @@ void Rig::recoverMissingModels()
     ++*recoveryGeneration;
     ampRecovery = {};
     cabRecovery = {};
+    captureRecovery = {};
     recoveryChanged = true;
 
     auto& engine = processor.getEngine();
 
-    for (auto kind : { SlotKind::amp, SlotKind::cab })
+    for (auto kind : slotKinds)
     {
-        for (int i = 0; i < Preset::numSlots; ++i)
+        for (int i = 0; i < slotCount(kind); ++i)
         {
             const auto status = engine.getSlotStatus(kind, i);
-            const auto& stored = (kind == SlotKind::amp ? preset.amps : preset.cabs)[(size_t) i];
+            const auto& stored = preset.slotFile((int) kind, i);
             const int toneId = stored.toneId.getIntValue();
             const int modelId = stored.modelId.getIntValue();
 
             if (status.state != Engine::SlotStatus::State::missing || toneId <= 0 || modelId <= 0)
                 continue;
 
-            auto& recovery = (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) i];
+            auto& recovery = recoveryFor(kind, i);
 
             // Moved inside the library (its folder was renamed): no download needed.
             if (const auto local = tone3000Library.findModel(toneId, modelId))
@@ -617,7 +631,7 @@ void Rig::recoverMissingModels()
                 if (const auto alive = token.lock(); alive == nullptr || *alive != expected)
                     return;
 
-                auto& r = (kind == SlotKind::amp ? ampRecovery : cabRecovery)[(size_t) i];
+                auto& r = recoveryFor(kind, i);
                 recoveryChanged = true;
 
                 if (result.ok())

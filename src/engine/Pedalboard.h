@@ -125,6 +125,12 @@ public:
     /** For tests: the pedal instance of a type. */
     Pedal& pedal(PedalType type) noexcept { return *pedals[(size_t) type]; }
 
+    /** The Copycat's model (see Pedal::installCapture and the related calls). */
+    NamModel* installCapture(NamModel* model) noexcept { return pedals[(size_t) PedalType::capture]->installCapture(model); }
+    NamModel* popCaptureDisposal() noexcept { return pedals[(size_t) PedalType::capture]->popCaptureDisposal(); }
+    NamModel* getCapture() const noexcept { return pedals[(size_t) PedalType::capture]->getCapture(); }
+    bool takeCaptureFailed() noexcept { return pedals[(size_t) PedalType::capture]->takeCaptureFailed(); }
+
 private:
     struct State
     {

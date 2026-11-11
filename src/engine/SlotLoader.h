@@ -20,7 +20,8 @@ namespace dsg
 enum class SlotKind
 {
     amp,
-    cab
+    cab,
+    pedal // the Copycat pedal's NAM capture (slot 0 only)
 };
 
 /**
@@ -48,7 +49,7 @@ public:
     {
         SlotKind kind = SlotKind::amp;
         int slot = 0;
-        NamModel* amp = nullptr;   // owned by whoever pops it
+        NamModel* amp = nullptr;   // owned by whoever pops it (amp and pedal captures)
         CabImpulse* cab = nullptr; // owned by whoever pops it
         bool clear = false;
         double sampleRate = 0.0;   // rate the item was prepared for

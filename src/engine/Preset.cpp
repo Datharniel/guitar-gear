@@ -107,6 +107,9 @@ juce::String Preset::toJson() const
 
     root->setProperty("amps", ampArray);
     root->setProperty("cabs", cabArray);
+
+    if (! capture.isEmpty())
+        root->setProperty("capture", slotToVar(capture));
     root->setProperty("pedalboard", pedalboard.isVoid() ? juce::var(juce::Array<juce::var>()) : pedalboard);
 
     return juce::JSON::toString(juce::var(root.release()), false);
@@ -166,6 +169,9 @@ PresetParseResult Preset::fromJson(const juce::String& json)
 
     readSlots(root.getProperty("amps", {}), preset.amps);
     readSlots(root.getProperty("cabs", {}), preset.cabs);
+
+    if (root.hasProperty("capture"))
+        preset.capture = slotFromVar(root.getProperty("capture", {}));
 
     result.preset = std::move(preset);
     return result;

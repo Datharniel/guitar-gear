@@ -180,7 +180,7 @@ void SlotLoader::load(const Request& request, double sampleRate, int maxBlockSiz
         return;
     }
 
-    if (request.kind == SlotKind::amp)
+    if (request.kind != SlotKind::cab)
     {
         auto result = NamModel::load(request.file, sampleRate, maxBlockSize);
 

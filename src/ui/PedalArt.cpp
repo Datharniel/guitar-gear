@@ -567,6 +567,21 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
                 stroke(arc(a, { 0.3f, 0.6f }, 0.34f + 0.16f * (float) k, 0.4f + 0.16f * (float) k, -0.35f * pi, 0.05f * pi), 0.8f - 0.12f * (float) k);
             break;
 
+        case PedalIcon::copycat:
+            // A cat and its copy: two heads, the second one fainter.
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto half = k == 0 ? a.withWidth(a.getWidth() * 0.5f) : a.withTrimmedLeft(a.getWidth() * 0.5f);
+                const auto head = half.withSizeKeepingCentre(half.getWidth() * 0.9f, half.getWidth() * 0.9f);
+                const float weight = k == 0 ? 0.75f : 0.5f;
+                brush(g, line(head, { 0.2f, 0.5f }, { 0.24f, 0.1f }, 0.05f), w * weight, ink, paint, random, false);
+                brush(g, line(head, { 0.24f, 0.12f }, { 0.44f, 0.3f }, -0.05f), w * weight, ink, paint, random, false);
+                brush(g, line(head, { 0.8f, 0.5f }, { 0.76f, 0.1f }, -0.05f), w * weight, ink, paint, random, false);
+                brush(g, line(head, { 0.76f, 0.12f }, { 0.56f, 0.3f }, 0.05f), w * weight, ink, paint, random, false);
+                brush(g, arc(head, { 0.5f, 0.52f }, 0.33f, 0.36f, 0.95f * pi, 0.05f * pi), w * weight, ink, paint, random, false);
+            }
+            break;
+
         case PedalIcon::tiptoe:
             for (int k = 0; k < 3; ++k)
             {

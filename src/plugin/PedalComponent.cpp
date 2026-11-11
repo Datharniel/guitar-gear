@@ -1,6 +1,7 @@
 #include "plugin/PedalComponent.h"
 
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
@@ -42,11 +43,136 @@ void PedalComponent::refresh()
     if (const auto* on = processor.getParameters().getRawParameterValue(descriptor.onId))
         values.push_back(on->load());
 
-    if (values != lastValues)
+    const auto screen = type == PedalType::capture ? captureScreen() : Screen {};
+
+    if (values != lastValues || ! (screen == lastScreen))
     {
         lastValues = values;
+        lastScreen = screen;
         repaint();
     }
+}
+
+//==============================================================================
+PedalComponent::Screen PedalComponent::captureScreen() const
+{
+    using State = Engine::SlotStatus::State;
+    const auto status = processor.getEngine().getSlotStatus(SlotKind::pedal, 0);
+    const auto recovery = processor.getRig().getRecovery(SlotKind::pedal, 0);
+
+    // The model's name from the file: "382641 EVH 5153S Red.nam" -> "EVH 5153S Red" (TONE3000 files start with the model id).
+    const auto nameOf = [](const juce::File& file)
+    {
+        auto name = file.getFileNameWithoutExtension();
+        const auto first = name.upToFirstOccurrenceOf(" ", false, false);
+
+        if (first.containsOnly("0123456789") && first.isNotEmpty() && name.length() > first.length() + 1)
+            name = name.fromFirstOccurrenceOf(" ", false, false);
+
+        return name;
+    };
+
+    if (recovery.state == Rig::Recovery::State::downloading)
+        return { "DOWNLOADING", nameOf(status.file), 1 };
+
+    switch (status.state)
+    {
+        case State::loading: return { "LOADING", nameOf(status.pendingFile), 1 };
+        case State::loaded: return { nameOf(status.file), status.error.isNotEmpty() ? status.error : status.detail, 0 };
+        case State::missing: return { "MISSING", nameOf(status.file), 2 };
+        case State::failed: return { "CAN'T LOAD", status.error, 2 };
+        case State::empty: break;
+    }
+
+    return { "NO CAPTURE", "Click here or drop a .nam", 3 };
+}
+
+juce::Rectangle<float> PedalComponent::screenArea() const
+{
+    // Under the two knobs, above the icon.
+    const auto face = ui::pedalFace(pedalArea());
+    return { face.getX() + face.getWidth() * 0.12f, face.getY() + face.getHeight() * 0.355f, face.getWidth() * 0.76f, face.getHeight() * 0.13f };
+}
+
+void PedalComponent::paintScreen(juce::Graphics& g)
+{
+    const auto area = screenArea();
+    const float corner = area.getHeight() * 0.12f;
+
+    // A bezel set into the enclosure, and the glass.
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.0f, 1.0f), corner + 3.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3540), area.getX(), area.getY() - 3.0f, juce::Colour(0xff121014), area.getX(),
+                                           area.getBottom() + 3.0f, false));
+    g.fillRoundedRectangle(area.expanded(2.0f), corner + 2.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0a0709), area.getX(), area.getY(), juce::Colour(0xff160d13), area.getX(), area.getBottom(), false));
+    g.fillRoundedRectangle(area, corner);
+
+    // Faint pixel rows, like an LCD.
+    g.setColour(juce::Colours::white.withAlpha(0.025f));
+
+    for (float y = area.getY() + 2.0f; y < area.getBottom() - 1.0f; y += 2.0f)
+        g.fillRect(area.getX() + 2.0f, y, area.getWidth() - 4.0f, 0.6f);
+
+    const auto screen = lastScreen;
+    const juce::Colour pink(0xffff4fa6), amber(0xffffc23d), red(0xffff5a5a);
+    const auto colour = screen.tone == 1 ? amber : screen.tone == 2 ? red : pink;
+    auto inner = area.reduced(area.getHeight() * 0.18f, area.getHeight() * 0.1f);
+    const auto top = inner.removeFromTop(inner.getHeight() * 0.62f);
+
+    // The name, glowing.
+    const auto nameFont = ui::font(top.getHeight() * 0.74f, ui::Weight::bold, 0.04f);
+    g.setFont(nameFont);
+
+    for (const float spread : { 1.6f, 0.8f })
+    {
+        g.setColour(colour.withAlpha(screen.tone == 3 ? 0.06f : 0.16f));
+        g.drawFittedText(screen.text, top.translated(spread, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText(screen.text, top.translated(-spread, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+    }
+
+    g.setColour(screen.tone == 3 ? colour.withAlpha(0.45f) : colour);
+    g.drawFittedText(screen.text, top.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+
+    g.setColour(colour.withAlpha(0.55f));
+    g.setFont(ui::font(inner.getHeight() * 0.72f, ui::Weight::medium));
+    g.drawFittedText(screen.detail, inner.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+
+    // The glass catches the light; a pink edge while a file is dragged over.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.07f), area.getX(), area.getY(), juce::Colours::white.withAlpha(0.0f),
+                                           area.getX(), area.getCentreY(), false));
+    g.fillRoundedRectangle(area.withHeight(area.getHeight() * 0.5f), corner);
+
+    if (dropHover)
+    {
+        g.setColour(pink);
+        g.drawRoundedRectangle(area.expanded(2.0f), corner + 2.0f, 2.0f);
+    }
+}
+
+bool PedalComponent::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return type == PedalType::capture && files.size() == 1 && files[0].endsWithIgnoreCase(".nam");
+}
+
+void PedalComponent::fileDragEnter(const juce::StringArray&, int, int)
+{
+    dropHover = true;
+    repaint();
+}
+
+void PedalComponent::fileDragExit(const juce::StringArray&)
+{
+    dropHover = false;
+    repaint();
+}
+
+void PedalComponent::filesDropped(const juce::StringArray& files, int, int)
+{
+    dropHover = false;
+    processor.getEngine().requestLoad(SlotKind::pedal, 0, juce::File(files[0]));
+    refresh();
+    repaint();
 }
 
 juce::Rectangle<float> PedalComponent::pedalArea() const
@@ -58,6 +184,9 @@ juce::Rectangle<float> PedalComponent::pedalArea() const
 void PedalComponent::paint(juce::Graphics& g)
 {
     ui::drawPedal(g, pedalArea(), currentLook());
+
+    if (type == PedalType::capture)
+        paintScreen(g);
 
     if (bubble.isNotEmpty())
     {
@@ -123,7 +252,9 @@ juce::RangedAudioParameter* PedalComponent::parameterFor(Hit hit) const
 void PedalComponent::mouseMove(const juce::MouseEvent& e)
 {
     const auto hit = findPart(e.position);
-    setMouseCursor(hit.part == Part::none ? juce::MouseCursor::NormalCursor
+    const bool onScreen = type == PedalType::capture && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position);
+    setMouseCursor(onScreen ? juce::MouseCursor::PointingHandCursor
+                   : hit.part == Part::none ? juce::MouseCursor::NormalCursor
                    : hit.part == Part::knob || hit.part == Part::slider || hit.part == Part::treadle ? juce::MouseCursor::UpDownResizeCursor
                                                                                                        : juce::MouseCursor::PointingHandCursor);
 }
@@ -132,6 +263,14 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
 {
     const auto hit = findPart(e.position);
     auto* parameter = parameterFor(hit);
+
+    if (type == PedalType::capture && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position))
+    {
+        if (onCaptureMenu)
+            onCaptureMenu(*this);
+
+        return;
+    }
 
     if (e.mods.isPopupMenu())
     {

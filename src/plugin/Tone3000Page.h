@@ -46,8 +46,7 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
-private:
-    /** The type chosen at the top: it filters both Browse TONE3000 and the lists. */
+    /** What the browser and the lists show. */
     enum class Target
     {
         amp,    // amp only (no cab), NAM
@@ -57,6 +56,9 @@ private:
         space,
         all
     };
+
+private:
+    /** The type chosen at the top: it filters both Browse TONE3000 and the lists. */
 
     Target currentTarget() const;
 

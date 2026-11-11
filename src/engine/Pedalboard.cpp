@@ -19,7 +19,7 @@ BoardLayout BoardLayout::allPedals()
 {
     BoardLayout layout;
 
-    for (auto type : { PedalType::wah, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
+    for (auto type : { PedalType::wah, PedalType::capture, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
                        PedalType::overdrive, PedalType::boost, PedalType::gate })
         layout.place(type, PedalZone::pre, numPedalTypes);
 

@@ -20,8 +20,11 @@ class PluginProcessor;
     - stomp switch: click to switch the pedal on or off;
     - treadle (wah, volume): drag up (toe down) or down (heel down);
     - right-click a control: MIDI Learn for it; elsewhere: `onPedalMenu`.
+    - Copycat (NAM capture): a digital screen shows the capture's name; click
+      it for `onCaptureMenu`, or drop a .nam file on the pedal.
 */
-class PedalComponent final : public juce::Component
+class PedalComponent final : public juce::Component,
+                              public juce::FileDragAndDropTarget
 {
 public:
     PedalComponent(PluginProcessor& processor, PedalType type);
@@ -42,6 +45,14 @@ public:
 
     /** Right-click away from the controls (move, remove...). */
     std::function<void(PedalComponent&)> onPedalMenu;
+
+    /** Copycat: a click on its screen (load, find on TONE3000, clear). */
+    std::function<void(PedalComponent&)> onCaptureMenu;
+
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragEnter(const juce::StringArray&, int, int) override;
+    void fileDragExit(const juce::StringArray&) override;
+    void filesDropped(const juce::StringArray& files, int, int) override;
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -68,6 +79,18 @@ private:
     };
 
     ui::PedalLook currentLook() const;
+
+    /** Copycat: what its screen shows (the capture's name, or what is happening), and where the screen sits. */
+    struct Screen
+    {
+        juce::String text, detail;
+        int tone = 0; // 0 normal, 1 busy, 2 problem, 3 empty
+        bool operator==(const Screen&) const = default;
+    };
+
+    Screen captureScreen() const;
+    juce::Rectangle<float> screenArea() const;
+    void paintScreen(juce::Graphics& g);
     juce::Rectangle<float> pedalArea() const;
     Hit findPart(juce::Point<float> position) const;
     juce::RangedAudioParameter* parameterFor(Hit hit) const;
@@ -77,6 +100,8 @@ private:
     ui::PedalControls controls;
 
     std::vector<float> lastValues;
+    Screen lastScreen;
+    bool dropHover = false;
     Hit dragging;
     float dragStartValue = 0.0f;
     juce::String bubble; // value shown while dragging

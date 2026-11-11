@@ -62,7 +62,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
 
-    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post"))
+    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post") || page.startsWith("copycat"))
     {
         processor.getRig().loadPreset(dsg::Preset::starterRig(), {});
         processor.getRig().selectScene(2);
@@ -73,6 +73,16 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     processor.getEngine().requestLoad(dsg::SlotKind::amp, 0, examples.getChildFile("A2.nam"));
     processor.getEngine().requestLoad(dsg::SlotKind::amp, 1, examples.getChildFile("lstm.nam"));
     processor.getEngine().requestLoad(dsg::SlotKind::amp, 3, juce::File("/no/such/folder/Missing Capture.nam"));
+
+    // The Copycat pedal with a capture in it (the example amp capture stands in for a pedal).
+    if (page.startsWith("copycat"))
+    {
+        auto layout = processor.getRig().getBoardLayout();
+        layout.place(dsg::PedalType::capture, dsg::PedalZone::pre, 0);
+        processor.getRig().setBoardLayout(layout);
+        processor.getParameters().getParameter("cap_on")->setValueNotifyingHost(1.0f);
+        processor.getEngine().requestLoad(dsg::SlotKind::pedal, 0, examples.getChildFile("A2.nam"));
+    }
 #endif
 
     waitForLoads(processor);
@@ -122,7 +132,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         else
         {
             ours->showPage(Page::rig);
-            ours->showRigSection(name == "pre" || name == "pedals" ? Section::pre : name == "post" ? Section::post : name == "cab" ? Section::cab : Section::amp);
+            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" ? Section::pre : name == "post" ? Section::post : name == "cab" ? Section::cab : Section::amp);
         }
 
         // Let the editor read the parameters, as its timer would.
@@ -209,7 +219,7 @@ int main(int argc, char** argv)
     const juce::StringArray args(argv + 1, argc - 1);
 
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd, each with an optional "-light".
-    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd" }
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);

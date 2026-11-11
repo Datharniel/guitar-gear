@@ -301,17 +301,26 @@ void Tone3000Page::startBrowse(Target target)
     startFlow(request);
 }
 
+namespace
+{
+Tone3000Page::Target targetFor(SlotKind kind)
+{
+    return kind == SlotKind::amp ? Tone3000Page::Target::amp : kind == SlotKind::cab ? Tone3000Page::Target::cab : Tone3000Page::Target::pedal;
+}
+} // namespace
+
 void Tone3000Page::browseFor(SlotKind kind, int slot)
 {
     pendingSlot = std::make_pair(kind, slot);
-    browseTarget.setSelectedItemIndex(kind == SlotKind::amp ? 0 : 2); // also filters the lists
+    browseTarget.setSelectedItemIndex((int) targetFor(kind), juce::dontSendNotification);
+    reloadList(false); // the lists show the same kind
     withIntroduction([this, kind]
     {
         // An amp slot takes both amps and amps with a cab.
         t3k::AuthFlow::Request request;
         request.kind = t3k::AuthFlow::Request::Kind::selectTone;
-        request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(Target::cab);
-        request.format = formatFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+        request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(targetFor(kind));
+        request.format = formatFor(targetFor(kind));
         startFlow(request);
     });
 }
@@ -322,8 +331,8 @@ void Tone3000Page::findReplacement(SlotKind kind, int slot, int toneId)
     t3k::AuthFlow::Request request;
     request.kind = t3k::AuthFlow::Request::Kind::loadTone;
     request.toneId = toneId;
-    request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(Target::cab);
-    request.format = formatFor(kind == SlotKind::amp ? Target::amp : Target::cab);
+    request.gears = kind == SlotKind::amp ? juce::String("amp_amp-cab") : gearsFor(targetFor(kind));
+    request.format = formatFor(targetFor(kind));
     withIntroduction([this, request] { startFlow(request); });
 }
 
@@ -577,6 +586,14 @@ void Tone3000Page::fillLoadTargets()
     const auto& tone = detail->tone;
     const bool ampCapture = tone.format == "nam" && (tone.gear == Gear::amp || tone.gear == Gear::ampCab);
     const bool cabIr = tone.format == "ir" && tone.gear != Gear::space;
+    const bool pedalCapture = tone.format == "nam" && tone.gear == Gear::pedal;
+
+    if (pedalCapture)
+    {
+        loadInto.addItem("Copycat pedal (NAM Capture)", 1);
+        loadInto.setSelectedItemIndex(0, juce::dontSendNotification);
+        return;
+    }
 
     if (ampCapture || cabIr)
     {
@@ -630,9 +647,8 @@ void Tone3000Page::updateDetail()
     if (has && loadInto.getNumItems() == 0)
     {
         const auto gear = detail->tone.gear;
-        setMessage(gear == Gear::pedal  ? "Pedal captures load into the NAM Capture pedal, which arrives in milestone 7."
-                   : gear == Gear::space ? "Spaces load into the Space pedal, which arrives later in this milestone."
-                                         : "This plugin cannot load this kind of tone.",
+        setMessage(gear == Gear::space ? "Spaces load into the Space pedal, which arrives later in this milestone."
+                                       : "This plugin cannot load this kind of tone.",
                    true);
     }
 
@@ -646,12 +662,13 @@ void Tone3000Page::downloadAndLoad()
 
     const auto tone = detail->tone;
     const auto model = detail->models[models.getSelectedItemIndex()];
-    const bool amp = tone.format == "nam";
+    const bool pedal = tone.format == "nam" && tone.gear == Gear::pedal;
+    const bool amp = tone.format == "nam" && ! pedal;
     const int slot = loadInto.getSelectedItemIndex();
     load.setEnabled(false);
     setMessage("Downloading " + model.name + "...");
 
-    service->download(tone, model, [safe = juce::Component::SafePointer<Tone3000Page>(this), tone, amp, slot](t3k::Result<t3k::Service::Fetched> result)
+    service->download(tone, model, [safe = juce::Component::SafePointer<Tone3000Page>(this), tone, amp, pedal, slot](t3k::Result<t3k::Service::Fetched> result)
     {
         if (safe == nullptr)
             return;
@@ -665,7 +682,7 @@ void Tone3000Page::downloadAndLoad()
         }
 
         auto& p = safe->processor;
-        p.getEngine().requestLoad(amp ? SlotKind::amp : SlotKind::cab, slot, result.value->file);
+        p.getEngine().requestLoad(pedal ? SlotKind::pedal : amp ? SlotKind::amp : SlotKind::cab, pedal ? 0 : slot, result.value->file);
 
         // Hear it: select the slot in this scene.
         const auto setPlain = [&p](const char* id, float plain)
@@ -677,6 +694,24 @@ void Tone3000Page::downloadAndLoad()
                 parameter->endChangeGesture();
             }
         };
+
+        if (pedal)
+        {
+            // The Copycat goes on the board (before the amp) if it is not there yet, and on in this scene.
+            auto layout = p.getRig().getBoardLayout();
+
+            if (! layout.contains(PedalType::capture))
+            {
+                layout.place(PedalType::capture, PedalZone::pre, numPedalTypes);
+                p.getRig().setBoardLayout(layout);
+            }
+
+            setPlain(describe(PedalType::capture).onId, 1.0f);
+            safe->pendingSlot.reset();
+            safe->setMessage("Loaded \"" + tone.title + "\" into the Copycat pedal. Save the preset to keep it.");
+            p.bumpStatusVersion();
+            return;
+        }
 
         setPlain(amp ? params::id::ampSlot : params::id::cabSlot, (float) slot);
         juce::String text = "Loaded \"" + tone.title + "\" into " + (amp ? "amp" : "cab") + " slot " + params::slotNames[slot] + ".";

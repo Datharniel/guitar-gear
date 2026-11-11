@@ -33,10 +33,11 @@ enum class PedalType : int
     graphicEq,
     volume,
     octaver, // milestone 7; new types go at the end, never in between
-    pitchShifter
+    pitchShifter,
+    capture
 };
 
-inline constexpr int numPedalTypes = 19;
+inline constexpr int numPedalTypes = 20;
 
 enum class PedalZone
 {

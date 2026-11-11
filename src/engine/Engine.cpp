@@ -37,12 +37,13 @@ void Engine::prepare(double newSampleRate, int maxBlockSize)
 
     loader.drainInstalls([&](SlotLoader::Install& install)
     {
-        if (install.kind == SlotKind::amp)
+        if (install.kind == SlotKind::amp || install.kind == SlotKind::pedal)
         {
             if (install.amp != nullptr && ! sameRate(install.sampleRate, sampleRate))
                 install.amp->prepare(sampleRate, maxBlock);
 
-            delete amp.installModel(install.slot, install.clear ? nullptr : install.amp);
+            auto* model = install.clear ? nullptr : install.amp;
+            delete (install.kind == SlotKind::amp ? amp.installModel(install.slot, model) : pedalboard.installCapture(model));
         }
         else if (install.clear)
         {
@@ -63,6 +64,9 @@ void Engine::prepare(double newSampleRate, int maxBlockSize)
         if (auto* model = amp.getModel(slot))
             model->prepare(sampleRate, maxBlock);
 
+    if (auto* model = pedalboard.getCapture())
+        model->prepare(sampleRate, maxBlock);
+
     amp.prepare(sampleRate, maxBlock);
 
     while (auto* finished = amp.popDisposal())
@@ -70,6 +74,9 @@ void Engine::prepare(double newSampleRate, int maxBlockSize)
 
     cab.prepare(sampleRate, maxBlock);
     pedalboard.prepare(sampleRate, maxBlock);
+
+    while (auto* finished = pedalboard.popCaptureDisposal())
+        delete finished;
     cleanInput.assign((size_t) maxBlock, 0.0f);
     rightScratch.assign((size_t) maxBlock, 0.0f);
     gate.prepare(sampleRate);
@@ -128,6 +135,25 @@ void Engine::applyInstall(SlotLoader::Install& install) noexcept
         }
 
         loader.dispose(amp.installModel(install.slot, install.amp));
+        return;
+    }
+
+    if (install.kind == SlotKind::pedal)
+    {
+        if (install.clear)
+        {
+            loader.dispose(pedalboard.installCapture(nullptr));
+            return;
+        }
+
+        if (! sameRate(install.sampleRate, sampleRate))
+        {
+            staleCapture.store(true, std::memory_order_relaxed);
+            loader.dispose(install.amp);
+            return;
+        }
+
+        loader.dispose(pedalboard.installCapture(install.amp));
         return;
     }
 
@@ -210,6 +236,9 @@ void Engine::process(float* left, float* right, int numSamples, const Settings& 
 
     while (auto* finished = amp.popDisposal())
         loader.dispose(finished);
+
+    while (auto* finished = pedalboard.popCaptureDisposal())
+        loader.dispose(finished);
 }
 
 void Engine::resetAfterFault() noexcept
@@ -223,13 +252,13 @@ void Engine::resetAfterFault() noexcept
 //==============================================================================
 Engine::SlotStatus& Engine::statusFor(SlotKind kind, int slot) noexcept
 {
-    return kind == SlotKind::amp ? ampStatus[(size_t) slot] : cabStatus[(size_t) slot];
+    return (kind == SlotKind::amp ? ampStatus : kind == SlotKind::cab ? cabStatus : pedalStatus)[(size_t) slot];
 }
 
 Engine::SlotStatus Engine::getSlotStatus(SlotKind kind, int slot) const
 {
     const std::lock_guard<std::mutex> lock(statusMutex);
-    return kind == SlotKind::amp ? ampStatus[(size_t) slot] : cabStatus[(size_t) slot];
+    return (kind == SlotKind::amp ? ampStatus : kind == SlotKind::cab ? cabStatus : pedalStatus)[(size_t) slot];
 }
 
 void Engine::requestLoad(SlotKind kind, int slot, const juce::File& file)
@@ -283,6 +312,23 @@ bool Engine::update()
     const unsigned staleAmps = staleAmpSlots.exchange(0u, std::memory_order_relaxed);
     const unsigned staleCabs = staleCabSlots.exchange(0u, std::memory_order_relaxed);
     const unsigned failedAmps = amp.takeFailedSlots();
+    const bool captureFailed = pedalboard.takeCaptureFailed();
+
+    if (staleCapture.exchange(false, std::memory_order_relaxed) || captureFailed)
+    {
+        const auto file = getSlotStatus(SlotKind::pedal, 0).file;
+
+        if (file.existsAsFile())
+            requestLoad(SlotKind::pedal, 0, file);
+
+        if (captureFailed)
+        {
+            const std::lock_guard<std::mutex> lock(statusMutex);
+            pedalStatus[0].error = "The capture produced invalid audio and was reloaded.";
+        }
+
+        changed = true;
+    }
 
     for (int slot = 0; slot < numSlots; ++slot)
     {
@@ -344,12 +390,14 @@ juce::ValueTree Engine::saveSlots() const
         add("cab", i, cabStatus[(size_t) i]);
     }
 
+    add("pedal", 0, pedalStatus[0]);
+
     return tree;
 }
 
 void Engine::restoreSlots(const juce::ValueTree& slotsTree)
 {
-    std::array<juce::File, numSlots> amps, cabs;
+    std::array<juce::File, numSlots> amps, cabs, pedals;
 
     for (const auto& child : slotsTree)
     {
@@ -363,7 +411,7 @@ void Engine::restoreSlots(const juce::ValueTree& slotsTree)
         if (index < 0 || index >= numSlots || ! juce::File::isAbsolutePath(path))
             continue;
 
-        (kind == "amp" ? amps : cabs)[(size_t) index] = juce::File(path);
+        (kind == "amp" ? amps : kind == "pedal" ? pedals : cabs)[(size_t) index] = juce::File(path);
     }
 
     const auto restore = [this](SlotKind kind, int slot, const juce::File& file)
@@ -402,6 +450,8 @@ void Engine::restoreSlots(const juce::ValueTree& slotsTree)
         restore(SlotKind::amp, i, amps[(size_t) i]);
         restore(SlotKind::cab, i, cabs[(size_t) i]);
     }
+
+    restore(SlotKind::pedal, 0, pedals[0]);
 }
 
 } // namespace dsg

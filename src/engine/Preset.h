@@ -49,6 +49,11 @@ struct Preset
     std::map<juce::String, float> values; // preset-scope parameters
     std::array<Scene, numScenes> scenes;
     std::array<SlotFile, numSlots> amps, cabs;
+    SlotFile capture; // the Copycat pedal's NAM capture
+
+    /** The file of a slot: amps and cabs by index, the Copycat's capture for SlotKind::pedal (index 0). */
+    SlotFile& slotFile(int kind, int index) { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : capture; }
+    const SlotFile& slotFile(int kind, int index) const { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : capture; }
     double tempoBpm = 120.0;
     juce::var pedalboard; // pedal structure (BoardLayout::toVar); anything else means the default board
 

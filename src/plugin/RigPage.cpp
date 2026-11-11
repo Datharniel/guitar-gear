@@ -61,6 +61,7 @@ void PedalShelf::rebuild()
     for (auto t : shownLayout.zone(zone))
     {
         auto pedal = std::make_unique<PedalComponent>(processor, (PedalType) t);
+        pedal->onCaptureMenu = [this](PedalComponent& p) { showCaptureMenu(p); };
         pedal->onPedalMenu = [this](PedalComponent& p)
         {
             juce::PopupMenu menu;
@@ -68,10 +69,23 @@ void PedalShelf::rebuild()
             menu.addSectionHeader(juce::String(describe(type).displayName) + "  (" + describe(type).typeName + ")");
             menu.addItem(1, zone == PedalZone::pre ? "Move after the cab" : "Move before the amp");
             menu.addItem(2, "Remove from the pedalboard");
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&p), [safe = juce::Component::SafePointer<PedalShelf>(this), type](int r)
+
+            if (type == PedalType::capture)
+                menu.addItem(3, "Capture...");
+
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&p), [safe = juce::Component::SafePointer<PedalShelf>(this), type,
+                                                                                    pedalSafe = juce::Component::SafePointer<PedalComponent>(&p)](int r)
             {
                 if (safe == nullptr || r == 0)
                     return;
+
+                if (r == 3)
+                {
+                    if (pedalSafe != nullptr)
+                        safe->showCaptureMenu(*pedalSafe);
+
+                    return;
+                }
 
                 auto layout = safe->processor.getRig().getBoardLayout();
 
@@ -90,6 +104,52 @@ void PedalShelf::rebuild()
     built = true;
     resized();
     repaint();
+}
+
+void PedalShelf::showCaptureMenu(PedalComponent& pedal)
+{
+    const auto status = processor.getEngine().getSlotStatus(SlotKind::pedal, 0);
+    const auto recovery = processor.getRig().getRecovery(SlotKind::pedal, 0);
+    const bool hasCapture = status.state != Engine::SlotStatus::State::empty;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Copycat: NAM capture of a pedal");
+    menu.addItem(1, "Load a capture file (.nam)...");
+    menu.addItem(2, "Find a pedal capture on TONE3000...");
+
+    if (recovery.state == Rig::Recovery::State::needsReplacement)
+        menu.addItem(3, "Find a replacement on TONE3000...");
+
+    menu.addItem(4, "Clear the capture", hasCapture);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pedal), [safe = juce::Component::SafePointer<PedalShelf>(this), recovery](int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+
+        auto& engine = safe->processor.getEngine();
+
+        if (r == 1)
+        {
+            safe->chooser = std::make_unique<juce::FileChooser>("Load a NAM capture of a pedal", juce::File(), "*.nam");
+            safe->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                       [safe](const juce::FileChooser& picked)
+            {
+                if (safe != nullptr && picked.getResult().existsAsFile())
+                    safe->processor.getEngine().requestLoad(SlotKind::pedal, 0, picked.getResult());
+            });
+        }
+        else if ((r == 2 || r == 3) && safe->onTone3000)
+        {
+            safe->onTone3000(SlotKind::pedal, 0, r == 3 ? recovery.toneId : 0);
+        }
+        else if (r == 4)
+        {
+            engine.requestLoad(SlotKind::pedal, 0, {});
+        }
+
+        safe->refresh();
+    });
 }
 
 void PedalShelf::refresh()
@@ -311,7 +371,7 @@ RigPage::RigPage(PluginProcessor& processorToUse)
 {
     chain.onSelect = [this](ChainStrip::Section section, std::optional<PedalType> pedal) { show(section, pedal); };
 
-    amp.onTone3000 = cab.onTone3000 = [this](SlotKind k, int s, int t)
+    amp.onTone3000 = cab.onTone3000 = pre.onTone3000 = post.onTone3000 = [this](SlotKind k, int s, int t)
     {
         if (onTone3000)
             onTone3000(k, s, t);

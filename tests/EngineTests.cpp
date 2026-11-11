@@ -2,6 +2,7 @@
 
 #include "engine/AmpStage.h"
 #include "engine/Engine.h"
+#include "engine/Preset.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 
@@ -421,3 +422,79 @@ TEST_CASE("Plugin state saves and restores the slot files", "[engine][state]")
     REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == Status::empty);
 }
 
+
+TEST_CASE("Copycat pedal: loads a NAM capture, plays it, replaces and clears it, survives a rate change", "[engine][capture]")
+{
+    dsg::Engine engine;
+    dsg::BoardLayout layout;
+    layout.place(dsg::PedalType::capture, dsg::PedalZone::pre, 0);
+    engine.setBoardLayout(layout);
+    engine.prepare(48000.0, 128);
+
+    dsg::Engine::Settings settings;
+    settings.pedals.on[(size_t) dsg::PedalType::capture] = true;
+    settings.gate.enabled = false;
+
+    const auto play = [&](double seconds)
+    {
+        auto audio = guitar(seconds);
+
+        for (size_t offset = 0; offset < audio.size(); offset += 128)
+            engine.process(audio.data() + offset, (int) std::min<size_t>(128, audio.size() - offset), settings);
+
+        engine.update();
+        return audio;
+    };
+
+    // Nothing loaded: the pedal passes the guitar through (what the rest of the empty chain does to it stays the same).
+    const auto dry = play(0.5);
+    REQUIRE(dsg::test::allFinite(dry));
+
+    engine.requestLoad(dsg::SlotKind::pedal, 0, exampleModel("A2.nam"));
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded; }));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
+
+    const auto captured = play(0.5);
+    REQUIRE(dsg::test::allFinite(captured));
+    REQUIRE(dsg::test::maxAbsDifference(captured, dry) > 0.01f); // the capture changes the sound
+    REQUIRE(dsg::test::rmsDb(captured, 4800) > -40.0f);
+
+    // Replace while playing, then clear.
+    engine.requestLoad(dsg::SlotKind::pedal, 0, exampleModel("lstm.nam"));
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("lstm.nam"); }));
+    REQUIRE(dsg::test::allFinite(play(0.3)));
+
+    engine.prepare(44100.0, 256); // the model is re-prepared for the new rate
+    REQUIRE(dsg::test::allFinite(play(0.3)));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded);
+
+    engine.requestLoad(dsg::SlotKind::pedal, 0, {});
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::empty; }));
+}
+
+TEST_CASE("The Copycat's capture is saved in the plugin state and in presets", "[engine][capture][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    juce::MemoryBlock saved;
+
+    {
+        dsg::PluginProcessor source;
+        source.prepareToPlay(48000.0, 128);
+        source.getEngine().requestLoad(dsg::SlotKind::pedal, 0, exampleModel("A2.nam"));
+        REQUIRE(pump(source.getEngine(), [&] { return source.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded; }));
+        source.getStateInformation(saved);
+    }
+
+    dsg::PluginProcessor restored;
+    restored.prepareToPlay(48000.0, 128);
+    restored.setStateInformation(saved.getData(), (int) saved.getSize());
+    REQUIRE(pump(restored.getEngine(), [&] { return restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded; }));
+    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
+
+    dsg::Preset preset;
+    preset.capture = { exampleModel("A2.nam").getFullPathName(), "123", "456" };
+    const auto parsed = dsg::Preset::fromJson(preset.toJson());
+    REQUIRE(parsed.preset.has_value());
+    REQUIRE(parsed.preset->capture == preset.capture);
+    REQUIRE(dsg::Preset::fromJson(dsg::Preset().toJson()).preset->capture.isEmpty());
+}

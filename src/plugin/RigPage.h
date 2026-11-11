@@ -24,8 +24,13 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
 
+    /** The Copycat asks for a pedal capture on TONE3000 (kind, slot, tone to replace or 0). */
+    std::function<void(SlotKind, int, int)> onTone3000;
+
 private:
     void rebuild();
+    void showCaptureMenu(PedalComponent& pedal);
+    std::unique_ptr<juce::FileChooser> chooser;
 
     PluginProcessor& processor;
     PedalZone zone;

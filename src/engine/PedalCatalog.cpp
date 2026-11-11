@@ -1,5 +1,7 @@
 #include "engine/PedalCatalog.h"
 
+#include "engine/CapturePedal.h"
+
 #include "dsp/pedals/Pedals.h"
 
 namespace dsg
@@ -178,6 +180,11 @@ constexpr Spec pitchShifter[] {
     percent("yowl_mix", "Mix", 100.0f),
 };
 
+constexpr Spec capture[] {
+    decibels("cap_gain", "Gain", -24.0f, 24.0f, 0.0f),
+    decibels("cap_level", "Level", -24.0f, 24.0f, 0.0f),
+};
+
 const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::compressor, "compressor", "Compressor", "Velvet Paw", "comp_on", PedalZone::pre, compressor },
     { PedalType::boost, "boost", "Boost", "Pounce Boost", "boost_on", PedalZone::pre, boost },
@@ -198,6 +205,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::volume, "volume", "Volume", "Tiptoe", "vol_on", PedalZone::post, volume },
     { PedalType::octaver, "octaver", "Octaver", "Litter", "oct_on", PedalZone::pre, octaver, 3 },
     { PedalType::pitchShifter, "pitchShifter", "Pitch Shifter", "Yowl", "yowl_on", PedalZone::pre, pitchShifter, 3 },
+    { PedalType::capture, "capture", "NAM Capture", "Copycat", "cap_on", PedalZone::pre, capture, 3 },
 } };
 } // namespace
 
@@ -238,6 +246,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::volume: return pedals::makeVolume();
         case PedalType::octaver: return pedals::makeOctaver();
         case PedalType::pitchShifter: return pedals::makePitchShifter();
+        case PedalType::capture: return makeCapturePedal();
     }
 
     return nullptr;

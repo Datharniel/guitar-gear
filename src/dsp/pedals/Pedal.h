@@ -3,6 +3,8 @@
 namespace dsg
 {
 
+class NamModel;
+
 /** What every pedal may need from the rest of the chain, per block. Audio thread. */
 struct PedalContext
 {
@@ -55,6 +57,21 @@ public:
 
     /** Off and the tail has died away: the board stops calling process(). */
     virtual bool isFinished() const noexcept { return false; }
+
+    //==========================================================================
+    // NAM capture (the Copycat pedal only; the others ignore these)
+
+    /** Audio thread. Puts a prepared model in (or null). Returns a model to delete off the audio thread, or null. */
+    virtual NamModel* installCapture(NamModel* model) noexcept { return model; }
+
+    /** Audio thread, after process(): a model finished with, to delete off the audio thread. */
+    virtual NamModel* popCaptureDisposal() noexcept { return nullptr; }
+
+    /** Message thread, audio stopped: the model in the pedal. */
+    virtual NamModel* getCapture() const noexcept { return nullptr; }
+
+    /** Any thread: the capture produced invalid audio since the last call. */
+    virtual bool takeCaptureFailed() noexcept { return false; }
 };
 
 } // namespace dsg
