@@ -96,7 +96,9 @@ void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juc
 
     juce::PopupMenu menu;
     menu.addSectionHeader("MIDI: " + targetName(processor, target));
-    menu.addItem("Learn MIDI... (then press a footswitch or move a controller)", [&processor, target]
+    const bool pedal = target.kind == MidiTarget::Kind::expression;
+    menu.addItem(pedal ? "Learn MIDI... (then rock the pedal from heel to toe)" : "Learn MIDI... (then press a footswitch or move a controller)",
+                 [&processor, target]
     {
         processor.startMidiLearn(target);
         processor.bumpStatusVersion();

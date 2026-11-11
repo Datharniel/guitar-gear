@@ -213,7 +213,7 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   2. Press the footswitch.
   3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
 - **Expression pedal** (for example plugged into the Chocolate):
-  1. Presets page > **Expression pedal...** > *Learn MIDI*, then move the pedal. (Also in a scene's right-click menu > *Expression pedal controls*.)
+  1. Presets page > **Expression pedal...** > *Learn MIDI*, then rock the pedal from heel to toe a couple of times. (Also in a scene's right-click menu > *Expression pedal controls*.) Learning a pedal or a knob waits for a controller that moves, so a footswitch or the Bank Select message (CC 0, which many controllers send before each Program Change) is not taken by mistake.
   2. Right-click a scene > *Expression pedal controls* > choose what it moves in that scene, for example **Wah Position**. *Use this scene's choice in every scene* copies it to all eight.
   3. Put the wah on the board and switch it on, with its Mode on *Expression*.
   4. If heel and toe are the wrong way round: **Expression pedal...** > *Invert*.

@@ -150,11 +150,18 @@ void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
 void PluginProcessor::startMidiLearn(const MidiTarget& target)
 {
     learnTarget = target;
+    bool continuous = target.kind == MidiTarget::Kind::expression;
+
+    if (target.kind == MidiTarget::Kind::parameter)
+        if (const int index = parameterIndex(target.parameterId); index >= 0)
+            continuous = dynamic_cast<juce::AudioParameterFloat*>(parameterAt(index)) != nullptr;
 
     while (learnedEvents.pop())
     {
     }
 
+    learnContinuous.store(continuous, std::memory_order_relaxed);
+    learnRestart.store(true, std::memory_order_relaxed);
     learning.store(true, std::memory_order_release);
 }
 
@@ -373,6 +380,30 @@ void PluginProcessor::handleMidi(const juce::MidiBuffer& midi) noexcept
         if (learning.load(std::memory_order_acquire) && MidiSource::fromEvent(event).has_value()
             && event.type != MidiEvent::Type::noteOff)
         {
+            if (learnContinuous.load(std::memory_order_relaxed))
+            {
+                // A pedal or knob: wait for a CC that moves (three changes of value on the same number).
+                if (learnRestart.exchange(false, std::memory_order_relaxed))
+                {
+                    learnLastValue.fill(255);
+                    learnChanges.fill(0);
+                }
+
+                if (event.type != MidiEvent::Type::controlChange)
+                    continue;
+
+                auto& last = learnLastValue[event.number];
+                auto& changes = learnChanges[event.number];
+
+                if (last != 255 && last != event.value && changes < 255)
+                    ++changes;
+
+                last = (std::uint8_t) event.value;
+
+                if (changes < 3)
+                    continue;
+            }
+
             learnedEvents.push(event);
             learning.store(false, std::memory_order_release);
             continue;

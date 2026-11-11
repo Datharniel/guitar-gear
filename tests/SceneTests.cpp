@@ -179,6 +179,50 @@ TEST_CASE("The expression pedal moves the wah, stays where it is across scenes, 
     r.getPresetFile().deleteFile();
 }
 
+TEST_CASE("Learning the expression pedal skips Bank Select and footswitches, and takes the CC that moves", "[scenes][midi]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    dsg::MidiTarget expression;
+    expression.kind = dsg::MidiTarget::Kind::expression;
+    rig.processor.startMidiLearn(expression);
+
+    // A footswitch in Program Change mode sends Bank Select (CC 0 = 0) first, then the program.
+    const auto bankSelect = juce::MidiMessage::controllerEvent(1, 0, 0);
+    const auto program = juce::MidiMessage::programChange(1, 2);
+    rig.block(&bankSelect);
+    rig.block(&program);
+
+    // A footswitch in CC mode: press and release.
+    for (int value : { 127, 0 })
+    {
+        const auto footswitch = juce::MidiMessage::controllerEvent(1, 20, value);
+        rig.block(&footswitch);
+    }
+
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.isLearningMidi());
+    REQUIRE(r.mappingsFor(expression).empty());
+
+    // The pedal moves: CC 7, several values.
+    for (int value : { 20, 45, 80, 110 })
+    {
+        const auto pedal = juce::MidiMessage::controllerEvent(1, 7, value);
+        rig.block(&pedal);
+    }
+
+    rig.processor.updateFromEngine();
+    REQUIRE_FALSE(rig.processor.isLearningMidi());
+    const auto mappings = r.mappingsFor(expression);
+    REQUIRE(mappings.size() == 1);
+    REQUIRE(mappings[0].source.type == dsg::MidiSource::Type::controlChange);
+    REQUIRE(mappings[0].source.number == 7);
+
+    auto settings = r.getMidiSettings();
+    settings.mappings.clear();
+    r.setMidiSettings(settings);
+}
+
 TEST_CASE("The host changing the scene parameter (REAPER Learn, automation) switches scenes", "[scenes]")
 {
     Rig rig;

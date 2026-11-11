@@ -103,7 +103,11 @@ public:
     /** Message thread: the tempo the delays follow (the host's when following it, otherwise the Tempo parameter). */
     double getEffectiveTempo() const noexcept;
 
-    /** Message thread: the next MIDI message will be mapped to `target`. */
+    /**
+        Message thread: the next MIDI message will be mapped to `target`. For a continuous target
+        (the expression pedal, a knob), only a controller that moves is taken: one CC number with
+        several different values. Footswitches and Bank Select (CC 0 sent with Program Change) are skipped.
+    */
     void startMidiLearn(const MidiTarget& target);
     void cancelMidiLearn() noexcept { learning.store(false, std::memory_order_release); }
     bool isLearningMidi() const noexcept { return learning.load(std::memory_order_acquire); }
@@ -183,6 +187,9 @@ private:
     int audioScene = 0;
     std::atomic<int> expectedScene { -1 };
     std::atomic<bool> learning { false };
+    std::atomic<bool> learnContinuous { false }, learnRestart { false };
+    std::array<std::uint8_t, 128> learnLastValue {}; // audio thread: per CC number, while learning a continuous target
+    std::array<std::uint8_t, 128> learnChanges {};
     std::atomic<float> expressionPosition { -1.0f };
     SpscQueue<MidiEvent, 16> learnedEvents;
     SpscQueue<MidiRouter::Action, 64> messageActions;
