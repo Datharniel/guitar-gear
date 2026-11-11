@@ -69,6 +69,29 @@ juce::String shortLabel(juce::String name)
 }
 } // namespace
 
+PedalControls controlsFor(PedalType type)
+{
+    PedalControls controls;
+    const auto& descriptor = describe(type);
+    controls.on = descriptor.onId;
+
+    for (const auto& spec : descriptor.parameters)
+    {
+        const juce::String id(spec.id);
+
+        if ((type == PedalType::wah && id == "wah_position") || (type == PedalType::volume && id == "vol_volume"))
+            controls.treadle = id;
+        else if (spec.kind != PedalParameterSpec::Kind::number)
+            controls.toggles.push_back(id);
+        else if (type == PedalType::graphicEq)
+            controls.sliders.push_back(id);
+        else
+            controls.knobs.push_back(id);
+    }
+
+    return controls;
+}
+
 PedalLook lookFor(PedalType type, const float* values, bool on)
 {
     const auto& descriptor = describe(type);

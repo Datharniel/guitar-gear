@@ -1,0 +1,321 @@
+#include "plugin/Pages.h"
+
+#include "DsgIdentity.h"
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+#include "ui/Fonts.h"
+#include "ui/InterfaceSettings.h"
+#include "ui/Theme.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace dsg
+{
+
+namespace
+{
+void drawCard(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title)
+{
+    const auto& theme = ui::currentTheme();
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(area.toFloat(), 12.0f);
+    g.setColour(theme.accentText);
+    g.setFont(ui::font(13.0f, ui::Weight::bold, 0.14f));
+    g.drawText(title.toUpperCase(), area.reduced(18, 14).removeFromTop(18), juce::Justification::centredLeft);
+}
+
+void sectionLabel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& text)
+{
+    g.setColour(ui::currentTheme().dimText);
+    g.setFont(ui::font(12.0f, ui::Weight::semibold, 0.1f));
+    g.drawText(text.toUpperCase(), area, juce::Justification::centredLeft);
+}
+
+const float scales[] { 0.75f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f };
+} // namespace
+
+//==============================================================================
+PresetsPage::PresetsPage(PluginProcessor& processorToUse)
+    : processor(processorToUse), midi(processorToUse)
+{
+    list.setModel(this);
+    list.setRowHeight(40);
+    load.onClick = [this] { loadSelected(); };
+    saveAs.onClick = [this]
+    {
+        promptForText(prompt, "Save as new preset", processor.getRig().getPreset().name, "Save", [this](const juce::String& text)
+        {
+            juce::String error;
+
+            if (! processor.getRig().saveAsNew(text, error))
+                message = error;
+
+            refresh();
+        });
+    };
+    folder.onClick = [this] { processor.getRig().getLibrary().getFolder().revealToUser(); };
+    clearMonitor.onClick = [this] { monitor.clear(); };
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &load, &saveAs, &folder, &midi, &monitor, &clearMonitor })
+        addAndMakeVisible(c);
+
+    refresh();
+}
+
+void PresetsPage::refresh()
+{
+    processor.getRig().getLibrary(); // rescans
+    list.updateContent();
+    const int current = processor.getRig().getLibrary().indexOfFile(processor.getRig().getPresetFile());
+
+    if (current >= 0)
+        list.selectRow(current, true, true);
+
+    midi.refresh();
+    repaint();
+}
+
+void PresetsPage::update()
+{
+    processor.getMidiMonitorQueue().popAll([this](const MidiEvent& event)
+    {
+        monitor.add(event, processor.getRig().getMidiSettings().programNumbersStartAtOne);
+    });
+    monitor.setDroppedCount(processor.getMidiMonitorQueue().getDroppedCount());
+}
+
+int PresetsPage::getNumRows()
+{
+    return processor.getRig().getLibrary().size();
+}
+
+void PresetsPage::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    auto& library = processor.getRig().getLibrary();
+
+    if (row < 0 || row >= library.size())
+        return;
+
+    const auto& theme = ui::currentTheme();
+    const bool current = library.fileAt(row) == processor.getRig().getPresetFile();
+
+    if (selected)
+    {
+        g.setColour(theme.raised);
+        g.fillRoundedRectangle(juce::Rectangle<float>(4.0f, 2.0f, (float) width - 8.0f, (float) height - 4.0f), 8.0f);
+    }
+
+    const int number = library.numberAt(row);
+    const bool oneBased = processor.getRig().getMidiSettings().programNumbersStartAtOne;
+    g.setColour(theme.dimText);
+    g.setFont(ui::font(13.0f, ui::Weight::medium));
+    g.drawText(number >= 0 ? juce::String(number + (oneBased ? 1 : 0)).paddedLeft('0', 2) : juce::String("--"), 16, 0, 40, height,
+               juce::Justification::centredLeft);
+    g.setColour(current ? theme.accentText : theme.text);
+    g.setFont(ui::font(15.0f, current ? ui::Weight::semibold : ui::Weight::regular));
+    g.drawText(library.nameAt(row), 60, 0, width - 70, height, juce::Justification::centredLeft, true);
+}
+
+void PresetsPage::listBoxItemDoubleClicked(int, const juce::MouseEvent&)
+{
+    loadSelected();
+}
+
+void PresetsPage::loadSelected()
+{
+    const int row = list.getSelectedRow();
+    auto& library = processor.getRig().getLibrary();
+
+    if (row < 0 || row >= library.size())
+        return;
+
+    juce::String error;
+
+    if (! processor.getRig().loadPresetFile(library.fileAt(row), error))
+        message = error;
+    else
+        message = error; // warnings, if any
+
+    refresh();
+}
+
+void PresetsPage::paint(juce::Graphics& g)
+{
+    auto area = getLocalBounds();
+    drawCard(g, area.removeFromLeft(480), "Presets");
+    area.removeFromLeft(16);
+    drawCard(g, area, "MIDI");
+
+    if (message.isNotEmpty())
+    {
+        g.setColour(ui::currentTheme().bad);
+        g.setFont(ui::font(12.5f));
+        g.drawFittedText(message, getLocalBounds().withWidth(480).reduced(18, 0).removeFromBottom(70).removeFromTop(24), juce::Justification::centredLeft,
+                         2);
+    }
+}
+
+void PresetsPage::resized()
+{
+    auto area = getLocalBounds();
+    auto left = area.removeFromLeft(480).reduced(18, 14);
+    left.removeFromTop(30);
+    auto buttons = left.removeFromBottom(36);
+    load.setBounds(buttons.removeFromLeft(100));
+    buttons.removeFromLeft(8);
+    saveAs.setBounds(buttons.removeFromLeft(150));
+    buttons.removeFromLeft(8);
+    folder.setBounds(buttons.removeFromLeft(150));
+    left.removeFromBottom(36);
+    list.setBounds(left);
+
+    area.removeFromLeft(16);
+    auto right = area.reduced(18, 14);
+    right.removeFromTop(30);
+    midi.setBounds(right.removeFromTop(right.getHeight() / 2));
+    right.removeFromTop(14);
+    auto top = right.removeFromTop(28);
+    clearMonitor.setBounds(top.removeFromRight(70));
+    right.removeFromTop(6);
+    monitor.setBounds(right);
+}
+
+//==============================================================================
+SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& theme, float scale)
+    : processor(processorToUse),
+      inputChannelAttachment(processorToUse.getParameters(), params::id::inputChannel, inputChannel),
+      calibrateAttachment(processorToUse.getParameters(), params::id::calibrationOn, calibrate),
+      tunerMuteAttachment(processorToUse.getParameters(), params::id::tunerMute, tunerMute),
+      followHostAttachment(processorToUse.getParameters(), params::id::tempoFollowsHost, followHost),
+      interfaceLevel(processorToUse, params::id::calibrationInputDbu, "Interface level"),
+      tunerReference(processorToUse, params::id::tunerReference, "A4"),
+      tempo(processorToUse, params::id::tempo, "Tempo")
+{
+    // Theme: two buttons, the active one lit.
+    for (auto* b : { &dark, &light })
+    {
+        b->setClickingTogglesState(false);
+        b->setRadioGroupId(17);
+        addAndMakeVisible(b);
+    }
+
+    dark.setToggleState(theme == "Dark", juce::dontSendNotification);
+    light.setToggleState(theme == "Light", juce::dontSendNotification);
+    dark.onClick = [this] { if (onThemeChange) onThemeChange("Dark"); };
+    light.onClick = [this] { if (onThemeChange) onThemeChange("Light"); };
+
+    for (int i = 0; i < (int) std::size(scales); ++i)
+        size.addItem(juce::String(juce::roundToInt(scales[i] * 100.0f)) + "%", i + 1);
+
+    int closest = 0;
+
+    for (int i = 0; i < (int) std::size(scales); ++i)
+        if (std::abs(scales[i] - scale) < std::abs(scales[closest] - scale))
+            closest = i;
+
+    size.setSelectedItemIndex(closest, juce::dontSendNotification);
+    size.onChange = [this]
+    {
+        if (onScaleChange)
+            onScaleChange(scales[(size_t) juce::jlimit(0, (int) std::size(scales) - 1, size.getSelectedItemIndex())]);
+    };
+
+    // The choice items must exist before the attachment shows the value.
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(processor.getParameters().getParameter(params::id::inputChannel)))
+    {
+        inputChannel.addItemList(choice->choices, 1);
+        inputChannel.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
+    }
+
+    for (auto* knob : { &interfaceLevel, &tunerReference, &tempo })
+        knob->setCompact(true);
+
+    bluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
+    bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
+                                                                        &tunerReference, &tempo, &tone3000Link })
+        addAndMakeVisible(c);
+
+    addChildComponent(bluetooth);
+}
+
+void SettingsPage::paint(juce::Graphics& g)
+{
+    auto area = getLocalBounds();
+    auto left = area.removeFromLeft(area.getWidth() / 2 - 8);
+    area.removeFromLeft(16);
+
+    auto appearance = left.removeFromTop(150);
+    drawCard(g, appearance, "Appearance");
+    sectionLabel(g, appearance.reduced(18, 0).withTrimmedTop(48).withHeight(20), "Theme");
+    sectionLabel(g, appearance.reduced(18, 0).withTrimmedTop(48).withHeight(20).withTrimmedLeft(260), "Window size");
+
+    left.removeFromTop(16);
+    auto input = left.removeFromTop(220);
+    drawCard(g, input, "Input");
+    sectionLabel(g, input.reduced(18, 0).withTrimmedTop(48).withHeight(20), "Guitar on");
+
+    left.removeFromTop(16);
+    drawCard(g, left, "Tuner and tempo");
+
+    auto midi = area.removeFromTop(150);
+    drawCard(g, midi, "MIDI devices");
+    sectionLabel(g, midi.reduced(18, 0).withTrimmedTop(48).withHeight(40),
+                 bluetooth.isVisible() ? "Bluetooth controllers" : "MIDI inputs are chosen by the host (REAPER: Settings > MIDI Devices)");
+
+    area.removeFromTop(16);
+    drawCard(g, area, "About");
+    auto text = area.reduced(18, 14).withTrimmedTop(32);
+    g.setColour(ui::currentTheme().text);
+    g.setFont(ui::font(14.0f));
+    g.drawFittedText(juce::String(juce::CharPointer_UTF8(identity::pluginName)) + " " + identity::version
+                         + "  -  a personal amp, cab and pedal plugin by " + identity::companyName + ".\n\n"
+                         + "Amps and cabs: Neural Amp Modeler captures and impulse responses, Powered by TONE3000.\n"
+                         + "Built with JUCE, NeuralAmpModelerCore (MIT), Eigen, nlohmann/json, AudioDSPTools and the Inter typeface "
+                           "(SIL Open Font License). Licences in THIRD_PARTY.md.\n\n"
+                         + "Each TONE3000 tone belongs to its creator; its licence is shown with it.",
+                     text.withTrimmedBottom(30), juce::Justification::topLeft, 12);
+}
+
+void SettingsPage::resized()
+{
+    auto area = getLocalBounds();
+    auto left = area.removeFromLeft(area.getWidth() / 2 - 8);
+    area.removeFromLeft(16);
+
+    auto appearance = left.removeFromTop(150).reduced(18, 0).withTrimmedTop(74);
+    auto themeRow = appearance.removeFromTop(36);
+    dark.setBounds(themeRow.removeFromLeft(110));
+    themeRow.removeFromLeft(8);
+    light.setBounds(themeRow.removeFromLeft(110));
+    size.setBounds(themeRow.withTrimmedLeft(24).removeFromLeft(140));
+
+    left.removeFromTop(16);
+    auto input = left.removeFromTop(220).reduced(18, 0).withTrimmedTop(74);
+    inputChannel.setBounds(input.removeFromTop(34).removeFromLeft(220));
+    input.removeFromTop(12);
+    auto calibrationRow = input.removeFromTop(110);
+    calibrate.setBounds(calibrationRow.removeFromLeft(200).withSizeKeepingCentre(200, 28));
+    interfaceLevel.setBounds(calibrationRow.removeFromLeft(110));
+
+    left.removeFromTop(16);
+    auto tunerArea = left.reduced(18, 0).withTrimmedTop(44);
+    auto knobs = tunerArea.removeFromLeft(220).removeFromTop(110);
+    tunerReference.setBounds(knobs.removeFromLeft(100));
+    knobs.removeFromLeft(10);
+    tempo.setBounds(knobs.removeFromLeft(100));
+    tunerArea.removeFromLeft(16);
+    tunerArea.removeFromTop(22);
+    tunerMute.setBounds(tunerArea.removeFromTop(32).removeFromLeft(220));
+    followHost.setBounds(tunerArea.removeFromTop(32).removeFromLeft(220));
+
+    auto midi = area.removeFromTop(150).reduced(18, 0).withTrimmedTop(92);
+    bluetooth.setBounds(midi.removeFromTop(34).removeFromLeft(210));
+
+    area.removeFromTop(16);
+    tone3000Link.setBounds(area.reduced(18, 14).removeFromBottom(26).removeFromLeft(140));
+}
+
+} // namespace dsg

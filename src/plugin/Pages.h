@@ -1,0 +1,71 @@
+#pragma once
+
+#include "plugin/ParameterKnob.h"
+#include "plugin/RigPanels.h"
+#include "plugin/RigWidgets.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+
+namespace dsg
+{
+
+class PluginProcessor;
+
+/** Presets on the left (load, save as new, the folder); MIDI on the right (settings, mappings, monitor). */
+class PresetsPage final : public juce::Component,
+                          private juce::ListBoxModel
+{
+public:
+    explicit PresetsPage(PluginProcessor& processor);
+
+    void refresh();
+    /** Message thread, 30 times a second: the MIDI monitor. */
+    void update();
+
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    int getNumRows() override;
+    void paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected) override;
+    void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override;
+    void loadSelected();
+
+    PluginProcessor& processor;
+    juce::ListBox list;
+    juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { "Show in Finder" };
+    MidiPanel midi;
+    MidiMonitorView monitor;
+    juce::TextButton clearMonitor { "Clear" };
+    std::unique_ptr<juce::AlertWindow> prompt;
+    juce::String message;
+};
+
+/** Appearance, input, tuner, tempo, Bluetooth MIDI (standalone) and credits. */
+class SettingsPage final : public juce::Component
+{
+public:
+    SettingsPage(PluginProcessor& processor, const juce::String& theme, float scale);
+
+    std::function<void(const juce::String& theme)> onThemeChange;
+    std::function<void(float scale)> onScaleChange;
+
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    PluginProcessor& processor;
+    juce::TextButton dark { "Dark" }, light { "Light" };
+    juce::ComboBox size, inputChannel;
+    juce::AudioProcessorValueTreeState::ComboBoxAttachment inputChannelAttachment;
+    juce::ToggleButton calibrate { "Input calibration" }, tunerMute { "Mute while tuning" }, followHost { "Follow host tempo" };
+    juce::AudioProcessorValueTreeState::ButtonAttachment calibrateAttachment, tunerMuteAttachment, followHostAttachment;
+    ParameterKnob interfaceLevel, tunerReference, tempo;
+    juce::TextButton bluetooth { "Pair Bluetooth MIDI..." };
+    juce::HyperlinkButton tone3000Link { "tone3000.com", juce::URL("https://www.tone3000.com") };
+};
+
+} // namespace dsg

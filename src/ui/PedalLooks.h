@@ -16,6 +16,16 @@ namespace dsg::ui
 */
 PedalLook lookFor(PedalType type, const float* values = nullptr, bool on = false);
 
+/** Which parameter each drawn control of a pedal drives, in the order lookFor() draws them. */
+struct PedalControls
+{
+    std::vector<juce::String> knobs, toggles, sliders;
+    juce::String treadle; // expression pedals
+    juce::String on;
+};
+
+PedalControls controlsFor(PedalType type);
+
 /** Size of a pedal on screen relative to a stompbox (treadles are wider). */
 float widthFactor(PedalType type);
 

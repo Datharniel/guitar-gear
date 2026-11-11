@@ -120,7 +120,13 @@ target_sources(dsg_shared INTERFACE
     src/plugin/PluginProcessor.cpp
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
-    src/plugin/PedalboardView.cpp
+    src/plugin/ChainStrip.cpp
+    src/plugin/HeaderBar.cpp
+    src/plugin/Pages.cpp
+    src/plugin/ParameterKnob.cpp
+    src/plugin/PedalComponent.cpp
+    src/plugin/RigPage.cpp
+    src/plugin/RigWidgets.cpp
     src/plugin/PluginEditor.cpp
     src/plugin/Tone3000Page.cpp
     src/ui/DesignSheet.cpp

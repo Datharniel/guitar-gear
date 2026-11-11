@@ -60,7 +60,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
 
-    if (page == "pedals")
+    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post"))
     {
         processor.getRig().loadPreset(dsg::Preset::starterRig(), {});
         processor.getRig().selectScene(2);
@@ -78,9 +78,29 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditorAndMakeActive());
 
     if (auto* ours = dynamic_cast<dsg::PluginEditor*>(editor.get()))
-        ours->showPage(page == "pedals" ? dsg::PluginEditor::Page::pedals
-                       : page == "tone3000" ? dsg::PluginEditor::Page::tone3000
-                                            : dsg::PluginEditor::Page::rig);
+    {
+        using Page = dsg::PluginEditor::Page;
+        using Section = dsg::ChainStrip::Section;
+        const auto name = page.upToFirstOccurrenceOf("-", false, false);
+
+        if (page.endsWith("-light"))
+            ours->setTheme("Light");
+        else
+            ours->setTheme("Dark");
+
+        if (name == "presets") ours->showPage(Page::presets);
+        else if (name == "tone3000") ours->showPage(Page::tone3000);
+        else if (name == "settings") ours->showPage(Page::settings);
+        else
+        {
+            ours->showPage(Page::rig);
+            ours->showRigSection(name == "pre" || name == "pedals" ? Section::pre : name == "post" ? Section::post : name == "cab" ? Section::cab : Section::amp);
+        }
+
+        // Let the editor read the parameters, as its timer would.
+        for (int i = 0; i < 3; ++i)
+            ours->refreshNow();
+    }
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);
 
@@ -160,7 +180,9 @@ int main(int argc, char** argv)
 
     const juce::StringArray args(argv + 1, argc - 1);
 
-    if (args.size() >= 2 && (args[0] == "editor" || args[0] == "pedals" || args[0] == "tone3000"))
+    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings, each with an optional "-light".
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings" }
+                                .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);
 

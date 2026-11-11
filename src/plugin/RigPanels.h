@@ -14,6 +14,10 @@ class PluginProcessor;
 /** Shows the right-click MIDI menu for a target: Learn, the current mapping, its mode, Remove. */
 void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juce::Component* anchor);
 
+/** Asks for a name; calls `onOk` with it. The window lives in `holder` until closed. */
+void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::String& title, const juce::String& initial,
+                   const juce::String& okText, std::function<void(const juce::String&)> onOk);
+
 /** Calls `onPopup` on right-click (or ctrl-click) instead of passing it to the component. */
 class PopupMenuTrigger final : public juce::MouseListener
 {

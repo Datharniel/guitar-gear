@@ -1,0 +1,417 @@
+#include "plugin/ChainStrip.h"
+
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+#include "ui/Fonts.h"
+#include "ui/PedalLooks.h"
+#include "ui/Theme.h"
+
+namespace dsg
+{
+
+namespace
+{
+constexpr float gap = 6.0f;
+constexpr float blockWidth = 118.0f;
+constexpr float endWidth = 40.0f;
+constexpr float addWidth = 30.0f;
+
+bool isOn(PluginProcessor& p, const char* id)
+{
+    const auto* v = p.getParameters().getRawParameterValue(id);
+    return v != nullptr && v->load() > 0.5f;
+}
+} // namespace
+
+ChainStrip::ChainStrip(PluginProcessor& processorToUse)
+    : processor(processorToUse)
+{
+    refresh();
+}
+
+void ChainStrip::setSelected(Section section)
+{
+    selected = section;
+    repaint();
+}
+
+void ChainStrip::refresh()
+{
+    // A cheap fingerprint of what the strip shows: layout, switches, slots.
+    juce::uint32 state = 0;
+
+    for (const auto& d : pedalCatalog())
+        state = state * 31u + (isOn(processor, d.onId) ? 1u : 0u);
+
+    for (const auto* id : { params::id::ampSlot, params::id::cabSlot, params::id::cabOn })
+        state = state * 31u + (juce::uint32) juce::roundToInt(processor.getParameters().getRawParameterValue(id)->load() + 1.0f);
+
+    const auto& layout = processor.getRig().getBoardLayout();
+
+    if (! (layout == shownLayout) || state != shownState)
+    {
+        shownLayout = layout;
+        shownState = state;
+        repaint();
+    }
+}
+
+juce::String ChainStrip::slotText(bool amp) const
+{
+    const auto kind = amp ? SlotKind::amp : SlotKind::cab;
+    const int slot = juce::roundToInt(processor.getParameters().getRawParameterValue(amp ? params::id::ampSlot : params::id::cabSlot)->load());
+    const auto status = processor.getEngine().getSlotStatus(kind, slot);
+    auto name = status.state == Engine::SlotStatus::State::loaded ? status.file.getFileNameWithoutExtension() : juce::String("Empty");
+
+    if (const auto entry = processor.getRig().getTone3000Library().find(status.file))
+        name = entry->toneTitle;
+
+    return params::slotNames[slot] + ": " + name;
+}
+
+std::vector<ChainStrip::Item> ChainStrip::layoutItems() const
+{
+    std::vector<Item> items;
+    auto area = getLocalBounds().toFloat().reduced(10.0f, 10.0f);
+    const auto pre = shownLayout.zone(PedalZone::pre);
+    const auto post = shownLayout.zone(PedalZone::post);
+    const int pedals = (int) pre.size() + (int) post.size();
+
+    const float fixed = 2.0f * endWidth + 2.0f * blockWidth + 2.0f * addWidth + gap * (float) (pedals + 7) + 54.0f; // 54: bin room
+    const float chip = juce::jlimit(30.0f, 64.0f, pedals > 0 ? (area.getWidth() - fixed) / (float) pedals : 64.0f);
+    float x = area.getX();
+    const auto add = [&](Item::Kind kind, float width, PedalType type = PedalType::compressor, PedalZone zone = PedalZone::pre)
+    {
+        items.push_back({ kind, { x, area.getY(), width, area.getHeight() }, type, zone });
+        x += width + gap;
+    };
+
+    add(Item::Kind::input, endWidth);
+
+    for (auto t : pre)
+        add(Item::Kind::pedal, chip, (PedalType) t, PedalZone::pre);
+
+    add(Item::Kind::addPre, addWidth, PedalType::compressor, PedalZone::pre);
+    add(Item::Kind::amp, blockWidth);
+    add(Item::Kind::cab, blockWidth);
+
+    for (auto t : post)
+        add(Item::Kind::pedal, chip, (PedalType) t, PedalZone::post);
+
+    add(Item::Kind::addPost, addWidth, PedalType::compressor, PedalZone::post);
+    add(Item::Kind::output, endWidth);
+    return items;
+}
+
+juce::Rectangle<float> ChainStrip::binArea() const
+{
+    return getLocalBounds().toFloat().reduced(10.0f).removeFromRight(46.0f);
+}
+
+void ChainStrip::paint(juce::Graphics& g)
+{
+    const auto& theme = ui::currentTheme();
+    const bool dark = theme.name == "Dark";
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour(theme.surface);
+    g.fillRoundedRectangle(bounds, 12.0f);
+
+    const auto items = layoutItems();
+    const float midY = bounds.getCentreY();
+
+    // The cable running through the chain.
+    g.setColour(theme.dimText.withAlpha(0.45f));
+    g.fillRect(items.front().bounds.getCentreX(), midY - 1.5f, items.back().bounds.getCentreX() - items.front().bounds.getCentreX(), 3.0f);
+
+    for (const auto& item : items)
+    {
+        const auto r = item.bounds;
+
+        switch (item.kind)
+        {
+            case Item::Kind::input:
+            case Item::Kind::output:
+            {
+                g.setColour(theme.raised);
+                g.fillEllipse(r.withSizeKeepingCentre(30.0f, 30.0f));
+                g.setColour(theme.dimText);
+                g.setFont(ui::font(10.5f, ui::Weight::bold, 0.1f));
+                g.drawText(item.kind == Item::Kind::input ? "IN" : "OUT", r, juce::Justification::centred);
+                break;
+            }
+
+            case Item::Kind::pedal:
+            {
+                const auto look = ui::lookFor(item.pedal, nullptr, isOn(processor, describe(item.pedal).onId));
+                const auto chip = r.reduced(0.0f, 4.0f);
+                g.setColour(juce::Colours::black.withAlpha(0.35f));
+                g.fillRoundedRectangle(chip.translated(1.5f, 2.5f), 7.0f);
+                g.setColour(look.finish.paint);
+                g.fillRoundedRectangle(chip, 7.0f);
+                g.setColour(juce::Colours::white.withAlpha(0.12f));
+                g.drawRoundedRectangle(chip.reduced(0.5f), 7.0f, 1.0f);
+
+                const bool on = look.on;
+                const auto led = juce::Rectangle<float>(7.0f, 7.0f).withCentre({ chip.getCentreX(), chip.getY() + 10.0f });
+                g.setColour(on ? theme.accent : juce::Colour(0xff2a2a2f));
+                g.fillEllipse(led);
+
+                if (on)
+                {
+                    g.setColour(theme.accent.withAlpha(0.35f));
+                    g.fillEllipse(led.expanded(4.0f));
+                }
+
+                g.setColour(look.finish.ink);
+                g.setFont(ui::font(chip.getWidth() < 46.0f ? 8.5f : 10.0f, ui::Weight::bold, 0.06f));
+                g.drawFittedText(look.name.toUpperCase(), chip.withTrimmedTop(18.0f).reduced(2.0f, 2.0f).toNearestInt(), juce::Justification::centred, 2,
+                                 0.8f);
+                break;
+            }
+
+            case Item::Kind::amp:
+            case Item::Kind::cab:
+            {
+                const bool amp = item.kind == Item::Kind::amp;
+                const bool isSelected = selected == (amp ? Section::amp : Section::cab);
+                const auto block = r.reduced(0.0f, 2.0f);
+                g.setColour(dark ? juce::Colour(0xff1b1b20) : juce::Colour(0xff26242a));
+                g.fillRoundedRectangle(block, 9.0f);
+                g.setColour(isSelected ? theme.accent : juce::Colours::white.withAlpha(0.1f));
+                g.drawRoundedRectangle(block.reduced(0.75f), 9.0f, isSelected ? 2.0f : 1.0f);
+
+                const bool cabOff = ! amp && ! isOn(processor, params::id::cabOn);
+                g.setColour(cabOff ? juce::Colour(0xff8a8a94) : juce::Colour(0xffff2e93));
+                g.setFont(ui::font(15.0f, ui::Weight::bold, 0.14f));
+                g.drawText(amp ? "AMP" : (cabOff ? "CAB OFF" : "CAB"), block.withTrimmedBottom(block.getHeight() * 0.45f), juce::Justification::centredBottom);
+                g.setColour(juce::Colour(0xffd8d8de));
+                g.setFont(ui::font(11.0f, ui::Weight::medium));
+                g.drawFittedText(slotText(amp), block.withTrimmedTop(block.getHeight() * 0.55f).reduced(6.0f, 0.0f).toNearestInt(),
+                                 juce::Justification::centredTop, 1, 0.8f);
+                break;
+            }
+
+            case Item::Kind::addPre:
+            case Item::Kind::addPost:
+            {
+                const auto circle = r.withSizeKeepingCentre(26.0f, 26.0f);
+                g.setColour(theme.raised);
+                g.fillEllipse(circle);
+                g.setColour(theme.accentText);
+                g.setFont(ui::font(20.0f, ui::Weight::medium));
+                g.drawText("+", circle.translated(0.0f, -1.0f), juce::Justification::centred);
+                break;
+            }
+        }
+    }
+
+    // Selection of the pedal zones: a pink line under them.
+    for (auto zone : { PedalZone::pre, PedalZone::post })
+    {
+        const bool isSelected = (zone == PedalZone::pre && selected == Section::pre) || (zone == PedalZone::post && selected == Section::post);
+        juce::Rectangle<float> span;
+
+        for (const auto& item : items)
+            if ((item.kind == Item::Kind::pedal && item.zone == zone)
+                || (item.kind == (zone == PedalZone::pre ? Item::Kind::addPre : Item::Kind::addPost)))
+                span = span.isEmpty() ? item.bounds : span.getUnion(item.bounds);
+
+        if (isSelected && ! span.isEmpty())
+        {
+            g.setColour(theme.accent);
+            g.fillRoundedRectangle(span.getX(), bounds.getBottom() - 6.0f, span.getWidth(), 3.0f, 1.5f);
+        }
+    }
+
+    if (dragging)
+    {
+        const auto bin = binArea();
+        g.setColour(binHover ? theme.bad.withAlpha(0.25f) : theme.raised);
+        g.fillRoundedRectangle(bin, 9.0f);
+        g.setColour(binHover ? theme.bad : theme.dimText);
+        g.setFont(ui::font(10.0f, ui::Weight::bold, 0.06f));
+        g.drawFittedText("DROP TO REMOVE", bin.reduced(4.0f).toNearestInt(), juce::Justification::centred, 3);
+    }
+
+    if (dropHover && pressedPedal)
+    {
+        const auto [zone, index] = dropPosition(dropAt, *pressedPedal);
+        juce::ignoreUnused(zone, index);
+        g.setColour(theme.accent);
+        g.fillRoundedRectangle(dropAt.x - 1.5f, bounds.getY() + 8.0f, 3.0f, bounds.getHeight() - 16.0f, 1.5f);
+    }
+}
+
+const ChainStrip::Item* ChainStrip::itemAt(juce::Point<float> p) const
+{
+    for (const auto& item : pressedItems)
+        if (item.bounds.contains(p))
+            return &item;
+
+    return nullptr;
+}
+
+void ChainStrip::mouseDown(const juce::MouseEvent& e)
+{
+    pressedItems = layoutItems();
+    pressed = itemAt(e.position);
+    pressedPedal.reset();
+
+    if (pressed != nullptr && pressed->kind == Item::Kind::pedal)
+        pressedPedal = pressed->pedal;
+}
+
+void ChainStrip::mouseDrag(const juce::MouseEvent& e)
+{
+    if (! pressedPedal || dragging || e.getDistanceFromDragStart() < 6)
+        return;
+
+    dragging = true;
+    repaint();
+    const auto chip = pressed->bounds.toNearestInt();
+    auto image = createComponentSnapshot(chip, true, 1.0f);
+    startDragging(juce::var((int) *pressedPedal), this, juce::ScaledImage(image), true);
+}
+
+void ChainStrip::mouseUp(const juce::MouseEvent& e)
+{
+    const bool wasDragging = dragging;
+    dragging = false;
+    binHover = dropHover = false;
+    repaint();
+
+    if (wasDragging || pressed == nullptr || ! pressed->bounds.contains(e.position))
+        return;
+
+    switch (pressed->kind)
+    {
+        case Item::Kind::pedal:
+            if (onSelect)
+                onSelect(pressed->zone == PedalZone::pre ? Section::pre : Section::post, pressed->pedal);
+            break;
+        case Item::Kind::amp:
+            if (onSelect) onSelect(Section::amp, std::nullopt);
+            break;
+        case Item::Kind::cab:
+            if (onSelect) onSelect(Section::cab, std::nullopt);
+            break;
+        case Item::Kind::addPre:
+        case Item::Kind::addPost:
+            showAddMenu(pressed->zone, pressed->bounds);
+            break;
+        case Item::Kind::input:
+        case Item::Kind::output:
+            break;
+    }
+}
+
+void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
+{
+    const auto layout = processor.getRig().getBoardLayout();
+    juce::PopupMenu menu;
+    menu.addSectionHeader(zone == PedalZone::pre ? "Add before the amp" : "Add after the cab");
+    bool any = false;
+
+    for (const auto& d : pedalCatalog())
+    {
+        if (layout.contains(d.type))
+            continue;
+
+        menu.addItem((int) d.type + 1, juce::String(d.displayName) + "  (" + d.typeName + ")");
+        any = true;
+    }
+
+    if (! any)
+        menu.addItem(-1, "Every pedal is on the board", false);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(near.toNearestInt())),
+                       [safe = juce::Component::SafePointer<ChainStrip>(this), zone](int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+
+        const auto type = (PedalType) (result - 1);
+        auto updated = safe->processor.getRig().getBoardLayout();
+        updated.place(type, zone, numPedalTypes);
+        safe->processor.getRig().setBoardLayout(updated);
+        safe->refresh();
+
+        if (safe->onSelect)
+            safe->onSelect(zone == PedalZone::pre ? Section::pre : Section::post, type);
+    });
+}
+
+std::pair<PedalZone, int> ChainStrip::dropPosition(juce::Point<float> p, PedalType dragged) const
+{
+    const auto items = layoutItems();
+    float ampX = 0.0f;
+
+    for (const auto& item : items)
+        if (item.kind == Item::Kind::amp)
+            ampX = item.bounds.getX();
+
+    const auto zone = p.x < ampX ? PedalZone::pre : PedalZone::post;
+    int index = 0;
+
+    for (const auto& item : items)
+        if (item.kind == Item::Kind::pedal && item.zone == zone && item.pedal != dragged && item.bounds.getCentreX() < p.x)
+            ++index;
+
+    return { zone, index };
+}
+
+bool ChainStrip::isInterestedInDragSource(const SourceDetails& details)
+{
+    return details.description.isInt();
+}
+
+void ChainStrip::itemDragEnter(const SourceDetails& details)
+{
+    itemDragMove(details);
+}
+
+void ChainStrip::itemDragMove(const SourceDetails& details)
+{
+    dropAt = details.localPosition.toFloat();
+    binHover = binArea().contains(dropAt);
+    dropHover = ! binHover;
+    pressedPedal = (PedalType) (int) details.description;
+    dragging = true;
+    repaint();
+}
+
+void ChainStrip::itemDragExit(const SourceDetails&)
+{
+    dropHover = binHover = false;
+    repaint();
+}
+
+void ChainStrip::itemDropped(const SourceDetails& details)
+{
+    const auto type = (PedalType) (int) details.description;
+    auto layout = processor.getRig().getBoardLayout();
+
+    if (binArea().contains(details.localPosition.toFloat()))
+    {
+        layout.remove(type);
+    }
+    else
+    {
+        const auto [zone, index] = dropPosition(details.localPosition.toFloat(), type);
+        layout.place(type, zone, index);
+    }
+
+    processor.getRig().setBoardLayout(layout);
+    dragging = dropHover = binHover = false;
+    refresh();
+    repaint();
+}
+
+void ChainStrip::dragOperationEnded(const SourceDetails&)
+{
+    dragging = dropHover = binHover = false;
+    repaint();
+}
+
+} // namespace dsg

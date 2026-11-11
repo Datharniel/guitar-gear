@@ -50,7 +50,8 @@ juce::String targetName(PluginProcessor& processor, const MidiTarget& target)
     return target.describe();
 }
 
-/** Asks for a name; calls `onOk` with it. The window lives in `holder` until closed. */
+} // namespace
+
 void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::String& title, const juce::String& initial,
                    const juce::String& okText, std::function<void(const juce::String&)> onOk)
 {
@@ -75,7 +76,6 @@ void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::Strin
         });
     }), false);
 }
-} // namespace
 
 //==============================================================================
 void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juce::Component* anchor)
@@ -170,7 +170,8 @@ void PresetBar::refresh()
     const auto& preset = rig.getPreset();
     const auto number = preset.number >= 0 ? juce::String(preset.number + (rig.getMidiSettings().programNumbersStartAtOne ? 1 : 0)) + "  " : juce::String();
 
-    name.setButtonText(number + preset.name + (modified ? "  (unsaved changes)" : ""));
+    name.setButtonText(number + preset.name + (modified ? "  *" : ""));
+    name.setTooltip(modified ? "Unsaved changes: SAVE keeps them" : "Click for the preset list");
     save.setButtonText(modified ? "SAVE" : "Saved");
     save.setColour(juce::TextButton::buttonColourId, modified ? theme().accent : theme().raised);
     save.setColour(juce::TextButton::textColourOffId, modified ? juce::Colours::black : theme().dimText);
@@ -239,8 +240,8 @@ void PresetBar::resized()
     area.removeFromLeft(4);
     next.setBounds(area.removeFromLeft(36));
     area.removeFromLeft(10);
-    save.setBounds(area.removeFromRight(140));
-    area.removeFromRight(10);
+    save.setBounds(area.removeFromRight(std::min(140, area.getWidth() / 4)));
+    area.removeFromRight(8);
     name.setBounds(area);
 }
 

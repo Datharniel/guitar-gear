@@ -30,6 +30,21 @@ float lit(float angle)
     return 0.5f + 0.5f * (normal.x * lightDirection.x + normal.y * lightDirection.y);
 }
 
+/** A soft cast shadow under a rounded box: stacked, growing, fading layers (no hard edge on light floors). */
+void layeredShadow(juce::Graphics& g, juce::Rectangle<float> box, float corner, juce::Point<float> offset, float spread, float alpha)
+{
+    constexpr int layers = 28;
+    const bool lightFloor = currentTheme().name != "Dark";
+    const float strength = lightFloor ? alpha * 1.1f : alpha * 1.6f;
+
+    for (int i = layers; i > 0; --i)
+    {
+        const float t = (float) i / (float) layers;
+        g.setColour(juce::Colours::black.withAlpha(std::min(1.0f, strength * (1.0f - t) * (1.0f - t) * 0.15f)));
+        g.fillRoundedRectangle(box.translated(offset.x * t, offset.y * t).expanded(spread * t), corner + spread * t);
+    }
+}
+
 void softShadow(juce::Graphics& g, const juce::Path& shape, float radius, juce::Point<int> offset, float alpha)
 {
     juce::DropShadow(juce::Colours::black.withAlpha(alpha), std::max(1, (int) radius), offset).drawForPath(g, shape);
@@ -584,8 +599,9 @@ void drawEnclosure(juce::Graphics& g, juce::Rectangle<float> face, float depth, 
     const float corner = std::min(fw, face.getHeight()) * 0.04f;
 
     juce::Path enclosure;
-    enclosure.addRoundedRectangle(face.withHeight(face.getHeight() + depth), corner);
-    softShadow(g, enclosure, fw * 0.22f, { (int) (fw * 0.07f), (int) (fw * 0.13f) }, 0.9f);
+    const auto body = face.withHeight(face.getHeight() + depth);
+    enclosure.addRoundedRectangle(body, corner);
+    layeredShadow(g, body, corner, { fw * 0.06f, fw * 0.1f }, fw * 0.12f, 1.0f);
 
     // The side wall in the pedal's own colour, in shade: lit along its top edge, darker towards the floor.
     juce::ColourGradient wall(finish.paint.darker(0.35f), face.getX(), face.getBottom(), finish.paint.darker(1.5f), face.getX(),
