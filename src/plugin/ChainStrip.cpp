@@ -348,7 +348,9 @@ void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
     menu.addSectionHeader(zone == PedalZone::pre ? "Add before the amp" : "Add after the cab");
     bool any = false;
 
-    // Every pedal with a copy left; a second or third copy shows its number.
+    // First the pedals not on the board yet; another copy of one already there goes in a submenu.
+    juce::PopupMenu copies;
+
     for (const auto& d : pedalCatalog())
     {
         const auto copy = layout.freeCopy(d.type);
@@ -356,8 +358,20 @@ void ChainStrip::showAddMenu(PedalZone zone, juce::Rectangle<float> near)
         if (! copy)
             continue;
 
-        menu.addItem(copy->index() + 1, unitInfo(*copy).displayName + "  (" + d.typeName + ")");
+        const auto label = unitInfo(*copy).displayName + "  (" + d.typeName + ")";
+
+        if (layout.countOf(d.type) == 0)
+            menu.addItem(copy->index() + 1, label);
+        else
+            copies.addItem(copy->index() + 1, label);
+
         any = true;
+    }
+
+    if (copies.getNumItems() > 0)
+    {
+        menu.addSeparator();
+        menu.addSubMenu("Another copy of a pedal on the board", copies);
     }
 
     if (! any)

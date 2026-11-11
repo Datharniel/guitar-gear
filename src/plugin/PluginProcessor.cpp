@@ -308,6 +308,12 @@ void PluginProcessor::switchSceneFromAudioThread(int scene) noexcept
 
     const float sceneValue = (float) (scene + 1);
     overrides.set(idx.scene, sceneValue, allParameters[(size_t) idx.scene]->convertTo0to1(sceneValue));
+
+    // The treadle has not moved: the new scene's expression target follows it (not its stored value).
+    if (const auto* table = audioSceneTable.get())
+        if (const float position = expressionPosition.load(std::memory_order_relaxed); position >= 0.0f)
+            if (const int target = table->expressionIndex[(size_t) scene]; target >= 0)
+                setFromAudioThread(target, position);
 }
 
 void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
@@ -337,6 +343,8 @@ void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
         }
 
         case Type::setExpression:
+            expressionPosition.store(action.value, std::memory_order_relaxed);
+
             if (audioSceneTable != nullptr)
                 if (const int target = audioSceneTable->expressionIndex[(size_t) audioScene]; target >= 0)
                     setFromAudioThread(target, action.value);

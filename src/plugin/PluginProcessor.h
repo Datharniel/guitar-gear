@@ -109,6 +109,12 @@ public:
     bool isLearningMidi() const noexcept { return learning.load(std::memory_order_acquire); }
 
     /**
+        Where the expression pedal is (normalised, after its mapping), or -1 before it first moves.
+        A scene change puts the new scene's expression target there, as a real treadle stays where it is.
+    */
+    float getExpressionPosition() const noexcept { return expressionPosition.load(std::memory_order_relaxed); }
+
+    /**
         Message thread: applies MIDI-driven parameter changes, finished loads,
         preset requests and latency changes. Runs on a timer; tests call it directly.
     */
@@ -177,6 +183,7 @@ private:
     int audioScene = 0;
     std::atomic<int> expectedScene { -1 };
     std::atomic<bool> learning { false };
+    std::atomic<float> expressionPosition { -1.0f };
     SpscQueue<MidiEvent, 16> learnedEvents;
     SpscQueue<MidiRouter::Action, 64> messageActions;
 

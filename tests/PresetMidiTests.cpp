@@ -156,6 +156,33 @@ TEST_CASE("Continuous parameters follow the CC with range and inversion", "[midi
     REQUIRE(bottom[0].value == 0.6f);
 }
 
+TEST_CASE("An expression pedal rocked quickly keeps every value; footswitch repeats still count once", "[midi][router]")
+{
+    dsg::MidiSettings settings;
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 4 }, { dsg::MidiTarget::Kind::expression, 0, {} },
+                                  dsg::SwitchMode::anyMessage, 0.0f, 1.0f, false });
+    settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 20 }, { dsg::MidiTarget::Kind::parameter, 0, "gate_on" },
+                                  dsg::SwitchMode::togglePress, 0.0f, 1.0f, false });
+    MidiRouter router;
+    router.setTable(compile(settings));
+
+    // Toe down and straight back to the middle, within 100 ms: 64 comes twice and must count twice.
+    double time = 0.0;
+
+    for (int value : { 64, 90, 127, 90, 64 })
+    {
+        const auto actions = run(router, controlChange(4, value), time);
+        REQUIRE(actions.size() == 1);
+        REQUIRE(actions[0].type == Action::Type::setExpression);
+        REQUIRE(actions[0].value == (float) value / 127.0f);
+        time += 10.0;
+    }
+
+    // A footswitch that sends its press twice still toggles once.
+    REQUIRE(run(router, controlChange(20, 127), 500.0).size() == 1);
+    REQUIRE(run(router, controlChange(20, 127), 520.0).empty());
+}
+
 TEST_CASE("Mappings to removed parameters are dropped when compiling", "[midi][router]")
 {
     dsg::MidiSettings settings;

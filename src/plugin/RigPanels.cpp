@@ -391,6 +391,17 @@ void SceneBar::showSceneMenu(int scene)
     // Expression pedal target for this scene: any continuous parameter, the usual ones first.
     juce::PopupMenu expression;
     const auto current = rig.getPreset().scenes[(size_t) scene].expressionTarget;
+    const bool learned = ! rig.mappingsFor({ MidiTarget::Kind::expression, 0, {} }).empty();
+    expression.addItem(learned ? "Expression pedal MIDI..." : "Learn the expression pedal first (click, then move it)...", [this, scene]
+    {
+        showMidiLearnMenu(processor, { MidiTarget::Kind::expression, 0, {} }, buttons[(size_t) scene].get());
+    });
+    expression.addItem("Use this scene's choice in every scene", current.isNotEmpty(), false, [this, current]
+    {
+        for (int other = 0; other < params::numScenes; ++other)
+            processor.getRig().setExpressionTarget(other, current);
+    });
+    expression.addSeparator();
     expression.addItem("None", true, current.isEmpty(), [this, scene] { processor.getRig().setExpressionTarget(scene, {}); });
 
     const auto addTarget = [this, scene, &current](juce::PopupMenu& to, const juce::String& parameterId, const juce::String& label)
@@ -509,11 +520,16 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
         }
     };
 
+    // The expression pedal: learn which controller it is (each scene chooses what it moves).
+    expressionPedal.setTooltip("Learn your expression pedal: click Learn, then move the pedal. Each scene chooses what it controls (right-click a scene).");
+    expressionPedal.onClick = [this] { showMidiLearnMenu(processor, { MidiTarget::Kind::expression, 0, {} }, &expressionPedal); };
+
     pairBluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
     pairBluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
                              && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
     hint.setText("Right-click any knob, switch or scene to learn MIDI.", juce::dontSendNotification);
+    addAndMakeVisible(expressionPedal);
     hint.setFont(uiFont(12.0f));
     hint.setColour(juce::Label::textColourId, theme().dimText);
 
@@ -608,6 +624,8 @@ void MidiPanel::resized()
     area.removeFromTop(6);
     auto bottom = area.removeFromBottom(24);
     remove.setBounds(bottom.removeFromRight(80));
+    bottom.removeFromRight(6);
+    expressionPedal.setBounds(bottom.removeFromRight(140));
     hint.setBounds(bottom);
     area.removeFromBottom(4);
     list.setBounds(area);

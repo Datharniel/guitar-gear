@@ -110,7 +110,7 @@ Browse, sign in and download. See [TONE3000](#tone3000).
 Before the amp the pedals are mono; after the cab they are stereo. Any pedal can sit in either zone.
 
 **Up to three of each pedal.** Two overdrives in a row, a delay before the amp and another after the cab, two Copycats with different captures: each copy has its own settings in every scene.
-- **+** in the chain offers the next free copy (*Purr Drive 2*, *Purr Drive 3*).
+- **+** in the chain lists the pedals not on the board first; the next copy of one already there (*Purr Drive 2*, *Purr Drive 3*) is under *Another copy of a pedal on the board*.
 - Right-click a pedal > **Duplicate** puts the next copy right after it, with the same settings (and the same capture or room, for Copycat and Alley). Change it from there.
 - In REAPER the copies have their own parameters (*Overdrive 2 Drive*, ...), at the end of the list. Tap tempo sets every delay on *Free*.
 
@@ -140,7 +140,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 - **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
 - **Tempo:** delays set to a note value (Sync) follow the host's tempo when *Follow host tempo* is on, otherwise the Tempo knob. **Tap** sets the tempo, and the time of delays set to *Free*.
-- **Expression pedal:** right-click a scene > *Expression pedal controls*. Wah Position, Volume and Whammy Position are at the top; any knob of the chain is in the list.
+- **Expression pedal:** learn it once (see [MIDI foot controllers](#midi-foot-controllers)), then right-click a scene > *Expression pedal controls*. Wah Position, Volume and Whammy Position are at the top; any knob of the chain is in the list.
 - **Copycat:**
   - Click its screen: load a `.nam`, find a pedal on TONE3000, or clear it.
   - Or drop a `.nam` file on the pedal.
@@ -212,6 +212,13 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   1. Right-click a knob, a switch, a pedal control, a scene or **Tap**, and choose *Learn MIDI*.
   2. Press the footswitch.
   3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
+- **Expression pedal** (for example plugged into the Chocolate):
+  1. Presets page > **Expression pedal...** > *Learn MIDI*, then move the pedal. (Also in a scene's right-click menu > *Expression pedal controls*.)
+  2. Right-click a scene > *Expression pedal controls* > choose what it moves in that scene, for example **Wah Position**. *Use this scene's choice in every scene* copies it to all eight.
+  3. Put the wah on the board and switch it on, with its Mode on *Expression*.
+  4. If heel and toe are the wrong way round: **Expression pedal...** > *Invert*.
+  - The treadle stays where your foot left it when the scene changes, and moving it does not mark the scene as changed.
+  - Right-clicking the wah's treadle and learning it also works, but then it moves the wah in every scene and nothing else.
 - **MIDI monitor:** if nothing happens, look at the monitor on the Presets page. It shows what really arrives.
 - **Standalone:** every MIDI input opens automatically, including devices that connect later. For Bluetooth, use *Pair Bluetooth MIDI...* in Settings. On macOS you can also pair in Audio MIDI Setup > Window > Show MIDI Studio > Configure Bluetooth (not in System Settings > Bluetooth).
 

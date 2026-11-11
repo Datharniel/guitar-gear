@@ -222,8 +222,9 @@ MidiRouter::Table MidiRouter::compile(const MidiSettings& settings, IndexOf para
 template <typename Act>
 void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexcept
 {
-    if (isDuplicate(event, timeMs))
-        return;
+    // The duplicate filter is for footswitches. A continuous controller (an expression pedal) can
+    // send the same value again within 100 ms when it is rocked back and forth: never drop those.
+    const bool duplicate = isDuplicate(event, timeMs);
 
     const bool isNoteOrCc = event.type == MidiEvent::Type::controlChange || event.type == MidiEvent::Type::noteOn
                          || event.type == MidiEvent::Type::noteOff;
@@ -237,6 +238,13 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
         const auto& entry = table.entries[(size_t) i];
 
         if (! entry.source.matches(event))
+            continue;
+
+        const bool continuousControl = event.type == MidiEvent::Type::controlChange
+                                    && (entry.kind == MidiTarget::Kind::expression
+                                        || (entry.kind == MidiTarget::Kind::parameter && ! entry.parameterIsSwitch));
+
+        if (duplicate && ! continuousControl)
             continue;
 
         if (event.type == MidiEvent::Type::programChange)
@@ -309,7 +317,7 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
     }
 
     // Default: Program Change 0-7 selects scenes 1-8 (or presets), unless a learned mapping uses it.
-    if (event.type == MidiEvent::Type::programChange && ! learnedProgramChange)
+    if (event.type == MidiEvent::Type::programChange && ! learnedProgramChange && ! duplicate)
     {
         if (table.programChangeSelectsPresets)
             act(Action { Action::Type::selectPreset, event.number, 0.0f });

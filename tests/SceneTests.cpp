@@ -128,6 +128,57 @@ TEST_CASE("Program Change switches the scene on the next block, then the host se
     REQUIRE_FALSE(rig.processor.getRig().isSceneModified());
 }
 
+TEST_CASE("The expression pedal moves the wah, stays where it is across scenes, and is not an unsaved change", "[scenes][midi][pedals]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    auto layout = r.getBoardLayout();
+    layout.place(dsg::PedalType::wah, dsg::PedalZone::pre, 0);
+    r.setBoardLayout(layout);
+    juce::String error;
+    REQUIRE(r.saveAsNew("Expression Test", error));
+
+    for (int scene : { 0, 1 })
+        r.setExpressionTarget(scene, "wah_position");
+
+    // Learn: the next message from the pedal (CC 4) becomes the expression pedal.
+    dsg::MidiTarget expression;
+    expression.kind = dsg::MidiTarget::Kind::expression;
+    r.addLearnedMapping(expression, dsg::MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(1, 4, 30), 0));
+    REQUIRE(r.mappingsFor(expression).size() == 1);
+    rig.block(); // the processor picks up the new MIDI table
+
+    const auto toeDown = juce::MidiMessage::controllerEvent(1, 4, 127);
+    rig.block(&toeDown);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(100.0f));
+    REQUIRE_FALSE(r.isSceneModified()); // playing the pedal is not editing the scene
+
+    // Scene 2 by Program Change: its stored wah position is 50, but the treadle is still toe down.
+    const auto programChange = juce::MidiMessage::programChange(1, 1);
+    rig.block(&programChange);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 1);
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(100.0f));
+
+    // And from the UI.
+    r.selectScene(0);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(100.0f));
+
+    // Rocked back to the middle.
+    rig.wait(150);
+    const auto middle = juce::MidiMessage::controllerEvent(1, 4, 64);
+    rig.block(&middle);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(50.4f).margin(0.5f));
+
+    auto settings = r.getMidiSettings();
+    settings.mappings.clear();
+    r.setMidiSettings(settings);
+    r.getPresetFile().deleteFile();
+}
+
 TEST_CASE("The host changing the scene parameter (REAPER Learn, automation) switches scenes", "[scenes]")
 {
     Rig rig;

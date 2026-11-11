@@ -151,6 +151,11 @@ void Rig::applyScene(int scene)
         }
     }
 
+    // The expression pedal stays where it is: its target in the new scene follows it.
+    if (const float position = processor.getExpressionPosition(); position >= 0.0f)
+        if (const int index = processor.parameterIndex(preset.scenes[(size_t) scene].expressionTarget); index >= 0)
+            setPlain(preset.scenes[(size_t) scene].expressionTarget, processor.parameterAt(index)->convertFrom0to1(position));
+
     setPlain(params::id::scene, (float) (scene + 1));
 }
 
@@ -363,10 +368,16 @@ bool Rig::saveAsNew(const juce::String& name, juce::String& error)
 
 bool Rig::isSceneModified() const
 {
-    const auto& stored = preset.scenes[(size_t) getActiveScene()].values;
+    const auto& scene = preset.scenes[(size_t) getActiveScene()];
+    const auto& stored = scene.values;
+    // Moving the expression pedal is playing, not editing the scene.
+    const bool pedalInUse = processor.getExpressionPosition() >= 0.0f;
 
     for (const auto& id : params::sceneParameterIds())
     {
+        if (pedalInUse && id == scene.expressionTarget)
+            continue;
+
         const auto it = stored.find(id);
         const int index = processor.parameterIndex(id);
 
