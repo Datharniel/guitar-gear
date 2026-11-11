@@ -72,25 +72,66 @@ juce::Typeface::Ptr LookAndFeel::getTypefaceForFont(const juce::Font& f)
 
 void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& background, bool highlighted, bool down)
 {
-    const auto area = button.getLocalBounds().toFloat().reduced(0.5f);
-    const float radius = std::min(10.0f, area.getHeight() * 0.3f);
-    auto colour = button.getToggleState() ? findColour(juce::TextButton::buttonOnColourId) : background;
+    // A key you can press: its side wall below it (the key's height), a body lit from above, a light inner
+    // edge along the top, a dark outline. Pressed, it sinks onto its wall. Lit (toggled on) keys glow.
+    const bool dark = theme.name == "Dark";
+    const bool on = button.getToggleState();
+    const bool enabled = button.isEnabled();
+    auto key = button.getLocalBounds().toFloat().reduced(0.5f, 0.5f).withTrimmedBottom(2.5f);
+    const float radius = std::min(9.0f, key.getHeight() * 0.3f);
+    auto colour = on ? findColour(juce::TextButton::buttonOnColourId) : background;
 
-    if (! button.isEnabled())
-        colour = colour.withMultipliedAlpha(0.5f);
-    else if (down)
-        colour = colour.darker(0.15f);
-    else if (highlighted)
-        colour = colour.brighter(theme.name == "Dark" ? 0.12f : 0.0f).darker(theme.name == "Dark" ? 0.0f : 0.04f);
+    if (! enabled)
+        colour = colour.withMultipliedAlpha(0.55f);
+    else if (highlighted && ! down)
+        colour = colour.brighter(dark ? 0.1f : 0.0f).darker(dark ? 0.0f : 0.03f);
 
-    g.setColour(colour);
-    g.fillRoundedRectangle(area, radius);
-
-    if (! button.getToggleState())
+    // Glow under a lit key.
+    if (on && enabled)
     {
-        g.setColour(findColour(juce::ComboBox::outlineColourId));
-        g.drawRoundedRectangle(area, radius, 1.0f);
+        g.setColour(colour.withAlpha(0.22f));
+        g.fillRoundedRectangle(key.expanded(2.5f).translated(0.0f, 1.5f), radius + 2.5f);
     }
+
+    // The side wall and a contact shadow.
+    const float travel = down ? 2.0f : 0.0f;
+    g.setColour(juce::Colours::black.withAlpha(enabled ? (dark ? 0.55f : 0.18f) : 0.1f));
+    g.fillRoundedRectangle(key.translated(0.0f, 3.0f), radius);
+    g.setColour(colour.darker(dark ? 0.55f : 0.25f));
+    g.fillRoundedRectangle(key.translated(0.0f, 2.5f), radius);
+
+    key = key.translated(0.0f, travel);
+
+    // The body: lighter at the top.
+    g.setGradientFill(juce::ColourGradient(colour.brighter(dark ? 0.16f : 0.06f), key.getX(), key.getY(), colour.darker(dark ? 0.18f : 0.05f), key.getX(),
+                                           key.getBottom(), false));
+    g.fillRoundedRectangle(key, radius);
+
+    // A glossy top half on lit keys; a light inner edge on all.
+    if (on && enabled)
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.28f), key.getX(), key.getY(), juce::Colours::white.withAlpha(0.04f), key.getX(),
+                                               key.getCentreY(), false));
+        g.fillRoundedRectangle(key.withHeight(key.getHeight() * 0.5f).reduced(1.5f, 1.0f), radius - 1.0f);
+    }
+
+    g.setColour(juce::Colours::white.withAlpha(enabled ? (on ? 0.35f : (dark ? 0.12f : 0.85f)) : 0.05f));
+    g.drawLine(key.getX() + radius, key.getY() + 1.0f, key.getRight() - radius, key.getY() + 1.0f, 1.0f);
+    g.setColour(on ? colour.darker(0.35f) : (dark ? juce::Colours::black.withAlpha(0.65f) : findColour(juce::ComboBox::outlineColourId)));
+    g.drawRoundedRectangle(key, radius, 1.0f);
+}
+
+void LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool down)
+{
+    // The label sits on the key: it moves down with it, with a faint engraved shadow.
+    const auto area = button.getLocalBounds().toFloat().withTrimmedBottom(2.5f).translated(0.0f, down ? 2.0f : 0.0f).reduced(4.0f, 0.0f);
+    const auto colour = button.findColour(button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId)
+                            .withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f);
+    g.setFont(getTextButtonFont(button, button.getHeight()));
+    g.setColour(colour.getPerceivedBrightness() > 0.5f ? juce::Colours::black.withAlpha(0.35f) : juce::Colours::white.withAlpha(0.25f));
+    g.drawFittedText(button.getButtonText(), area.translated(0.0f, 1.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    g.setColour(colour);
+    g.drawFittedText(button.getButtonText(), area.toNearestInt(), juce::Justification::centred, 1, 0.8f);
 }
 
 juce::Font LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight)
@@ -107,13 +148,34 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button
     const bool on = button.getToggleState();
     const float alpha = button.isEnabled() ? 1.0f : 0.45f;
 
-    g.setColour((on ? theme.accent : (theme.name == "Dark" ? juce::Colour(0xff3a3a42) : juce::Colour(0xffd9cfd4))).withMultipliedAlpha(alpha));
-    g.fillRoundedRectangle(track, h * 0.5f);
+    // A recessed track (shadow inside along its top), pink and glowing when on.
+    const bool dark = theme.name == "Dark";
+    const auto trackColour = on ? theme.accent : (dark ? juce::Colour(0xff26252b) : juce::Colour(0xffd9cfd4));
 
+    if (on)
+    {
+        g.setColour(theme.accent.withAlpha(0.22f * alpha));
+        g.fillRoundedRectangle(track.expanded(2.0f), h * 0.5f + 2.0f);
+    }
+
+    g.setColour(trackColour.withMultipliedAlpha(alpha));
+    g.fillRoundedRectangle(track, h * 0.5f);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f * alpha), track.getX(), track.getY(), juce::Colours::transparentBlack, track.getX(),
+                                           track.getY() + h * 0.45f, false));
+    g.fillRoundedRectangle(track, h * 0.5f);
+    g.setColour(juce::Colours::white.withAlpha((dark ? 0.08f : 0.6f) * alpha));
+    g.drawLine(track.getX() + h * 0.5f, track.getBottom() - 0.5f, track.getRight() - h * 0.5f, track.getBottom() - 0.5f, 1.0f);
+
+    // The knob: a white bead with a shadow and a light from above.
     const float knob = h - 4.0f;
     const auto thumb = juce::Rectangle<float>(knob, knob).withCentre({ on ? track.getRight() - h * 0.5f : track.getX() + h * 0.5f, track.getCentreY() });
-    g.setColour(juce::Colours::white.withMultipliedAlpha(alpha));
+    g.setColour(juce::Colours::black.withAlpha(0.35f * alpha));
+    g.fillEllipse(thumb.translated(0.0f, 1.5f));
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withMultipliedAlpha(alpha), thumb.getX(), thumb.getY(),
+                                           juce::Colour(0xffcfcbd4).withMultipliedAlpha(alpha), thumb.getX(), thumb.getBottom(), false));
     g.fillEllipse(thumb);
+    g.setColour(juce::Colours::black.withAlpha(0.15f * alpha));
+    g.drawEllipse(thumb, 0.8f);
 
     if (highlighted)
     {

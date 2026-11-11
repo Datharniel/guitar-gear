@@ -25,6 +25,7 @@ public:
     juce::Font getTextButtonFont(juce::TextButton& button, int buttonHeight) override;
 
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool down) override;
+    void drawButtonText(juce::Graphics& g, juce::TextButton& button, bool highlighted, bool down) override;
 
     void drawComboBox(juce::Graphics& g, int width, int height, bool down, int buttonX, int buttonY, int buttonW, int buttonH,
                       juce::ComboBox& box) override;

@@ -83,52 +83,185 @@ void screw(juce::Graphics& g, juce::Point<float> c, float r, float angle)
 /** A valve seen through the grille: glass, plates, getter and the glowing heater. */
 void drawValve(juce::Graphics& g, juce::Rectangle<float> v, bool on)
 {
+    // A glass bottle on a black base: tip at the top, getter mirror under the dome, mica spacers holding a
+    // dark plate structure, and (when on) the heater's orange glow showing through the plate's slots.
     const float w = v.getWidth();
-    const auto glass = v.withTrimmedBottom(v.getHeight() * 0.12f);
+    const auto base = v.withTop(v.getBottom() - v.getHeight() * 0.13f);
+    const auto glass = v.withBottom(base.getY() + w * 0.08f).withTrimmedTop(w * 0.12f);
     juce::Path envelope;
     envelope.addRoundedRectangle(glass.getX(), glass.getY(), glass.getWidth(), glass.getHeight(), w * 0.5f, w * 0.5f, true, true, false, false);
 
-    // Heater glow, under everything.
+    // Heater glow lights the chassis behind and around the valve.
     if (on)
     {
-        const auto c = juce::Point<float>(v.getCentreX(), glass.getY() + glass.getHeight() * 0.62f);
-        juce::ColourGradient glow(juce::Colour(0xffffb070).withAlpha(0.95f), c.x, c.y, juce::Colour(0xffff2e93).withAlpha(0.0f), c.x + w * 1.6f, c.y, true);
-        glow.addColour(0.25, juce::Colour(0xffff6a3d).withAlpha(0.7f));
-        glow.addColour(0.6, juce::Colour(0xffff2e93).withAlpha(0.25f));
+        const auto c = juce::Point<float>(v.getCentreX(), glass.getY() + glass.getHeight() * 0.6f);
+        juce::ColourGradient glow(juce::Colour(0xffffa055).withAlpha(0.75f), c.x, c.y, juce::Colour(0xffff2e93).withAlpha(0.0f), c.x + w * 2.0f, c.y, true);
+        glow.addColour(0.3, juce::Colour(0xffff6a3d).withAlpha(0.45f));
+        glow.addColour(0.65, juce::Colour(0xffff2e93).withAlpha(0.14f));
         g.setGradientFill(glow);
-        g.fillEllipse(circle(c, w * 1.6f));
+        g.fillEllipse(circle(c, w * 2.0f));
     }
 
-    // Plates inside.
-    const auto plate = glass.reduced(w * 0.22f, glass.getHeight() * 0.2f).withTrimmedTop(glass.getHeight() * 0.08f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff5a5a62), plate.getX(), plate.getY(), juce::Colour(0xff1c1c20), plate.getRight(), plate.getY(), false));
-    g.fillRect(plate);
-    g.setColour(juce::Colours::black.withAlpha(0.5f));
-
-    for (int i = 1; i < 4; ++i)
-        g.fillRect(plate.getX(), plate.getY() + plate.getHeight() * (float) i / 4.0f, plate.getWidth(), 1.0f);
-
-    if (on)
+    // Inside the glass, clipped to it.
     {
-        g.setColour(juce::Colour(0xffffa860).withAlpha(0.85f));
-        g.fillRect(plate.withSizeKeepingCentre(plate.getWidth() * 0.2f, plate.getHeight() * 0.8f));
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(envelope);
+
+        // Smoky glass tint.
+        g.setColour(juce::Colour(0xff1a1418).withAlpha(0.55f));
+        g.fillPath(envelope);
+
+        // The plate: a dark grey box with vertical seams, between two mica spacers.
+        const auto plate = glass.reduced(w * 0.2f, 0.0f).withTrimmedTop(glass.getHeight() * 0.3f).withTrimmedBottom(glass.getHeight() * 0.16f);
+        juce::ColourGradient plateMetal(juce::Colour(0xff6c6c74), plate.getX(), plate.getY(), juce::Colour(0xff1a1a1e), plate.getRight(), plate.getY(), false);
+        plateMetal.addColour(0.35, juce::Colour(0xff45454c));
+        g.setGradientFill(plateMetal);
+        g.fillRect(plate);
+        g.setColour(juce::Colours::black.withAlpha(0.55f));
+
+        for (int i = 1; i < 3; ++i)
+            g.fillRect(plate.getX() + plate.getWidth() * (float) i / 3.0f, plate.getY(), std::max(0.6f, w * 0.02f), plate.getHeight());
+
+        // The heater shows through a slot in the middle of the plate.
+        if (on)
+        {
+            const auto slot = plate.withSizeKeepingCentre(std::max(1.0f, plate.getWidth() * 0.16f), plate.getHeight() * 0.86f);
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xffffd09a), slot.getCentreX(), slot.getCentreY(), juce::Colour(0xffff6a2a), slot.getCentreX(),
+                                                   slot.getY(), false));
+            g.fillRect(slot);
+            g.setColour(juce::Colour(0xffffb070).withAlpha(0.35f));
+            g.fillRect(slot.expanded(w * 0.06f, 0.0f));
+        }
+
+        // Mica spacers: thin pale discs above and below the plate.
+        for (const float y : { plate.getY() - w * 0.05f, plate.getBottom() + w * 0.01f })
+        {
+            g.setColour(juce::Colour(0xffd8cfc2).withAlpha(0.75f));
+            g.fillRect(glass.getX() + w * 0.1f, y, glass.getWidth() - w * 0.2f, std::max(1.0f, w * 0.05f));
+        }
+
+        // The getter: a silver mirror coating under the dome, and its ring.
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd4d4dc).withAlpha(0.95f), glass.getCentreX(), glass.getY(), juce::Colour(0xff6a6a74).withAlpha(0.0f),
+                                               glass.getCentreX(), glass.getY() + glass.getHeight() * 0.24f, false));
+        g.fillRect(glass.withHeight(glass.getHeight() * 0.24f));
+        g.setColour(juce::Colour(0xff8c8c96));
+        g.drawEllipse(juce::Rectangle<float>(w * 0.42f, w * 0.14f).withCentre({ glass.getCentreX(), glass.getY() + glass.getHeight() * 0.22f }),
+                      std::max(0.6f, w * 0.03f));
+
+        // Glass reflections: a strong band on the left, a soft one on the right.
+        g.setColour(juce::Colours::white.withAlpha(0.42f));
+        g.fillRoundedRectangle(glass.getX() + w * 0.12f, glass.getY() + w * 0.35f, w * 0.09f, glass.getHeight() * 0.62f, w * 0.045f);
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        g.fillRoundedRectangle(glass.getRight() - w * 0.2f, glass.getY() + w * 0.45f, w * 0.05f, glass.getHeight() * 0.5f, w * 0.025f);
     }
 
-    // Getter flash at the top, then the glass itself.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffc8c8d0).withAlpha(0.8f), glass.getCentreX(), glass.getY(), juce::Colour(0xff6a6a72).withAlpha(0.0f),
-                                           glass.getCentreX(), glass.getY() + glass.getHeight() * 0.18f, false));
-    g.fillPath(envelope);
-    g.setColour(juce::Colours::white.withAlpha(0.06f));
-    g.fillPath(envelope);
-    g.setColour(juce::Colours::white.withAlpha(0.35f));
-    g.fillRoundedRectangle(glass.getX() + w * 0.15f, glass.getY() + w * 0.3f, w * 0.1f, glass.getHeight() * 0.6f, w * 0.05f);
-    g.setColour(juce::Colours::white.withAlpha(0.2f));
-    g.strokePath(envelope, juce::PathStrokeType(1.0f));
+    g.setColour(juce::Colours::white.withAlpha(0.22f));
+    g.strokePath(envelope, juce::PathStrokeType(std::max(0.8f, w * 0.025f)));
 
-    // Bakelite base.
-    const auto base = v.withTop(glass.getBottom()).reduced(w * 0.08f, 0.0f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a2a2e), base.getX(), base.getY(), juce::Colour(0xff0b0b0d), base.getRight(), base.getY(), false));
-    g.fillRoundedRectangle(base, w * 0.06f);
+    // The sealing tip on top.
+    g.setColour(juce::Colour(0xff9a96a0).withAlpha(0.8f));
+    g.fillEllipse(juce::Rectangle<float>(w * 0.16f, w * 0.18f).withCentre({ glass.getCentreX(), glass.getY() - w * 0.04f }));
+
+    // Black bakelite base with a key ridge, sitting in a chrome socket ring.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff34343a), base.getX(), base.getY(), juce::Colour(0xff08080a), base.getRight(), base.getY(), false));
+    g.fillRoundedRectangle(base.reduced(w * 0.06f, 0.0f), w * 0.06f);
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.fillRect(base.reduced(w * 0.06f, 0.0f).withHeight(std::max(0.8f, w * 0.03f)));
+    const auto socket = base.withTop(base.getBottom() - std::max(1.5f, w * 0.08f)).expanded(w * 0.06f, 0.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd0d0d6), socket.getX(), socket.getY(), juce::Colour(0xff4c4c54), socket.getRight(), socket.getY(), false));
+    g.fillRoundedRectangle(socket, socket.getHeight() * 0.4f);
+}
+
+/**
+    A 12" speaker seen through the cloth, lit from the top left: the baffle's cut-out, the basket's
+    rim, the rubber surround, a paper cone with ridges, and the domed dust cap.
+*/
+void drawSpeaker(juce::Graphics& g, juce::Point<float> c, float r)
+{
+    const auto light = juce::Point<float>(-0.5f, -0.6f); // where the light comes from
+
+    // The hole in the baffle: a dark ring, deeper at the top.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black, c.x, c.y - r, juce::Colour(0xff121014), c.x, c.y + r, false));
+    g.fillEllipse(circle(c, r * 1.04f));
+
+    // The basket's rim: a thin metal ring.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff5a5862), c.x + light.x * r, c.y + light.y * r, juce::Colour(0xff17161a), c.x - light.x * r,
+                                           c.y - light.y * r, false));
+    g.fillEllipse(circle(c, r));
+
+    // The surround: a rubber roll that catches the light along its top left.
+    const float surround = r * 0.93f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a4650), c.x + light.x * surround, c.y + light.y * surround, juce::Colour(0xff0d0c0f),
+                                           c.x - light.x * surround, c.y - light.y * surround, false));
+    g.fillEllipse(circle(c, surround));
+
+    // The cone: lighter towards the edge, dark near the middle; a few ridges.
+    const float cone = r * 0.84f;
+    juce::ColourGradient paper(juce::Colour(0xff0b0a0d), c.x, c.y, juce::Colour(0xff35313a), c.x + cone, c.y, true);
+    paper.addColour(0.4, juce::Colour(0xff1b191e));
+    g.setGradientFill(paper);
+    g.fillEllipse(circle(c, cone));
+
+    for (const float ridge : { 0.48f, 0.66f, 0.82f })
+    {
+        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.drawEllipse(circle(c.translated(light.x * 0.8f, light.y * 0.8f), cone * ridge), std::max(0.6f, r * 0.012f));
+        g.setColour(juce::Colours::black.withAlpha(0.3f));
+        g.drawEllipse(circle(c.translated(-light.x * 0.8f, -light.y * 0.8f), cone * ridge), std::max(0.6f, r * 0.012f));
+    }
+
+    // A soft sheen on the paper, top left.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.08f), c.x + light.x * cone * 0.6f, c.y + light.y * cone * 0.6f,
+                                           juce::Colours::transparentWhite, c.x, c.y, true));
+    g.fillEllipse(circle(c, cone));
+
+    // The dust cap: a dome with a highlight.
+    const float cap = r * 0.26f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4c4852), c.x + light.x * cap, c.y + light.y * cap, juce::Colour(0xff0a090c), c.x - light.x * cap,
+                                           c.y - light.y * cap, false));
+    g.fillEllipse(circle(c, cap));
+    g.setColour(juce::Colours::white.withAlpha(0.14f));
+    g.fillEllipse(circle(c.translated(light.x * cap * 0.4f, light.y * cap * 0.4f), cap * 0.35f));
+}
+
+/** A filter capacitor can: a silver cylinder seen from the front, with a ridge near the top. */
+void drawCapacitor(juce::Graphics& g, juce::Rectangle<float> r)
+{
+    juce::ColourGradient can(juce::Colour(0xff55555c), r.getX(), r.getY(), juce::Colour(0xff1c1c20), r.getRight(), r.getY(), false);
+    can.addColour(0.3, juce::Colour(0xffb8b8c0));
+    can.addColour(0.45, juce::Colour(0xff7a7a82));
+    g.setGradientFill(can);
+    g.fillRoundedRectangle(r, r.getWidth() * 0.12f);
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRect(r.getX(), r.getY() + r.getHeight() * 0.12f, r.getWidth(), std::max(1.0f, r.getHeight() * 0.03f));
+    g.setColour(juce::Colour(0xffff2e93).withAlpha(0.55f)); // the sleeve's printed band
+    g.fillRect(r.getX(), r.getY() + r.getHeight() * 0.55f, r.getWidth(), std::max(1.0f, r.getHeight() * 0.06f));
+}
+
+/** The output transformer: a laminated core between two bell covers, four bolts. */
+void drawTransformer(juce::Graphics& g, juce::Rectangle<float> r)
+{
+    const auto core = r.reduced(0.0f, r.getHeight() * 0.18f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3e3e45), core.getX(), core.getY(), juce::Colour(0xff111114), core.getRight(), core.getBottom(), false));
+    g.fillRect(core);
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+
+    for (float y = core.getY() + 2.0f; y < core.getBottom(); y += 2.0f) // laminations
+        g.fillRect(core.getX(), y, core.getWidth(), 0.7f);
+
+    for (const bool top : { true, false })
+    {
+        const auto bell = top ? r.withHeight(r.getHeight() * 0.22f) : r.withTop(r.getBottom() - r.getHeight() * 0.22f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a4a52), bell.getX(), bell.getY(), juce::Colour(0xff151518), bell.getX(), bell.getBottom(), false));
+        g.fillRoundedRectangle(bell, bell.getHeight() * 0.3f);
+
+        for (const float x : { 0.18f, 0.82f })
+        {
+            const auto bolt = juce::Point<float>(bell.getX() + bell.getWidth() * x, bell.getCentreY());
+            g.setColour(juce::Colour(0xffa8a8b0));
+            g.fillEllipse(circle(bolt, std::max(1.0f, bell.getHeight() * 0.18f)));
+        }
+    }
 }
 
 /** The grille window: the dark chassis with the valves, behind perforated metal. Cached. */
@@ -146,31 +279,35 @@ juce::Image grilleImage(int width, int height, bool on)
     juce::Graphics g(image);
     const juce::Rectangle<float> r(0.0f, 0.0f, (float) width, (float) height);
 
-    // Inside the chassis.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0d0c0f), 0.0f, 0.0f, juce::Colour(0xff1d1418), 0.0f, (float) height, false));
+    // Inside the chassis: dark at the back, the aluminium chassis floor catching some light at the bottom.
+    const float h = r.getHeight();
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0b0a0d), 0.0f, 0.0f, juce::Colour(0xff1d1418), 0.0f, h * 0.85f, false));
     g.fillRect(r);
+    const auto floor = r.withTop(h * 0.9f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a4850), 0.0f, floor.getY(), juce::Colour(0xff1a191d), 0.0f, floor.getBottom(), false));
+    g.fillRect(floor);
+
+    // Filter capacitors between the preamp and the power valves, the output transformer at the right.
+    for (const float x : { 0.445f, 0.49f })
+        drawCapacitor(g, { r.getWidth() * x, h * 0.42f, r.getWidth() * 0.032f, h * 0.48f });
+
+    drawTransformer(g, { r.getWidth() * 0.82f, h * 0.3f, r.getWidth() * 0.12f, h * 0.6f });
 
     // Valves: three small preamp ones, two big power ones.
-    const float h = r.getHeight();
-    const struct { float x, w, hh; } valves[] { { 0.2f, 0.04f, 0.5f }, { 0.28f, 0.04f, 0.5f }, { 0.36f, 0.04f, 0.5f }, { 0.58f, 0.07f, 0.74f }, { 0.7f, 0.07f, 0.74f } };
+    const struct { float x, w, hh; } valves[] { { 0.2f, 0.042f, 0.52f }, { 0.28f, 0.042f, 0.52f }, { 0.36f, 0.042f, 0.52f }, { 0.58f, 0.075f, 0.78f },
+                                                { 0.7f, 0.075f, 0.78f } };
 
     for (const auto& v : valves)
     {
         const float vw = v.w * r.getWidth();
-        drawValve(g, { v.x * r.getWidth(), h - v.hh * h - h * 0.04f, vw, v.hh * h }, on);
+        drawValve(g, { v.x * r.getWidth(), h * 0.92f - v.hh * h, vw, v.hh * h }, on);
     }
 
-    // Transformer block at the right.
-    const auto transformer = juce::Rectangle<float>(r.getWidth() * 0.82f, h * 0.38f, r.getWidth() * 0.12f, h * 0.58f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3a40), transformer.getX(), transformer.getY(), juce::Colour(0xff121215), transformer.getRight(),
-                                           transformer.getBottom(), false));
-    g.fillRoundedRectangle(transformer, 3.0f);
-
-    // Perforated metal plate over it: a hexagonal grid of round holes.
+    // Perforated metal plate over it: a hexagonal grid of round holes, open enough to see the valves.
     juce::Path plate;
     plate.addRectangle(r);
-    const float hole = std::max(2.0f, h * 0.035f);
-    const float pitch = hole * 2.7f;
+    const float hole = std::max(2.0f, h * 0.042f);
+    const float pitch = hole * 2.45f;
     std::vector<juce::Point<float>> holes;
 
     for (float y = pitch * 0.5f, row = 0.0f; y < h; y += pitch * 0.866f, row += 1.0f)
@@ -186,14 +323,31 @@ juce::Image grilleImage(int width, int height, bool on)
     g.setGradientFill(metal);
     g.fillPath(plate);
 
-    // Each hole's lower edge catches the light.
-    g.setColour(juce::Colours::white.withAlpha(0.14f));
-
+    // Each hole: its lower edge catches the light, its upper edge is in shadow.
     for (const auto& c : holes)
     {
-        juce::Path lip;
+        juce::Path lip, shade;
         lip.addCentredArc(c.x, c.y, hole, hole, 0.0f, pi * 0.6f, pi * 1.4f, true);
+        shade.addCentredArc(c.x, c.y, hole, hole, 0.0f, -pi * 0.4f, pi * 0.4f, true);
+        g.setColour(juce::Colours::white.withAlpha(0.16f));
         g.strokePath(lip, juce::PathStrokeType(0.8f));
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.strokePath(shade, juce::PathStrokeType(0.8f));
+    }
+
+    // The valves light the metal from behind: a warm wash on the plate around them.
+    if (on)
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(plate);
+
+        for (const float x : { 0.28f, 0.62f })
+        {
+            const juce::Point<float> c { r.getWidth() * x, h * 0.6f };
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff8a3d).withAlpha(0.22f), c.x, c.y, juce::Colour(0xffff2e93).withAlpha(0.0f),
+                                                   c.x + r.getWidth() * 0.18f, c.y, true));
+            g.fillRect(r);
+        }
     }
 
     // Inner frame shadow.
@@ -595,16 +749,7 @@ void drawSpeakerCab(juce::Graphics& g, juce::Rectangle<float> bounds, const CabL
         for (int i = 0; i < 4; ++i)
         {
             const auto c = juce::Point<float>(cloth.getX() + cloth.getWidth() * (i % 2 == 0 ? 0.27f : 0.73f), cloth.getY() + cloth.getHeight() * (i < 2 ? 0.28f : 0.72f));
-            const float r = std::min(cloth.getWidth(), cloth.getHeight()) * 0.215f;
-            juce::ColourGradient cone(juce::Colour(0xff050406), c.x, c.y, juce::Colour(0xff2a272e), c.x + r, c.y, true);
-            cone.addColour(0.25, juce::Colour(0xff17151a));
-            cone.addColour(0.92, juce::Colour(0xff1c1a20));
-            g.setGradientFill(cone);
-            g.fillEllipse(circle(c, r));
-            g.setColour(juce::Colour(0xff3a363f));
-            g.drawEllipse(circle(c, r), r * 0.05f);
-            g.setColour(juce::Colour(0xff26232a));
-            g.fillEllipse(circle(c, r * 0.24f));
+            drawSpeaker(g, c, std::min(cloth.getWidth(), cloth.getHeight()) * 0.215f);
         }
 
         const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
@@ -615,6 +760,27 @@ void drawSpeakerCab(juce::Graphics& g, juce::Rectangle<float> bounds, const CabL
         g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.06f), cloth.getX(), cloth.getY(), juce::Colours::black.withAlpha(0.4f),
                                                cloth.getX(), cloth.getBottom(), false));
         g.fillRect(cloth);
+
+        // The cloth is stretched over the frame: a faint diagonal sheen, and shadow along its edges (the frame's depth).
+        juce::ColourGradient sheen(juce::Colours::white.withAlpha(0.0f), cloth.getX(), cloth.getBottom(), juce::Colours::white.withAlpha(0.0f), cloth.getRight(),
+                                   cloth.getY(), false);
+        sheen.addColour(0.45, juce::Colours::white.withAlpha(0.0f));
+        sheen.addColour(0.55, juce::Colours::white.withAlpha(0.05f));
+        sheen.addColour(0.65, juce::Colours::white.withAlpha(0.0f));
+        g.setGradientFill(sheen);
+        g.fillRect(cloth);
+
+        const float edge = W * 0.03f;
+
+        for (int side = 0; side < 4; ++side)
+        {
+            const auto band = side == 0 ? cloth.withHeight(edge) : side == 1 ? cloth.withTop(cloth.getBottom() - edge)
+                            : side == 2 ? cloth.withWidth(edge) : cloth.withLeft(cloth.getRight() - edge);
+            const auto from = side == 0 ? band.getTopLeft() : side == 1 ? band.getBottomLeft() : side == 2 ? band.getTopLeft() : band.getTopRight();
+            const auto to = side == 0 ? band.getBottomLeft() : side == 1 ? band.getTopLeft() : side == 2 ? band.getTopRight() : band.getTopLeft();
+            g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), from, juce::Colours::transparentBlack, to, false));
+            g.fillRect(band);
+        }
     }
 
     g.setColour(juce::Colours::black.withAlpha(0.7f));
