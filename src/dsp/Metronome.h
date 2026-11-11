@@ -68,7 +68,7 @@ public:
                     {
                         const double barStart = transport.lastBarPpq.value_or(0.0);
                         const auto inBar = (std::int64_t) std::floor(ppq - barStart + 1.0e-9);
-                        startClick(accentEvery > 0 && inBar % accentEvery == 0);
+                        startClick(accentEvery > 0 && inBar % accentEvery == 0, accentEvery > 0 ? (int) (inBar % accentEvery) : 0);
                     }
 
                     lastHostBeat = beat;
@@ -84,7 +84,7 @@ public:
                 if (beat != freeBeatIndex)
                 {
                     freeBeatIndex = beat;
-                    startClick(accentEvery > 0 && beat % accentEvery == 0);
+                    startClick(accentEvery > 0 && beat % accentEvery == 0, accentEvery > 0 ? (int) (beat % accentEvery) : 0);
                 }
 
                 freeBeats += beatsPerSample;
@@ -109,12 +109,16 @@ public:
     /** Beats clicked so far (a light can blink when it changes). Any thread. */
     int getBeatCount() const noexcept { return beats.load(std::memory_order_relaxed); }
 
+    /** Where the last click fell in the bar (0 = the accent), or 0 without accents. Any thread. */
+    int getBeatInBar() const noexcept { return lastBeatInBar.load(std::memory_order_relaxed); }
+
     /** True when the last click was an accent. Any thread. */
     bool lastWasAccent() const noexcept { return lastAccent.load(std::memory_order_relaxed); }
 
 private:
-    void startClick(bool isAccent) noexcept
+    void startClick(bool isAccent, int beatInBar) noexcept
     {
+        lastBeatInBar.store(beatInBar, std::memory_order_relaxed);
         accent = isAccent;
         age = 0;
         phase = 0.0;
@@ -139,6 +143,7 @@ private:
 
     std::atomic<int> beats { 0 };
     std::atomic<bool> lastAccent { false };
+    std::atomic<int> lastBeatInBar { 0 };
 };
 
 } // namespace dsg

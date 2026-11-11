@@ -107,6 +107,10 @@ public:
     /** Any thread: clicks so far and whether the last was an accent (the metronome's light). */
     int getMetronomeBeats() const noexcept { return metronome.getBeatCount(); }
     bool lastMetronomeBeatWasAccent() const noexcept { return metronome.lastWasAccent(); }
+    int getMetronomeBeatInBar() const noexcept { return metronome.getBeatInBar(); }
+
+    /** Message thread: true while the tempo comes from the host (Follow host tempo, and the host gives one). */
+    bool isTempoFromHost() const noexcept;
 
     /** Message thread: a tap on the Tap button. Sets the tempo (and Free delay times) from the second tap. */
     void tapTempo();

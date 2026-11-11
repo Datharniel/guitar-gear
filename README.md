@@ -49,7 +49,8 @@ Download the zip from the latest **Windows build** run on GitHub (Actions tab) a
 - **Gate:** on/off and **Threshold**. When on, it starts open and closes after its release, so the first note is never cut.
 - **Tuner:** the button turns the tuner on, which mutes the output unless *Mute while tuning* is off in Settings. The big tuner covers the pages; click anywhere on it to close it.
 - **The small screen next to Tuner** always shows the note you are playing and how far off it is, without muting anything. Click it to open the big tuner.
-- **Preset bar:**
+- **Metronome:** the tempo screen (drag, scroll or double-click to change it), **Click** and **TAP**. See *Settings page*.
+- **Preset bar** (beside the page tabs):
   - `<` and `>` step through presets;
   - the name opens the list (load, save as new, open the folder);
   - **SAVE** turns pink when something is unsaved.
@@ -104,7 +105,7 @@ Browse, sign in and download. See [TONE3000](#tone3000).
 - **Input:** the guitar's input channel.
 - **Input calibration:** set *Interface level* to your interface's input level at 0 dBFS, in dBu (see its manual), so captures react like the real amp.
 - **Tuner and tempo:** A4 reference, *Mute while tuning*, *Follow host tempo*, and the **Tempo** knob.
-- **Metronome:** on/off (always off when the plugin opens), Level, and Accent (a higher click every 2 to 7 beats). The light flashes on every click. The same switch is in the header, under **Tuner**, showing the tempo: click it to switch on or off, right-click for level, accent and MIDI Learn.
+- **Metronome:** on/off (always off when the plugin opens), Level, and Accent (a higher click every 2 to 7 beats). The light flashes on every click. In the header, beside the tuner: a screen with the tempo and a dot for each beat of the bar, **Click** (on/off) and **TAP**. Change the tempo on the screen: drag up or down (Shift: fine), scroll, or double-click and type it. While it follows REAPER's tempo the screen says HOST. Right-click the screen for level, accent and *Follow host tempo*.
   - With *Follow host tempo* on and REAPER playing, it clicks on REAPER's beats (accents on its bars); otherwise on its own at the Tempo.
   - In REAPER the click is part of the plugin's output, so it gets recorded if you record the track's output. REAPER's own metronome is usually the better choice there.
   - Right-click it to learn a footswitch.

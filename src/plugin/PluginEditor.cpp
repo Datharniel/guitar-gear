@@ -113,6 +113,7 @@ public:
     Content(PluginProcessor& p, const ui::InterfaceSettings& interfaceSettings)
         : processor(p),
           header(p),
+          presetBar(p),
           scenes(p),
           rig(p),
           presets(p),
@@ -145,6 +146,10 @@ public:
 
         fullScreen.onClick = [this] { if (onFullScreen) onFullScreen(); };
         addAndMakeVisible(fullScreen);
+
+        // The preset bar sits beside the page keys (dark hardware in both themes).
+        presetBar.setLookAndFeel(&rackLook);
+        addAndMakeVisible(presetBar);
 
         tunerDisplay.onClose = [this]
         {
@@ -233,7 +238,7 @@ public:
         {
             const bool changed = version != lastVersion;
             lastVersion = version;
-            header.refreshPresets();
+            presetBar.refresh();
             scenes.refresh();
 
             if (wizard != nullptr)
@@ -288,6 +293,9 @@ public:
             tab.setBounds(t.removeFromLeft(t.getWidth() / (int) (&tabs.back() - &tab + 1)).reduced(2, 0));
 
         fullScreen.setBounds(tabsRow.getRight() - 40, headerHeight + 4, 40, tabsHeight - 8); // level with the tab pill
+
+        const int presetLeft = tabArea().getRight() + 24;
+        presetBar.setBounds(presetLeft, headerHeight + 2, std::min(440, fullScreen.getX() - 16 - presetLeft), tabsHeight - 4);
         area.removeFromTop(4);
         scenes.setBounds(area.removeFromTop(scenesHeight).reduced(margin - 3, 3));
         area.removeFromTop(10);
@@ -306,7 +314,9 @@ private:
     juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 480, tabsHeight - 16 }; }
 
     PluginProcessor& processor;
+    ui::LookAndFeel rackLook { ui::Theme::dark() }; // before the components that use it
     HeaderBar header;
+    PresetBar presetBar;
     std::array<TabKey, 4> tabs;
     FullScreenButton fullScreen;
     SceneBar scenes;

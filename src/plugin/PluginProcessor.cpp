@@ -275,6 +275,11 @@ Engine::Settings PluginProcessor::readSettings() const noexcept
     return s;
 }
 
+bool PluginProcessor::isTempoFromHost() const noexcept
+{
+    return hostBpm.load(std::memory_order_relaxed) > 0.0 && rawValues[(size_t) tempoFollowsHostIndex]->load() > 0.5f;
+}
+
 double PluginProcessor::getEffectiveTempo() const noexcept
 {
     // Message thread: reads the parameters directly (the overrides belong to the audio thread).

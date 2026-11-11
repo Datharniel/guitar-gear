@@ -26,34 +26,61 @@ private:
 };
 
 /**
-    The metronome under the Tuner button: a light that flashes on every click and the tempo.
-    Click: on or off. Right-click: level, accent, MIDI Learn.
+    The metronome block in the header: a glass screen with the tempo and a dot for every beat of the
+    bar (the beat lit as it clicks), a Click key (on/off) and a TAP key.
+    - Change the tempo on the screen: drag up or down (Shift: fine), the mouse wheel, or double-click
+      to type it. While the tempo comes from the host, the screen says HOST and follows it.
+    - Right-click the screen: level, accent, MIDI Learn. Right-click TAP: MIDI Learn.
 */
-class MetronomeButton final : public juce::Component,
-                              public juce::SettableTooltipClient
+class MetronomePanel final : public juce::Component,
+                             public juce::SettableTooltipClient
 {
 public:
-    explicit MetronomeButton(PluginProcessor& processor);
+    explicit MetronomePanel(PluginProcessor& processor);
 
     /** Message thread, about 30 times a second. */
     void update();
 
     void paint(juce::Graphics& g) override;
+    void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
 private:
+    /** A small hardware key with a jewel LED. */
+    class Key final : public juce::Button
+    {
+    public:
+        explicit Key(const juce::String& text) : juce::Button(text) {}
+        bool lit = false;
+        std::function<void()> onRightClick;
+        void mouseDown(const juce::MouseEvent& e) override;
+        void paintButton(juce::Graphics& g, bool highlighted, bool down) override;
+    };
+
+    juce::Rectangle<float> screenArea() const;
     void showMenu();
+    void setTempo(double bpm);
+    double tempoParameter() const;
 
     PluginProcessor& processor;
-    int lastBeat = 0;
+    Key click { "Click" }, tap { "TAP" };
+    juce::TextEditor typing;
+    double dragStartTempo = 120.0;
+    bool dragging = false;
+
+    int lastBeat = 0, beatInBar = 0, beatsPerBar = 4;
     juce::uint32 litUntil = 0;
-    bool accent = false, wasOn = false;
-    int shownBpm = 0;
+    bool accent = false, on = false, fromHost = false;
+    double shownTempo = 0.0;
 };
 
 /**
     Always visible: the name, input gain and meter, the input gate, the tuner
-    switch, the metronome and a small screen with the note being played, the preset bar, the
+    switch and a small screen with the note being played, the metronome, the
     output volume and meter, and CPU and latency.
 */
 class HeaderBar final : public juce::Component
@@ -64,7 +91,6 @@ public:
 
     /** Message thread, about 30 times a second. */
     void update();
-    void refreshPresets() { presets.refresh(); }
 
     /** The note finder shared with the big tuner. */
     const TunerReader& getTunerReader() const noexcept { return tunerReader; }
@@ -83,8 +109,7 @@ private:
     juce::AudioProcessorValueTreeState::ButtonAttachment tunerAttachment;
     TunerReader tunerReader;
     MiniTuner miniTuner { tunerReader };
-    MetronomeButton metronome { processor };
-    PresetBar presets;
+    MetronomePanel metronome { processor };
     juce::String status;
     bool fault = false;
     juce::uint32 faultUntil = 0;
