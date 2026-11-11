@@ -3,7 +3,9 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "ui/AmpArt.h"
 #include "ui/Fonts.h"
+#include "ui/Painters.h"
 #include "ui/PedalLooks.h"
 #include "ui/Theme.h"
 
@@ -175,30 +177,43 @@ void ChainStrip::paint(juce::Graphics& g)
 
             case Item::Kind::pedal:
             {
+                // A tiny version of the pedal: its worn paint, a lit (or dark) LED, its icon and its name.
                 const auto look = ui::lookFor(item.pedal, nullptr, isOn(processor, unitInfo(item.pedal).onId));
-                const auto chip = r.reduced(0.0f, 4.0f);
-                g.setColour(juce::Colours::black.withAlpha(0.35f));
-                g.fillRoundedRectangle(chip.translated(1.5f, 2.5f), 7.0f);
-                g.setColour(look.finish.paint);
-                g.fillRoundedRectangle(chip, 7.0f);
-                g.setColour(juce::Colours::white.withAlpha(0.12f));
-                g.drawRoundedRectangle(chip.reduced(0.5f), 7.0f, 1.0f);
+                const auto chip = r.reduced(0.0f, 3.0f);
+                const auto& finish = look.finish;
+                g.setColour(juce::Colours::black.withAlpha(0.45f));
+                g.fillRoundedRectangle(chip.translated(1.5f, 3.0f), 6.0f);
 
-                const bool on = look.on;
-                const auto led = juce::Rectangle<float>(7.0f, 7.0f).withCentre({ chip.getCentreX(), chip.getY() + 10.0f });
-                g.setColour(on ? theme.accent : juce::Colour(0xff2a2a2f));
-                g.fillEllipse(led);
-
-                if (on)
                 {
-                    g.setColour(theme.accent.withAlpha(0.35f));
-                    g.fillEllipse(led.expanded(4.0f));
+                    juce::Graphics::ScopedSaveState state(g);
+                    juce::Path body;
+                    body.addRoundedRectangle(chip, 6.0f);
+                    g.reduceClipRegion(body);
+                    g.setOpacity(1.0f); // images take the current colour's opacity (the shadow's)
+                    g.drawImage(ui::paintedSurface((int) chip.getWidth(), (int) chip.getHeight(), finish.paint, finish.wear, finish.seed), chip);
+                    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.14f), chip.getX(), chip.getY(), juce::Colours::black.withAlpha(0.18f),
+                                                           chip.getX(), chip.getBottom(), false));
+                    g.fillRect(chip);
                 }
 
-                g.setColour(look.finish.ink);
-                g.setFont(ui::font(chip.getWidth() < 46.0f ? 8.5f : 10.0f, ui::Weight::bold, 0.06f));
-                g.drawFittedText(look.name.toUpperCase(), chip.withTrimmedTop(18.0f).reduced(2.0f, 2.0f).toNearestInt(), juce::Justification::centred, 2,
-                                 0.8f);
+                g.setColour(juce::Colours::black.withAlpha(0.5f));
+                g.drawRoundedRectangle(chip.reduced(0.5f), 6.0f, 1.0f);
+                g.setColour(juce::Colours::white.withAlpha(0.18f));
+                g.drawLine(chip.getX() + 6.0f, chip.getY() + 1.0f, chip.getRight() - 6.0f, chip.getY() + 1.0f, 1.0f);
+
+                ui::drawJewelLed(g, { chip.getCentreX(), chip.getY() + 9.0f }, 3.6f, look.on, juce::Colour(0xffff2e93));
+
+                // The icon, when the chip is wide enough to read it.
+                auto inner = chip.withTrimmedTop(16.0f).reduced(3.0f, 2.0f);
+                auto nameArea = inner.removeFromBottom(chip.getWidth() < 46.0f ? 20.0f : 13.0f);
+
+                if (chip.getWidth() >= 40.0f && inner.getHeight() > 12.0f)
+                    ui::drawPedalIcon(g, inner.withSizeKeepingCentre(std::min(inner.getWidth(), inner.getHeight() * 1.2f), inner.getHeight()), look.icon,
+                                      finish.ink.withAlpha(0.85f), finish.paint, finish.seed);
+
+                g.setColour(finish.ink);
+                g.setFont(ui::font(chip.getWidth() < 46.0f ? 8.0f : 9.0f, ui::Weight::bold, 0.06f));
+                g.drawFittedText(look.name.toUpperCase(), nameArea.toNearestInt(), juce::Justification::centred, 2, 0.75f);
                 break;
             }
 
@@ -207,23 +222,86 @@ void ChainStrip::paint(juce::Graphics& g)
             {
                 const bool amp = item.kind == Item::Kind::amp;
                 const bool isSelected = selected == (amp ? Section::amp : Section::cab);
+                // A tiny amp head (tolex, glowing valves, a rose-gold faceplate with the slot) or a tiny cab (tolex, grille cloth).
                 const auto block = r.reduced(0.0f, 2.0f);
+                const bool off = ! isOn(processor, amp ? params::id::ampOn : params::id::cabOn);
                 juce::ignoreUnused(dark);
                 g.setColour(juce::Colours::black.withAlpha(0.5f));
-                g.fillRoundedRectangle(block.translated(0.0f, 2.0f), 9.0f);
-                g.setGradientFill(juce::ColourGradient(juce::Colour(0xff26242b), block.getX(), block.getY(), juce::Colour(0xff0e0d10), block.getX(), block.getBottom(), false));
-                g.fillRoundedRectangle(block, 9.0f);
-                g.setColour(isSelected ? theme.accent : juce::Colours::white.withAlpha(0.1f));
-                g.drawRoundedRectangle(block.reduced(0.75f), 9.0f, isSelected ? 2.0f : 1.0f);
+                g.fillRoundedRectangle(block.translated(0.0f, 2.5f), 8.0f);
 
-                const bool off = ! isOn(processor, amp ? params::id::ampOn : params::id::cabOn);
+                {
+                    juce::Graphics::ScopedSaveState state(g);
+                    juce::Path body;
+                    body.addRoundedRectangle(block, 8.0f);
+                    g.reduceClipRegion(body);
+                    g.setOpacity(1.0f);
+                    g.drawImage(ui::tolexSurface((int) block.getWidth(), (int) block.getHeight(), amp ? 5u : 21u), block);
+
+                    if (amp)
+                    {
+                        const auto plate = block.withTrimmedTop(block.getHeight() * 0.56f).reduced(5.0f, 0.0f).withTrimmedBottom(5.0f);
+                        ui::drawRoseGoldPlate(g, plate, 7u);
+                        g.setColour(ui::plateInk());
+                        g.setFont(ui::font(10.5f, ui::Weight::semibold));
+                        g.drawFittedText(slotText(true), plate.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.75f);
+
+                        // Three valves glowing through the grille while the amp plays.
+                        for (int v = 0; v < 3; ++v)
+                        {
+                            const juce::Point<float> valve { block.getX() + 14.0f + 9.0f * (float) v, block.getY() + block.getHeight() * 0.3f };
+                            g.setColour(off ? juce::Colour(0xff3a2a26) : juce::Colour(0xffff8a3d).withAlpha(0.85f));
+                            g.fillEllipse(valve.x - 2.5f, valve.y - 2.5f, 5.0f, 5.0f);
+
+                            if (! off)
+                            {
+                                g.setColour(juce::Colour(0xffff8a3d).withAlpha(0.22f));
+                                g.fillEllipse(valve.x - 6.0f, valve.y - 6.0f, 12.0f, 12.0f);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Grille cloth: a fine weave over black.
+                        const auto cloth = block.reduced(5.0f);
+                        g.setColour(juce::Colour(0xff0a090c));
+                        g.fillRoundedRectangle(cloth, 4.0f);
+
+                        for (float x = cloth.getX(); x < cloth.getRight(); x += 3.0f)
+                        {
+                            g.setColour(juce::Colours::white.withAlpha(0.045f));
+                            g.fillRect(x, cloth.getY(), 1.0f, cloth.getHeight());
+                        }
+
+                        for (float y = cloth.getY(); y < cloth.getBottom(); y += 3.0f)
+                        {
+                            g.setColour(juce::Colours::white.withAlpha(0.03f));
+                            g.fillRect(cloth.getX(), y, cloth.getWidth(), 1.0f);
+                        }
+                    }
+                }
+
+                g.setColour(isSelected ? theme.accent : juce::Colours::black.withAlpha(0.6f));
+                g.drawRoundedRectangle(block.reduced(0.75f), 8.0f, isSelected ? 2.0f : 1.0f);
+
+                if (isSelected)
+                {
+                    g.setColour(theme.accent.withAlpha(0.18f));
+                    g.drawRoundedRectangle(block.expanded(2.0f), 10.0f, 3.0f);
+                }
+
+                const auto titleArea = amp ? block.withHeight(block.getHeight() * 0.56f).withTrimmedLeft(38.0f) : block.withTrimmedBottom(block.getHeight() * 0.45f);
                 g.setColour(off ? juce::Colour(0xff8a8a94) : juce::Colour(0xffff2e93));
-                g.setFont(ui::font(15.0f, ui::Weight::bold, 0.14f));
-                g.drawText(amp ? (off ? "AMP OFF" : "AMP") : (off ? "CAB OFF" : "CAB"), block.withTrimmedBottom(block.getHeight() * 0.45f), juce::Justification::centredBottom);
-                g.setColour(juce::Colour(0xffd8d8de));
-                g.setFont(ui::font(11.0f, ui::Weight::medium));
-                g.drawFittedText(slotText(amp), block.withTrimmedTop(block.getHeight() * 0.55f).reduced(6.0f, 0.0f).toNearestInt(),
-                                 juce::Justification::centredTop, 1, 0.8f);
+                g.setFont(ui::font(amp ? 13.0f : 15.0f, ui::Weight::bold, 0.14f));
+                g.drawText(amp ? (off ? "AMP OFF" : "AMP") : (off ? "CAB OFF" : "CAB"), titleArea, amp ? juce::Justification::centred : juce::Justification::centredBottom);
+
+                if (! amp)
+                {
+                    g.setColour(juce::Colour(0xffd8d8de));
+                    g.setFont(ui::font(11.0f, ui::Weight::medium));
+                    g.drawFittedText(slotText(false), block.withTrimmedTop(block.getHeight() * 0.55f).reduced(8.0f, 0.0f).toNearestInt(),
+                                     juce::Justification::centredTop, 1, 0.8f);
+                }
+
                 break;
             }
 

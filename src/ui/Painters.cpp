@@ -4,6 +4,8 @@
 
 #include <array>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <numbers>
 #include <vector>
 
@@ -551,6 +553,57 @@ void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle
     g.drawText(text, area, justification, true);
 }
 
+void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, juce::uint32 seed)
+{
+    // A recess, the domed head, then the slot at a random angle.
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillEllipse(c.x - r - 0.8f, c.y - r - 0.3f, (r + 0.8f) * 2.0f, (r + 0.8f) * 2.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe4e4ea), c.x - r * 0.6f, c.y - r * 0.6f, juce::Colour(0xff3a3a42), c.x + r, c.y + r, true));
+    g.fillEllipse(c.x - r, c.y - r, r * 2.0f, r * 2.0f);
+    const float angle = (float) (seed % 180u) * juce::MathConstants<float>::pi / 180.0f;
+    const auto d = juce::Point<float>(std::cos(angle), std::sin(angle)) * (r * 0.72f);
+    g.setColour(juce::Colour(0xff17171b));
+    g.drawLine(c.x - d.x, c.y - d.y, c.x + d.x, c.y + d.y, r * 0.34f);
+    g.setColour(juce::Colours::white.withAlpha(0.25f));
+    g.drawLine(c.x - d.x, c.y - d.y + r * 0.2f, c.x + d.x, c.y + d.y + r * 0.2f, r * 0.12f);
+}
+
+namespace
+{
+/** Fine horizontal brushing for the panels, cached per size and theme. */
+juce::Image brushedGrain(int width, int height, bool dark)
+{
+    static std::map<std::tuple<int, int, bool>, juce::Image> cache;
+    const auto key = std::make_tuple(width, height, dark);
+
+    if (const auto it = cache.find(key); it != cache.end())
+        return it->second;
+
+    if (cache.size() > 48)
+        cache.clear();
+
+    juce::Image image(juce::Image::ARGB, std::max(1, width), std::max(1, height), true);
+    juce::Graphics g(image);
+    juce::Random random((juce::int64) width * 7919 + height);
+
+    for (int y = 0; y < height; ++y)
+    {
+        // Streaks of varying length and brightness, like a satin finish.
+        for (int streak = 0; streak < 3; ++streak)
+        {
+            const float x = random.nextFloat() * (float) width;
+            const float length = (float) width * (0.2f + 0.8f * random.nextFloat());
+            const float alpha = (dark ? 0.008f : 0.004f) + random.nextFloat() * (dark ? 0.014f : 0.008f);
+            g.setColour((dark ? juce::Colours::white : juce::Colours::black).withAlpha(alpha));
+            g.fillRect(x - length * 0.5f, (float) y, length, 1.0f);
+        }
+    }
+
+    cache[key] = image;
+    return image;
+}
+} // namespace
+
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float corner)
 {
     const auto& theme = currentTheme();
@@ -563,10 +616,42 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::Strin
     g.setGradientFill(juce::ColourGradient(theme.surface.brighter(dark ? 0.06f : 0.0f), area.getX(), area.getY(), theme.surface.darker(dark ? 0.12f : 0.02f),
                                            area.getX(), area.getBottom(), false));
     g.fillRoundedRectangle(area, corner);
-    g.setColour(juce::Colours::white.withAlpha(dark ? 0.07f : 0.6f));
+
+    // Brushed metal grain, clipped to the panel.
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path clip;
+        clip.addRoundedRectangle(area, corner);
+        g.reduceClipRegion(clip);
+        g.setOpacity(1.0f);
+        g.drawImageAt(brushedGrain((int) area.getWidth(), (int) area.getHeight(), dark), (int) area.getX(), (int) area.getY());
+
+        // A soft light from above, fading into the panel.
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(dark ? 0.035f : 0.25f), area.getCentreX(), area.getY(),
+                                               juce::Colours::transparentWhite, area.getCentreX(), area.getY() + std::min(140.0f, area.getHeight() * 0.5f), false));
+        g.fillRect(area);
+    }
+
+    // Bevel: a lit top edge and a dark bottom edge.
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.08f : 0.7f));
     g.drawLine(area.getX() + corner, area.getY() + 1.0f, area.getRight() - corner, area.getY() + 1.0f, 1.0f);
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.06f));
+    g.drawLine(area.getX() + corner, area.getBottom() - 1.0f, area.getRight() - corner, area.getBottom() - 1.0f, 1.0f);
     g.setColour(dark ? juce::Colours::black.withAlpha(0.5f) : pink.withAlpha(0.12f));
     g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+
+    // A screw in each corner (each slot at its own angle).
+    if (area.getWidth() > 80.0f && area.getHeight() > 60.0f)
+    {
+        const float inset = 9.0f;
+        juce::uint32 seed = (juce::uint32) (area.getX() * 13.0f + area.getY() * 7.0f);
+
+        for (const auto corner2 : { area.getTopLeft(), area.getTopRight(), area.getBottomLeft(), area.getBottomRight() })
+        {
+            const juce::Point<float> c { corner2.x + (corner2.x > area.getCentreX() ? -inset : inset), corner2.y + (corner2.y > area.getCentreY() ? -inset : inset) };
+            drawScrew(g, c, 3.2f, seed += 47u);
+        }
+    }
 
     if (title.isEmpty())
         return;
@@ -574,9 +659,13 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::Strin
     auto row = area.reduced(18.0f, 14.0f).removeFromTop(18.0f);
     g.setColour(pink);
     g.fillRoundedRectangle(row.removeFromLeft(4.0f).reduced(0.0f, 2.0f), 2.0f);
+    g.setColour(pink.withAlpha(0.25f));
+    g.fillRoundedRectangle(row.withWidth(4.0f).translated(-4.0f, 0.0f).expanded(2.0f, 0.0f).reduced(0.0f, 1.0f), 3.0f); // the bar's glow
     row.removeFromLeft(9.0f);
-    g.setColour(theme.accentText);
     g.setFont(font(13.0f, Weight::bold, 0.18f));
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.08f)); // engraved: a shadow under the letters
+    g.drawText(title.toUpperCase(), row.translated(0.0f, 1.0f), juce::Justification::centredLeft);
+    g.setColour(theme.accentText);
     g.drawText(title.toUpperCase(), row, juce::Justification::centredLeft);
 
     // A rule under the title, fading out to the right.

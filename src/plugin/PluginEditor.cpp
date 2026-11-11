@@ -11,6 +11,7 @@
 #include "plugin/Tone3000Page.h"
 #include "plugin/TunerViews.h"
 #include "ui/Fonts.h"
+#include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
 namespace dsg
@@ -21,6 +22,43 @@ namespace
 constexpr int refreshHz = 30;
 constexpr int headerHeight = 92;
 constexpr int tabsHeight = 44;
+
+/** A page key in the recessed tab rail: dark metal, a jewel LED lit on the page shown, engraved text. */
+class TabKey final : public juce::TextButton
+{
+public:
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const auto& theme = ui::currentTheme();
+        const bool dark = theme.name == "Dark";
+        const bool active = getToggleState();
+        const juce::Colour pink(0xffff2e93);
+        auto r = getLocalBounds().toFloat().reduced(1.0f, 1.5f);
+
+        if (down)
+            r = r.translated(0.0f, 0.8f);
+
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.5f : 0.15f));
+        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 8.0f);
+        const auto top = active ? (dark ? juce::Colour(0xff3a2030) : juce::Colour(0xffffe3ef)) : (dark ? juce::Colour(0xff2a282e) : juce::Colour(0xfffbf8fa));
+        const auto bottom = active ? (dark ? juce::Colour(0xff1d1018) : juce::Colour(0xfff6c8dc)) : (dark ? juce::Colour(0xff151418) : juce::Colour(0xffe9e4e8));
+        g.setGradientFill(juce::ColourGradient(top.brighter(highlighted ? 0.08f : 0.0f), r.getX(), r.getY(), bottom, r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, 8.0f);
+        g.setColour(juce::Colours::white.withAlpha(dark ? 0.1f : 0.8f));
+        g.drawLine(r.getX() + 8.0f, r.getY() + 1.0f, r.getRight() - 8.0f, r.getY() + 1.0f, 1.0f);
+        g.setColour(active ? pink.withAlpha(0.9f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f));
+        g.drawRoundedRectangle(r, 8.0f, active ? 1.4f : 1.0f);
+
+        ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
+
+        g.setFont(ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold, 0.04f));
+        const auto text = r.withTrimmedLeft(22.0f);
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.0f));
+        g.drawText(getButtonText(), text.translated(0.0f, 1.0f), juce::Justification::centred);
+        g.setColour(active ? (dark ? juce::Colours::white : theme.accentText) : theme.text.withAlpha(0.8f));
+        g.drawText(getButtonText(), text, juce::Justification::centred);
+    }
+};
 constexpr int scenesHeight = 46;
 constexpr int margin = 16;
 
@@ -226,9 +264,15 @@ public:
                                                juce::Colours::black.withAlpha(dark ? 0.35f : 0.08f), area.getX(), area.getY(), true));
         g.fillRect(area);
 
-        // The page tabs sit in a pill.
-        g.setColour(theme.surface);
-        g.fillRoundedRectangle(tabArea().toFloat().expanded(4.0f), 12.0f);
+        // The page keys sit in a recessed rail: darker inside, a shadow along its top edge, light along the bottom.
+        const auto rail = tabArea().toFloat().expanded(4.0f);
+        g.setColour(dark ? juce::Colour(0xff0b0a0d) : theme.surface.darker(0.06f));
+        g.fillRoundedRectangle(rail, 12.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f), rail.getX(), rail.getY(),
+                                               juce::Colours::transparentBlack, rail.getX(), rail.getY() + 8.0f, false));
+        g.fillRoundedRectangle(rail, 12.0f);
+        g.setColour(juce::Colours::white.withAlpha(dark ? 0.06f : 0.7f));
+        g.drawLine(rail.getX() + 12.0f, rail.getBottom() - 0.5f, rail.getRight() - 12.0f, rail.getBottom() - 0.5f, 1.0f);
     }
 
     void resized() override
@@ -263,7 +307,7 @@ private:
 
     PluginProcessor& processor;
     HeaderBar header;
-    std::array<juce::TextButton, 4> tabs;
+    std::array<TabKey, 4> tabs;
     FullScreenButton fullScreen;
     SceneBar scenes;
     RigPage rig;

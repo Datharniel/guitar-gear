@@ -40,6 +40,9 @@ void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engag
 */
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title = {}, float corner = 12.0f);
 
+/** A slotted screw head (rack or panel screw), lit from the top left. `seed` turns the slot. */
+void drawScrew(juce::Graphics& g, juce::Point<float> centre, float radius, juce::uint32 seed);
+
 /**
     A hardware screen: black glass set in a bezel, faint LCD pixel rows and a
     reflection across the top half. The same in both themes (it is hardware).

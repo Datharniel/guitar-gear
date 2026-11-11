@@ -99,6 +99,7 @@ private:
     SlotKind kind;
     juce::RangedAudioParameter* slotParameter = nullptr;
     std::array<Row, Engine::numSlots> rows;
+    std::array<juce::Rectangle<float>, Engine::numSlots> screens; // the glass screen behind each row's name
     std::unique_ptr<juce::FileChooser> chooser;
     int dragRow = -1;
 };

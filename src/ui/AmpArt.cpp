@@ -554,10 +554,10 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     label("Norm", parts.normalise.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
     drawToggleSwitch(g, parts.normalise, parts.toggleSize * 1.4f, look.normalise ? 0 : 1, 2);
 
-    // The power switch, with the pilot lamp above its name; then the logo.
+    // The power switch, with the pilot lamp beside it; then the logo.
     label("Power", parts.power.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
     drawToggleSwitch(g, parts.power, parts.toggleSize * 1.4f, look.power ? 0 : 1, 2);
-    drawJewelLed(g, parts.power.translated(0.0f, -parts.knobRadius * 2.75f), parts.knobRadius * 0.3f, look.on && look.power, pink);
+    drawJewelLed(g, parts.power.translated(fp.getWidth() * 0.019f, parts.knobRadius * 0.15f), parts.knobRadius * 0.2f, look.on && look.power, pink);
 
     auto logo = juce::Rectangle<float>(fp.getWidth() * 0.075f, fp.getHeight() * 0.6f).withCentre({ fp.getX() + fp.getWidth() * 0.955f, fp.getCentreY() + fp.getHeight() * 0.04f });
     drawPedalIcon(g, logo.removeFromTop(logo.getHeight() * 0.6f), PedalIcon::catHead, faceInk, roseGold, 11);

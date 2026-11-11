@@ -333,19 +333,22 @@ void SlotList::refresh()
         auto& row = rows[(size_t) i];
         const auto status = processor.getEngine().getSlotStatus(kind, i);
         juce::String name, detail;
-        auto nameColour = colours::text();
+
+        // The name glows on its glass screen: pink when loaded, amber while busy, red for a problem, dim when empty.
+        const juce::Colour screenPink(0xffff4fa6), screenAmber(0xffffc23d), screenRed(0xffff5a5a);
+        auto nameColour = screenPink;
 
         using State = Engine::SlotStatus::State;
 
         switch (status.state)
         {
             case State::empty:
-                name = "Empty";
-                nameColour = colours::dimText();
+                name = "EMPTY";
+                nameColour = screenPink.withAlpha(0.4f);
                 break;
             case State::loading:
                 name = "Loading " + status.pendingFile.getFileName() + "...";
-                nameColour = colours::warning();
+                nameColour = screenAmber;
                 break;
             case State::loaded:
                 name = status.file.getFileNameWithoutExtension();
@@ -353,11 +356,11 @@ void SlotList::refresh()
                 break;
             case State::failed:
                 name = "Could not load";
-                nameColour = colours::bad();
+                nameColour = screenRed;
                 break;
             case State::missing:
                 name = "Missing: " + status.file.getFileName();
-                nameColour = colours::bad();
+                nameColour = screenRed;
                 break;
         }
 
@@ -380,22 +383,22 @@ void SlotList::refresh()
         if (recovery.state == Rig::Recovery::State::downloading)
         {
             name = "Downloading from TONE3000...";
-            nameColour = colours::warning();
+            nameColour = screenAmber;
         }
 
         if (recovery.state == Rig::Recovery::State::failed || recovery.state == Rig::Recovery::State::needsReplacement)
         {
             detail = recovery.message + (recovery.state == Rig::Recovery::State::needsReplacement ? " Click Find for a replacement." : "");
-            row.detail.setColour(juce::Label::textColourId, colours::bad());
+            row.detail.setColour(juce::Label::textColourId, screenRed.withAlpha(0.8f));
         }
         else if (status.error.isNotEmpty())
         {
             detail = status.error;
-            row.detail.setColour(juce::Label::textColourId, colours::bad());
+            row.detail.setColour(juce::Label::textColourId, screenRed.withAlpha(0.8f));
         }
         else
         {
-            row.detail.setColour(juce::Label::textColourId, colours::dimText());
+            row.detail.setColour(juce::Label::textColourId, screenPink.withAlpha(0.55f));
         }
 
         row.name.setText(name, juce::dontSendNotification);
@@ -413,6 +416,7 @@ void SlotList::resized()
 {
     auto area = getLocalBounds();
     const int rowHeight = area.getHeight() / Engine::numSlots;
+    size_t index = 0;
 
     for (auto& row : rows)
     {
@@ -428,6 +432,8 @@ void SlotList::resized()
         r.removeFromRight(6);
         r = r.withSizeKeepingCentre(r.getWidth(), std::min(r.getHeight(), 48));
         r.removeFromRight(6);
+        screens[index++] = r.toFloat();
+        r.reduce(8, 4);
         row.name.setBounds(r.removeFromTop(r.getHeight() / 2 + 2));
         row.detail.setBounds(r);
     }
@@ -435,6 +441,26 @@ void SlotList::resized()
 
 void SlotList::paint(juce::Graphics& g)
 {
+    // Each slot's name on a small glass screen, like the hardware screens of the pedals.
+    const int selected = slotParameter != nullptr ? juce::roundToInt(slotParameter->convertFrom0to1(slotParameter->getValue())) : -1;
+
+    for (size_t i = 0; i < screens.size(); ++i)
+    {
+        if (screens[i].isEmpty())
+            continue;
+
+        ui::drawGlassScreen(g, screens[i], 5.0f, false);
+
+        // The slot that plays: a pink rim and a soft glow around its screen.
+        if ((int) i == selected)
+        {
+            g.setColour(juce::Colour(0xffff2e93).withAlpha(0.16f));
+            g.drawRoundedRectangle(screens[i].expanded(2.5f), 7.5f, 4.0f);
+            g.setColour(juce::Colour(0xffff2e93).withAlpha(0.8f));
+            g.drawRoundedRectangle(screens[i].expanded(0.5f), 5.5f, 1.2f);
+        }
+    }
+
     if (dragRow < 0)
         return;
 
