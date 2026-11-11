@@ -25,7 +25,7 @@ BoardLayout BoardLayout::allPedals()
 
     for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::chorus, PedalType::phaser,
                        PedalType::flanger, PedalType::vibrato, PedalType::tremolo, PedalType::tapeDelay,
-                       PedalType::digitalDelay, PedalType::reverb, PedalType::space })
+                       PedalType::digitalDelay, PedalType::reverb, PedalType::space, PedalType::looper })
         layout.place(type, PedalZone::post, numPedalUnits);
 
     return layout;
@@ -53,7 +53,7 @@ std::optional<PedalZone> BoardLayout::zoneOf(PedalUnit unit) const noexcept
 
 std::optional<PedalUnit> BoardLayout::freeCopy(PedalType type) const noexcept
 {
-    for (int copy = 0; copy < maxPedalCopies; ++copy)
+    for (int copy = 0; copy < describe(type).maxCopies; ++copy)
         if (! contains({ type, copy }))
             return PedalUnit { type, copy };
 
@@ -95,6 +95,9 @@ void BoardLayout::remove(PedalUnit unit) noexcept
 
 void BoardLayout::place(PedalUnit unit, PedalZone zone, int position) noexcept
 {
+    if (! unitExists(unit))
+        return;
+
     remove(unit);
     auto& list = zone == PedalZone::pre ? pre : post;
     auto& count = zone == PedalZone::pre ? numPre : numPost;
@@ -168,6 +171,8 @@ Pedalboard::Settings Pedalboard::Settings::defaults()
             settings.values[(size_t) u][k] = pedal.parameters[k].defaultValue;
     }
 
+    settings.on[(size_t) PedalType::looper] = true; // the looper is on whenever it is on the board
+
     return settings;
 }
 
@@ -192,7 +197,8 @@ bool Pedalboard::Settings::set(const juce::String& parameterId, float plainValue
 Pedalboard::Pedalboard()
 {
     for (int u = 0; u < numPedalUnits; ++u)
-        pedals[(size_t) u] = createPedal(PedalUnit::fromIndex(u).type);
+        if (unitExists(PedalUnit::fromIndex(u)))
+            pedals[(size_t) u] = createPedal(PedalUnit::fromIndex(u).type);
 
     requestedLayout = active.layout = BoardLayout::allPedals();
 }
@@ -206,6 +212,9 @@ void Pedalboard::prepare(double newSampleRate, int maxBlockSize)
 
     for (int u = 0; u < numPedalUnits; ++u)
     {
+        if (pedals[(size_t) u] == nullptr)
+            continue;
+
         auto& p = *pedals[(size_t) u];
         p.prepare(sampleRate, maxBlock);
 
@@ -275,7 +284,9 @@ void Pedalboard::reset() noexcept
 {
     for (int u = 0; u < numPedalUnits; ++u)
     {
-        pedals[(size_t) u]->reset();
+        if (pedals[(size_t) u] != nullptr)
+            pedals[(size_t) u]->reset();
+
         slots[(size_t) u].running = false;
     }
 }
@@ -311,7 +322,7 @@ void Pedalboard::applyState(const State& state) noexcept
         const bool moved = state.layout.zoneOf(unit) != active.layout.zoneOf(unit);
         const bool compensationChanged = state.compensated[(size_t) u] != active.compensated[(size_t) u];
 
-        if ((moved || compensationChanged) && state.layout.contains(unit))
+        if ((moved || compensationChanged) && state.layout.contains(unit) && pedals[(size_t) u] != nullptr)
         {
             pedals[(size_t) u]->reset();
             slots[(size_t) u].running = false;

@@ -103,6 +103,7 @@ public:
     void setLatencyCompensated(const PedalMask& pedalMask) { pedalboard.setLatencyCompensated(pedalMask); }
 
     Pedalboard& getPedalboard() noexcept { return pedalboard; }
+    const Pedalboard& getPedalboard() const noexcept { return pedalboard; }
 
     //==========================================================================
     /** Loads a file into a slot in the background. An empty file clears the slot. */

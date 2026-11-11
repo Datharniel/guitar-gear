@@ -41,6 +41,7 @@ Style styleFor(PedalType type)
         case PedalType::pitchShifter: return { 0xffff2e93, 0xff141216, PedalIcon::yowl, 0.5f, "Yowl" };
         case PedalType::capture: return { 0xff2a2530, 0xffd9a99b, PedalIcon::copycat, 0.5f, "Copycat" };
         case PedalType::space: return { 0xff3d1b2f, 0xfff3d7e3, PedalIcon::alley, 0.55f, "Alley" };
+        case PedalType::looper: return { 0xff17121a, 0xffff4fa6, PedalIcon::tail, 0.5f, "Chaser" };
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };
@@ -119,6 +120,9 @@ PedalLook lookFor(PedalUnit unit, const float* values, bool on)
     look.finish = { juce::Colour(style.paint), juce::Colour(style.ink), style.wear, 101u + (juce::uint32) type * 17u + (juce::uint32) unit.copy * 977u };
     look.on = on;
     look.form = type == PedalType::wah || type == PedalType::volume || type == PedalType::pitchShifter ? PedalForm::expression : PedalForm::stomp;
+
+    if (type == PedalType::looper)
+        look.buttons = { "STOP", "UNDO", "CLEAR" };
 
     for (size_t k = 0; k < descriptor.parameters.size(); ++k)
     {

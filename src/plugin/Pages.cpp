@@ -208,7 +208,10 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
       followHostAttachment(processorToUse.getParameters(), params::id::tempoFollowsHost, followHost),
       interfaceLevel(processorToUse, params::id::calibrationInputDbu, "Interface level"),
       tunerReference(processorToUse, params::id::tunerReference, "A4"),
-      tempo(processorToUse, params::id::tempo, "Tempo")
+      tempo(processorToUse, params::id::tempo, "Tempo"),
+      metronomeAttachment(processorToUse.getParameters(), params::id::metronomeOn, metronome),
+      metronomeLevel(processorToUse, params::id::metronomeLevel, "Level"),
+      metronomeAccentAttachment(processorToUse.getParameters(), params::id::metronomeAccent, metronomeAccent)
 {
     // Theme: two buttons, the active one lit.
     for (auto* b : { &dark, &light })
@@ -246,7 +249,16 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
         inputChannel.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
     }
 
-    for (auto* knob : { &interfaceLevel, &tunerReference, &tempo })
+    // The choice items must exist before the attachment shows the value.
+    metronomeAccent.addItemList(params::metronomeAccents, 1);
+
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(processor.getParameters().getParameter(params::id::metronomeAccent)))
+        metronomeAccent.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
+
+    metronome.setTooltip("Clicks on the beat: the host's beat while it plays, otherwise the Tempo. Always off when the plugin opens. Right-click: MIDI Learn");
+    metronomeAccent.setTooltip("A higher click on the first beat of every bar");
+
+    for (auto* knob : { &interfaceLevel, &tunerReference, &tempo, &metronomeLevel })
         knob->setCompact(true);
 
     tap.setTooltip("Tap tempo: click on the beat. Sets the tempo, and the time of delays set to Free. Right-click: MIDI Learn");
@@ -256,7 +268,8 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
     bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
-                                                                        &tunerReference, &tempo, &tap, &tone3000Link })
+                                                                        &tunerReference, &tempo, &tap, &tone3000Link, &metronome,
+                                                                        &metronomeLevel, &metronomeAccent, &beatLight })
         addAndMakeVisible(c);
 
     addChildComponent(bluetooth);
@@ -273,6 +286,43 @@ void SettingsPage::TapButton::mouseDown(const juce::MouseEvent& e)
     }
 
     juce::TextButton::mouseDown(e);
+}
+
+void SettingsPage::MetronomeSwitch::mouseDown(const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, params::id::metronomeOn }, this);
+        return;
+    }
+
+    juce::ToggleButton::mouseDown(e);
+}
+
+void SettingsPage::BeatLight::timerCallback()
+{
+    const int beat = processor.getMetronomeBeats();
+    const double now = juce::Time::getMillisecondCounterHiRes();
+
+    if (beat != lastBeat)
+    {
+        lastBeat = beat;
+        accent = processor.lastMetronomeBeatWasAccent();
+        litUntil = now + 110.0;
+        repaint();
+    }
+    else if (litUntil > 0.0 && now > litUntil)
+    {
+        litUntil = 0.0;
+        repaint();
+    }
+}
+
+void SettingsPage::BeatLight::paint(juce::Graphics& g)
+{
+    const bool lit = litUntil > 0.0;
+    const auto colour = accent ? juce::Colour(0xffffc23d) : juce::Colour(0xffff2e93);
+    ui::drawJewelLed(g, getLocalBounds().toFloat().getCentre(), (float) getHeight() * 0.3f, lit, colour);
 }
 
 void SettingsPage::paint(juce::Graphics& g)
@@ -298,6 +348,11 @@ void SettingsPage::paint(juce::Graphics& g)
     drawCard(g, midi, "MIDI devices");
     sectionLabel(g, midi.reduced(18, 0).withTrimmedTop(48).withHeight(40),
                  bluetooth.isVisible() ? "Bluetooth controllers" : "MIDI inputs are chosen by the host (REAPER: Settings > MIDI Devices)");
+
+    area.removeFromTop(16);
+    auto click = area.removeFromTop(170);
+    drawCard(g, click, "Metronome");
+    sectionLabel(g, click.reduced(18, 0).withTrimmedTop(48).withHeight(20).withTrimmedLeft(330), "Accent");
 
     area.removeFromTop(16);
     drawCard(g, area, "About");
@@ -349,6 +404,16 @@ void SettingsPage::resized()
 
     auto midi = area.removeFromTop(150).reduced(18, 0).withTrimmedTop(92);
     bluetooth.setBounds(midi.removeFromTop(34).removeFromLeft(210));
+
+    area.removeFromTop(16);
+    auto click = area.removeFromTop(170).reduced(18, 0).withTrimmedTop(44);
+    auto clickRow = click.removeFromTop(110);
+    beatLight.setBounds(clickRow.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+    clickRow.removeFromLeft(6);
+    metronome.setBounds(clickRow.removeFromLeft(160).withSizeKeepingCentre(160, 28));
+    metronomeLevel.setBounds(clickRow.removeFromLeft(100));
+    clickRow.removeFromLeft(36);
+    metronomeAccent.setBounds(clickRow.removeFromLeft(150).withTrimmedTop(32).removeFromTop(32));
 
     area.removeFromTop(16);
     tone3000Link.setBounds(area.reduced(18, 14).removeFromBottom(26).removeFromLeft(140));

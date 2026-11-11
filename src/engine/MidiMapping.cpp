@@ -30,6 +30,10 @@ const char* kindName(MidiTarget::Kind kind)
         case MidiTarget::Kind::expression: return "expression";
         case MidiTarget::Kind::tuner: return "tuner";
         case MidiTarget::Kind::tapTempo: return "tapTempo";
+        case MidiTarget::Kind::looperRecord: return "looperRecord";
+        case MidiTarget::Kind::looperStop: return "looperStop";
+        case MidiTarget::Kind::looperUndo: return "looperUndo";
+        case MidiTarget::Kind::looperClear: return "looperClear";
     }
 
     return "scene";
@@ -126,6 +130,10 @@ juce::String MidiTarget::describe() const
         case Kind::expression: return "Expression pedal";
         case Kind::tuner: return "Tuner";
         case Kind::tapTempo: return "Tap tempo";
+        case Kind::looperRecord: return "Looper: Rec / Play / Dub";
+        case Kind::looperStop: return "Looper: Stop";
+        case Kind::looperUndo: return "Looper: Undo";
+        case Kind::looperClear: return "Looper: Clear";
     }
 
     return {};
@@ -165,7 +173,9 @@ std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
     static constexpr std::array types { MidiSource::Type::programChange, MidiSource::Type::controlChange, MidiSource::Type::note };
     static constexpr std::array kinds { MidiTarget::Kind::scene, MidiTarget::Kind::nextScene, MidiTarget::Kind::previousScene,
                                         MidiTarget::Kind::nextPreset, MidiTarget::Kind::previousPreset, MidiTarget::Kind::parameter,
-                                        MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo };
+                                        MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo,
+                                        MidiTarget::Kind::looperRecord, MidiTarget::Kind::looperStop, MidiTarget::Kind::looperUndo,
+                                        MidiTarget::Kind::looperClear };
     static constexpr std::array modes { SwitchMode::anyMessage, SwitchMode::onOff, SwitchMode::toggleEvery, SwitchMode::togglePress };
 
     if (const auto* items = list.getArray())

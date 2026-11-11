@@ -51,8 +51,14 @@ PluginProcessor::PluginProcessor()
 
     for (int u = 0; u < numPedalUnits; ++u)
     {
-        const auto& info = unitInfo(PedalUnit::fromIndex(u));
         const auto t = (size_t) u;
+        pedalOnIndex[t] = -1;
+        pedalParameterCount[t] = 0;
+
+        if (! unitExists(PedalUnit::fromIndex(u)))
+            continue;
+
+        const auto& info = unitInfo(PedalUnit::fromIndex(u));
         pedalOnIndex[t] = find(info.onId);
         pedalParameterCount[t] = info.parameterIds.size();
         jassert(info.parameterIds.size() <= Pedal::maxParameters);
@@ -62,6 +68,9 @@ PluginProcessor::PluginProcessor()
     }
 
     tempoIndex = find(id::tempo);
+    metronomeOnIndex = find(id::metronomeOn);
+    metronomeLevelIndex = find(id::metronomeLevel);
+    metronomeAccentIndex = find(id::metronomeAccent);
     tempoFollowsHostIndex = find(id::tempoFollowsHost);
     for (int copy = 0; copy < maxPedalCopies; ++copy)
     {
@@ -185,6 +194,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSample
     preparedBlockSize = juce::jmax(16, maximumExpectedSamplesPerBlock);
     engine.prepare(sampleRate, preparedBlockSize);
     limiter.prepare(sampleRate);
+    metronome.prepare(sampleRate);
     loadMeasurer.reset(sampleRate, preparedBlockSize);
     samplePosition = 0;
     setLatencySamples(engine.getLatencySamples());
@@ -248,6 +258,9 @@ Engine::Settings PluginProcessor::readSettings() const noexcept
 
     for (size_t t = 0; t < (size_t) numPedalUnits; ++t)
     {
+        if (pedalOnIndex[t] < 0)
+            continue; // a copy this pedal type does not have
+
         s.pedals.on[t] = on(pedalOnIndex[t]);
 
         for (int k = 0; k < pedalParameterCount[t]; ++k)
@@ -391,6 +404,10 @@ void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
             if (const auto bpm = audioTap.tap((double) samplePosition / currentSampleRate))
                 applyTappedTempoFromAudioThread(*bpm);
             break;
+
+        case Type::looper:
+            engine.getPedalboard().looperCommand((LooperCommand) action.index);
+            break;
     }
 }
 
@@ -476,6 +493,9 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         midiTablesOut.push(*table); // never fails in practice: the message thread empties it before publishing
     }
 
+    while (auto command = looperCommands.pop())
+        engine.getPedalboard().looperCommand(*command);
+
     // The scene parameter changed without us (host automation, REAPER's Learn): switch now.
     if (! overrides.isActive(idx.scene))
     {
@@ -490,13 +510,27 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         }
     }
 
-    // The host's tempo, when it gives one (REAPER always does; the standalone does not).
+    // The host's tempo, when it gives one (REAPER always does; the standalone does not), and its beat while it plays.
     double bpm = 0.0;
+    Metronome::Transport transport;
 
     if (auto* head = getPlayHead())
+    {
         if (const auto position = head->getPosition())
+        {
             if (const auto hostTempo = position->getBpm())
                 bpm = *hostTempo;
+
+            if (position->getIsPlaying())
+            {
+                if (const auto ppq = position->getPpqPosition())
+                    transport.ppq = *ppq;
+
+                if (const auto barStart = position->getPpqPositionOfLastBarStart())
+                    transport.lastBarPpq = *barStart;
+            }
+        }
+    }
 
     hostBpm.store(bpm, std::memory_order_relaxed);
 
@@ -556,6 +590,26 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
             engine.process(guitar + offset, right + offset, n, settings);
         else
             engine.process(guitar + offset, n, settings); // mono output: both sides mixed
+    }
+
+    // The metronome: on top of everything, before the limiter. Host beats while it plays, its own otherwise.
+    const bool metronomeOn = value(metronomeOnIndex) > 0.5f;
+
+    if (metronomeOn && ! metronomeWasOn)
+        metronome.restart();
+
+    metronomeWasOn = metronomeOn;
+
+    if (metronomeOn)
+    {
+        transport.bpm = settings.tempoBpm;
+
+        if (! (transport.ppq && value(tempoFollowsHostIndex) > 0.5f))
+            transport.ppq.reset(); // not following the host: our own beat
+
+        const int accentChoice = juce::roundToInt(value(metronomeAccentIndex)); // 0 = none, then every 2 to 7 beats
+        metronome.process(guitar, right, numSamples, transport, accentChoice == 0 ? 0 : accentChoice + 1,
+                          juce::Decibels::decibelsToGain(value(metronomeLevelIndex), -60.0f));
     }
 
     // Stereo in the first two outputs; anything beyond is silent.
@@ -681,6 +735,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // Parameters missing from an older state keep their current values,
     // because replaceState only touches the parameters it finds.
     parameters.replaceState(state);
+
+    // The metronome is always off when a project or the app opens.
+    if (auto* metronomeSwitch = parameters.getParameter(params::id::metronomeOn))
+        metronomeSwitch->setValueNotifyingHost(0.0f);
     engine.restoreSlots(slots.isValid() ? slots : juce::ValueTree(Engine::slotsTreeType));
     rig->recoverMissingModels(); // TONE3000 models of the project that are no longer on disk
     bumpStatusVersion();

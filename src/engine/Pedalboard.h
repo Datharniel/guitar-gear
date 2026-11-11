@@ -143,6 +143,12 @@ public:
     NamModel* getCapture(int copy) const noexcept { return pedals[(size_t) PedalUnit(PedalType::capture, copy).index()]->getCapture(); }
     bool takeCaptureFailed(int copy) noexcept { return capturePedal(copy).takeCaptureFailed(); }
 
+    /** Audio thread: the looper's transport. */
+    void looperCommand(LooperCommand command) noexcept { pedal(PedalType::looper).looperCommand(command); }
+
+    /** Any thread: what the looper is doing. */
+    LooperStatus getLooperStatus() const noexcept { return pedals[(size_t) PedalType::looper]->getLooperStatus(); }
+
     /** A Space pedal's room IR (see Pedal::installSpace). */
     void installSpace(int copy, CabImpulse& impulse) noexcept { pedal({ PedalType::space, copy }).installSpace(impulse); }
     void clearSpace(int copy) noexcept { pedal({ PedalType::space, copy }).clearSpace(); }
@@ -169,7 +175,7 @@ private:
     bool isCompensated(int unit) const noexcept { return active.compensated[(size_t) unit]; }
     Pedal& capturePedal(int copy) noexcept { return pedal({ PedalType::capture, copy }); }
 
-    std::array<std::unique_ptr<Pedal>, numPedalUnits> pedals; // by unit index
+    std::array<std::unique_ptr<Pedal>, numPedalUnits> pedals; // by unit index; null for copies a type does not have
     std::array<Slot, numPedalUnits> slots;
     std::array<std::vector<float>, Pedal::maxChannels> dry;
 

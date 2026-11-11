@@ -2,6 +2,7 @@
 
 #include "dsp/NoiseGate.h"
 #include "dsp/OutputGuard.h"
+#include "dsp/Metronome.h"
 #include "engine/Engine.h"
 #include "engine/MidiMapping.h"
 #include "engine/MidiMonitor.h"
@@ -97,6 +98,16 @@ public:
     /** The scene the scene parameter currently selects (0-based). */
     int getActiveScene() const noexcept;
 
+    /** Message thread: a looper button or the looper's footswitch on screen. Done at the next block. */
+    void looperCommand(LooperCommand command) { looperCommands.push(command); }
+
+    /** Any thread: what the looper is doing. */
+    LooperStatus getLooperStatus() const noexcept { return engine.getPedalboard().getLooperStatus(); }
+
+    /** Any thread: clicks so far and whether the last was an accent (the metronome's light). */
+    int getMetronomeBeats() const noexcept { return metronome.getBeatCount(); }
+    bool lastMetronomeBeatWasAccent() const noexcept { return metronome.lastWasAccent(); }
+
     /** Message thread: a tap on the Tap button. Sets the tempo (and Free delay times) from the second tap. */
     void tapTempo();
 
@@ -173,6 +184,9 @@ private:
     std::array<int, numPedalUnits> pedalParameterCount {};
 
     Engine engine;
+    Metronome metronome;
+    bool metronomeWasOn = false; // audio thread
+    int metronomeOnIndex = -1, metronomeLevelIndex = -1, metronomeAccentIndex = -1;
     SafetyLimiter limiter;
     OutputGuard outputGuard;
     MidiMonitorQueue midiMonitor;
@@ -198,6 +212,7 @@ private:
     std::atomic<float> expressionPosition { -1.0f };
     SpscQueue<MidiEvent, 16> learnedEvents;
     SpscQueue<MidiRouter::Action, 64> messageActions;
+    SpscQueue<LooperCommand, 32> looperCommands; // message thread -> audio thread
 
     std::unique_ptr<Rig> rig;
     MidiTarget learnTarget;

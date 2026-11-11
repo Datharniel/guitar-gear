@@ -53,7 +53,15 @@ inline constexpr const char* tempoFollowsHost = "tempo_host";
 inline constexpr const char* tunerOn = "tuner_on";
 inline constexpr const char* tunerMute = "tuner_mute";
 inline constexpr const char* tunerReference = "tuner_reference";
+
+// Metronome (milestone 10): rig scope, and always off when the plugin opens
+inline constexpr const char* metronomeOn = "metro_on";
+inline constexpr const char* metronomeLevel = "metro_level";
+inline constexpr const char* metronomeAccent = "metro_accent";
 } // namespace id
+
+/** Metronome accent choices: none, or every 2 to 7 beats. */
+inline const juce::StringArray metronomeAccents { "None", "Every 2", "Every 3", "Every 4", "Every 5", "Every 6", "Every 7" };
 
 /**
     Version hint for parameters added in plugin version 1. Parameters added

@@ -82,6 +82,39 @@ private:
     };
 
     TapButton tap { processor };
+
+    /** Metronome on/off: click to switch; right-click to learn a footswitch for it. */
+    class MetronomeSwitch final : public juce::ToggleButton
+    {
+    public:
+        explicit MetronomeSwitch(PluginProcessor& p) : juce::ToggleButton("Metronome"), processor(p) {}
+        void mouseDown(const juce::MouseEvent& e) override;
+
+    private:
+        PluginProcessor& processor;
+    };
+
+    /** A jewel LED that flashes on every click (brighter on the accent). */
+    class BeatLight final : public juce::Component, private juce::Timer
+    {
+    public:
+        explicit BeatLight(PluginProcessor& p) : processor(p) { startTimerHz(60); }
+        void paint(juce::Graphics& g) override;
+
+    private:
+        void timerCallback() override;
+        PluginProcessor& processor;
+        int lastBeat = 0;
+        double litUntil = 0.0;
+        bool accent = false;
+    };
+
+    MetronomeSwitch metronome { processor };
+    juce::AudioProcessorValueTreeState::ButtonAttachment metronomeAttachment;
+    ParameterKnob metronomeLevel;
+    juce::ComboBox metronomeAccent;
+    juce::AudioProcessorValueTreeState::ComboBoxAttachment metronomeAccentAttachment;
+    BeatLight beatLight { processor };
     juce::TextButton bluetooth { "Pair Bluetooth MIDI..." };
     juce::HyperlinkButton tone3000Link { "tone3000.com", juce::URL("https://www.tone3000.com") };
 };

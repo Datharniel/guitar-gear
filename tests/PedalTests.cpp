@@ -821,3 +821,147 @@ TEST_CASE("Shimmer reverb: the tail climbs an octave", "[pedals][pitch]")
     REQUIRE(octaveOverNote(shimmer) > octaveOverNote(hall) + 15.0);
     REQUIRE(octaveOverNote(shimmer) > -6.0);
 }
+
+//==============================================================================
+namespace
+{
+/** The looper on its own, fed in blocks; commands go in between blocks, as the plugin does. */
+struct LooperBench
+{
+    std::unique_ptr<dsg::Pedal> looper = dsg::createPedal(PedalType::looper);
+    std::array<float, dsg::Pedal::maxParameters> values = defaults(PedalType::looper);
+    dsg::PedalContext context;
+    static constexpr int block = 128;
+
+    LooperBench() { looper->prepare(48000.0, 512); }
+
+    void command(dsg::LooperCommand c) { looper->looperCommand(c); }
+
+    static float rms(const std::vector<float>& data, size_t start = 4800)
+    {
+        double sum = 0.0;
+
+        for (size_t i = start; i < data.size(); ++i)
+            sum += (double) data[i] * data[i];
+
+        return (float) std::sqrt(sum / (double) (data.size() - start));
+    }
+    dsg::LooperStatus status() const { return looper->getLooperStatus(); }
+
+    /** Plays `input` (mono, or the same on both sides) through the looper; returns the left and the right channel. */
+    std::pair<std::vector<float>, std::vector<float>> run(const std::vector<float>& input, int numChannels = 1)
+    {
+        std::vector<float> left(input), right(input);
+
+        for (size_t start = 0; start < input.size(); start += block)
+        {
+            const int n = (int) std::min((size_t) block, input.size() - start);
+            float* channels[] = { left.data() + start, right.data() + start };
+            looper->setParameters(values.data());
+            looper->process(channels, numChannels, n, context);
+        }
+
+        return { left, right };
+    }
+};
+} // namespace
+
+TEST_CASE("Looper: records, then plays the loop over and over with no click at the seam", "[pedals][looper]")
+{
+    LooperBench b;
+    REQUIRE(b.status().state == dsg::LooperStatus::State::empty);
+    const auto silence = std::vector<float>(48000, 0.0f);
+    REQUIRE(peak(b.run(silence).first) == 0.0f); // empty: the guitar passes, nothing added
+
+    // One second of a 220 Hz tone (a whole number of cycles, so the seam is a clean join).
+    b.command(dsg::LooperCommand::recordPlayDub);
+    const auto tone = sine(220.0, 1.0);
+    const auto whileRecording = b.run(tone).first;
+    REQUIRE(dsg::test::maxAbsDifference(whileRecording, tone) < 1.0e-6f); // recording: you hear only yourself
+    REQUIRE(b.status().state == dsg::LooperStatus::State::recording);
+
+    b.command(dsg::LooperCommand::recordPlayDub);
+    REQUIRE(b.status().state == dsg::LooperStatus::State::playing);
+    REQUIRE(b.status().lengthSeconds == Catch::Approx(1.0).margin(0.01));
+
+    // With the guitar silent, the loop plays: the tone again, twice, and no step at the seam.
+    const auto played = b.run(std::vector<float>(96000, 0.0f)).first;
+    REQUIRE(peak(played, 4800) == Catch::Approx(0.25f).margin(0.01f));
+    REQUIRE(std::abs(played[48000 + 24000] - played[24000]) < 1.0e-4f); // the second pass equals the first
+    REQUIRE(largestStep(played, 10) < 0.01f);                           // a 220 Hz tone steps under 0.0073 per sample
+
+    // Level turns the loop down.
+    b.values[0] = -6.0f;
+    const auto quieter = b.run(std::vector<float>(48000, 0.0f)).first;
+    REQUIRE(peak(quieter, 4800) == Catch::Approx(0.25f * 0.501f).margin(0.01f));
+}
+
+TEST_CASE("Looper: overdub adds a layer; undo takes it off and redo puts it back; stop, play and clear", "[pedals][looper]")
+{
+    LooperBench b;
+    const auto tone = sine(220.0, 1.0);
+    b.command(dsg::LooperCommand::recordPlayDub);
+    b.run(tone);
+    b.command(dsg::LooperCommand::recordPlayDub); // play
+    REQUIRE_FALSE(b.status().canUndo);            // the first take is cleared, not undone
+
+    // Overdub a second tone (660 Hz) for one whole loop.
+    b.command(dsg::LooperCommand::recordPlayDub);
+    REQUIRE(b.status().state == dsg::LooperStatus::State::overdubbing);
+    b.run(sine(660.0, 1.0, 48000.0, 0.2f));
+    b.command(dsg::LooperCommand::recordPlayDub); // back to playing
+    REQUIRE(b.status().canUndo);
+
+    const auto silence = std::vector<float>(48000, 0.0f);
+    const float bothLayers = std::sqrt(0.25f * 0.25f / 2.0f + 0.2f * 0.2f / 2.0f), firstTake = 0.25f / std::sqrt(2.0f);
+    REQUIRE(LooperBench::rms(b.run(silence).first) == Catch::Approx(bothLayers).margin(0.005f)); // the two layers
+
+    b.command(dsg::LooperCommand::undo);
+    b.run(std::vector<float>(1024, 0.0f)); // the swap fades in 4 ms
+    REQUIRE(b.status().undone);
+    REQUIRE(LooperBench::rms(b.run(silence).first) == Catch::Approx(firstTake).margin(0.005f)); // only the first take
+
+    b.command(dsg::LooperCommand::undo); // redo
+    b.run(std::vector<float>(1024, 0.0f));
+    REQUIRE_FALSE(b.status().undone);
+    REQUIRE(LooperBench::rms(b.run(silence).first) == Catch::Approx(bothLayers).margin(0.005f));
+
+    // Stop: the guitar alone (after a 4 ms fade). Play: from the start.
+    b.command(dsg::LooperCommand::stop);
+    b.run(std::vector<float>(1024, 0.0f));
+    REQUIRE(b.status().state == dsg::LooperStatus::State::stopped);
+    REQUIRE(peak(b.run(silence).first) == 0.0f);
+    b.command(dsg::LooperCommand::recordPlayDub);
+    REQUIRE(b.status().positionSeconds == 0.0);
+    REQUIRE(LooperBench::rms(b.run(silence).first) == Catch::Approx(bothLayers).margin(0.005f));
+
+    // Clear: empty again.
+    b.command(dsg::LooperCommand::clear);
+    b.run(std::vector<float>(1024, 0.0f));
+    REQUIRE(b.status().state == dsg::LooperStatus::State::empty);
+    REQUIRE(peak(b.run(silence).first) == 0.0f);
+}
+
+TEST_CASE("Looper: a mono loop plays on both sides; the loop survives the host preparing again", "[pedals][looper]")
+{
+    LooperBench b;
+    b.command(dsg::LooperCommand::recordPlayDub);
+    b.run(sine(220.0, 0.5));
+    b.command(dsg::LooperCommand::recordPlayDub);
+
+    const auto [left, right] = b.run(std::vector<float>(24000, 0.0f), 2);
+    REQUIRE(peak(right, 2400) == Catch::Approx(0.25f).margin(0.01f));
+    REQUIRE(dsg::test::maxAbsDifference(left, right) < 1.0e-6f);
+
+    b.looper->prepare(48000.0, 1024); // same rate: kept
+    b.looper->reset();
+    REQUIRE(b.status().lengthSeconds == Catch::Approx(0.5).margin(0.01));
+    REQUIRE(peak(b.run(std::vector<float>(24000, 0.0f)).first, 2400) == Catch::Approx(0.25f).margin(0.01f));
+
+    // Too short to be a loop (a double tap): nothing is kept.
+    LooperBench tap;
+    tap.command(dsg::LooperCommand::recordPlayDub);
+    tap.run(sine(220.0, 0.01));
+    tap.command(dsg::LooperCommand::recordPlayDub);
+    REQUIRE(tap.status().state == dsg::LooperStatus::State::empty);
+}

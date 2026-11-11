@@ -62,7 +62,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
 
-    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post") || page.startsWith("copycat"))
+    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post") || page.startsWith("copycat") || page.startsWith("looper"))
     {
         processor.getRig().loadPreset(dsg::Preset::starterRig(), {});
         processor.getRig().selectScene(2);
@@ -92,6 +92,40 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
 #endif
 
     waitForLoads(processor);
+
+    // The looper first on the post board, playing a two-second loop it has just recorded.
+    if (page.startsWith("looper"))
+    {
+        auto layout = processor.getRig().getBoardLayout();
+        layout.place(dsg::PedalType::looper, dsg::PedalZone::post, 0);
+        processor.getRig().setBoardLayout(layout);
+        processor.prepareToPlay(48000.0, 128); // takes the layout at once
+
+        juce::AudioBuffer<float> audio(2, 128);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+
+        const auto play = [&](int blocks)
+        {
+            for (int block = 0; block < blocks; ++block)
+            {
+                for (int i = 0; i < 128; ++i)
+                {
+                    const auto v = (float) (0.2 * std::sin(phase));
+                    phase += juce::MathConstants<double>::twoPi * 196.0 / 48000.0;
+                    audio.setSample(0, i, v);
+                    audio.setSample(1, i, v);
+                }
+
+                processor.processBlock(audio, midi);
+            }
+        };
+
+        processor.looperCommand(dsg::LooperCommand::recordPlayDub);
+        play(750); // 2 s
+        processor.looperCommand(dsg::LooperCommand::recordPlayDub);
+        play(300);
+    }
 
     // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
     if (page.startsWith("tuner"))
@@ -138,7 +172,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         else
         {
             ours->showPage(Page::rig);
-            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" ? Section::pre : name == "post" ? Section::post : name == "cab" ? Section::cab : Section::amp);
+            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" ? Section::pre : name == "post" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
         }
 
         // Let the editor read the parameters, as its timer would.
@@ -225,7 +259,7 @@ int main(int argc, char** argv)
     const juce::StringArray args(argv + 1, argc - 1);
 
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd, each with an optional "-light".
-    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat" }
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);

@@ -48,7 +48,11 @@ struct MidiTarget
         parameter,      // any plugin parameter, by ID
         expression,     // the parameter the active scene assigns to the expression pedal
         tuner,
-        tapTempo
+        tapTempo,
+        looperRecord, // milestone 10: the looper's record / play / overdub footswitch
+        looperStop,
+        looperUndo,
+        looperClear
     };
 
     Kind kind = Kind::scene;
@@ -147,7 +151,8 @@ public:
             setExpression,    // value = normalised pedal position (after min/max/invert)
             toggleTuner,
             setTuner,         // value 0 or 1
-            tapTempo
+            tapTempo,
+            looper            // index = LooperCommand
         };
 
         Type type = Type::selectScene;
@@ -284,6 +289,14 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
 
             case MidiTarget::Kind::tapTempo:
                 if (fire) act(Action { Action::Type::tapTempo, 0, 0.0f });
+                break;
+
+            case MidiTarget::Kind::looperRecord:
+            case MidiTarget::Kind::looperStop:
+            case MidiTarget::Kind::looperUndo:
+            case MidiTarget::Kind::looperClear:
+                if (fire)
+                    act(Action { Action::Type::looper, (int) entry.kind - (int) MidiTarget::Kind::looperRecord, 0.0f });
                 break;
 
             case MidiTarget::Kind::tuner:

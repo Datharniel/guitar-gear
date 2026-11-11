@@ -193,6 +193,10 @@ constexpr Spec space[] {
     decibels("space_level", "Level", -24.0f, 12.0f, 0.0f),
 };
 
+constexpr Spec looper[] {
+    decibels("looper_level", "Level", -24.0f, 6.0f, 0.0f), // the loop's playback level
+};
+
 const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::compressor, "compressor", "Compressor", "Velvet Paw", "comp_on", PedalZone::pre, compressor },
     { PedalType::boost, "boost", "Boost", "Pounce Boost", "boost_on", PedalZone::pre, boost },
@@ -215,6 +219,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::pitchShifter, "pitchShifter", "Pitch Shifter", "Yowl", "yowl_on", PedalZone::pre, pitchShifter, 3 },
     { PedalType::capture, "capture", "NAM Capture", "Copycat", "cap_on", PedalZone::pre, capture, 3 },
     { PedalType::space, "space", "Space", "Alley", "space_on", PedalZone::post, space, 3 },
+    { PedalType::looper, "looper", "Looper", "Tail Chaser", "looper_on", PedalZone::post, looper, looperVersionHint, 1 },
 } };
 } // namespace
 
@@ -257,6 +262,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::pitchShifter: return pedals::makePitchShifter();
         case PedalType::capture: return makeCapturePedal();
         case PedalType::space: return makeSpacePedal();
+        case PedalType::looper: return pedals::makeLooper();
     }
 
     return nullptr;
@@ -305,6 +311,9 @@ const std::map<juce::String, PedalParameterRef>& parameterTable()
 
         for (const auto& info : unitTable())
         {
+            if (! unitExists(info.unit))
+                continue;
+
             result[info.onId] = { info.unit, -1 };
 
             for (int k = 0; k < info.parameterIds.size(); ++k)
@@ -325,7 +334,7 @@ const PedalUnitInfo& unitInfo(PedalUnit unit)
 std::optional<PedalUnit> pedalUnitFromKey(const juce::String& key)
 {
     for (const auto& info : unitTable())
-        if (key == info.key)
+        if (key == info.key && unitExists(info.unit))
             return info.unit;
 
     return std::nullopt;
@@ -346,6 +355,10 @@ void addPedalDefaults(std::map<juce::String, float>& values)
 {
     for (const auto& info : unitTable())
     {
+        // Every pedal of the scenes: the looper belongs to the preset, not to scenes.
+        if (! unitExists(info.unit) || info.unit.type == PedalType::looper)
+            continue;
+
         const auto& pedal = describe(info.unit.type);
         values[info.onId] = 0.0f;
 

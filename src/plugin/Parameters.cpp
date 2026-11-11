@@ -155,8 +155,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     {
         const auto& info = unitInfo(unit);
         const int versionHint = unit.copy == 0 ? describe(unit.type).versionHint : pedalCopiesVersionHint;
+        const bool onByDefault = unit.type == PedalType::looper; // the looper plays whenever it is on the board
         layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { info.onId, versionHint },
-                                                              info.typeName + " On", false));
+                                                              info.typeName + " On", onByDefault));
 
         for (int k = 0; k < info.parameterIds.size(); ++k)
             layout.add(pedalParameter(info, k, versionHint));
@@ -182,20 +183,36 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     // Milestone 7 pedals.
     for (const auto& pedal : pedalCatalog())
-        if (pedal.versionHint > pedalsVersion)
+        if (pedal.versionHint > pedalsVersion && pedal.versionHint < pedalCopiesVersionHint)
             addPedal(pedal.type);
 
-    // Milestone 9: the second and third copy of every pedal, in catalog order.
+    // Milestone 9: the second and third copy of every pedal that has them, in catalog order.
     for (int copy = 1; copy < maxPedalCopies; ++copy)
         for (const auto& pedal : pedalCatalog())
-            addPedal({ pedal.type, copy });
+            if (unitExists({ pedal.type, copy }) && pedal.versionHint < pedalCopiesVersionHint)
+                addPedal({ pedal.type, copy });
+
+    // Pedals added after the copies (milestone 10: the looper), each after everything before it.
+    for (const auto& pedal : pedalCatalog())
+        if (pedal.versionHint > pedalCopiesVersionHint)
+            addPedal(pedal.type);
+
+    // Metronome (milestone 10).
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id::metronomeOn, looperVersionHint }, "Metronome", false));
+    layout.add(std::make_unique<Float>(juce::ParameterID { id::metronomeLevel, looperVersionHint }, "Metronome Level",
+                                       juce::NormalisableRange<float>(-40.0f, 0.0f, 0.1f), -12.0f, FloatAttributes().withLabel("dB")));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id::metronomeAccent, looperVersionHint }, "Metronome Accent",
+                                                            metronomeAccents, 3));
 
     return layout;
 }
 
 Scope scopeOf(const juce::String& parameterId)
 {
-    if (findPedalParameter(parameterId) || sceneParameterIds().contains(parameterId))
+    if (const auto ref = findPedalParameter(parameterId))
+        return ref->unit.type == PedalType::looper ? Scope::preset : Scope::scene; // the loop plays on across scenes
+
+    if (sceneParameterIds().contains(parameterId))
         return Scope::scene;
 
     if (presetParameterIds().contains(parameterId))
@@ -214,10 +231,15 @@ const juce::StringArray& sceneParameterIds()
             id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
         };
 
-        // Every pedal switch and control, of every copy, changes with the scene.
+        // Every pedal switch and control, of every copy, changes with the scene (the looper belongs to the preset).
         for (int u = 0; u < numPedalUnits; ++u)
         {
-            const auto& info = unitInfo(PedalUnit::fromIndex(u));
+            const auto unit = PedalUnit::fromIndex(u);
+
+            if (! unitExists(unit) || unit.type == PedalType::looper)
+                continue;
+
+            const auto& info = unitInfo(unit);
             result.add(info.onId);
             result.addArray(info.parameterIds);
         }
@@ -229,7 +251,7 @@ const juce::StringArray& sceneParameterIds()
 
 const juce::StringArray& presetParameterIds()
 {
-    static const juce::StringArray ids { id::inputGain, id::outputVolume, id::ampNormalise, id::tempo };
+    static const juce::StringArray ids { id::inputGain, id::outputVolume, id::ampNormalise, id::tempo, "looper_on", "looper_level" };
     return ids;
 }
 

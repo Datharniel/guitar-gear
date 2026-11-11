@@ -1,3 +1,4 @@
+#include "dsp/Metronome.h"
 #include "TestHelpers.h"
 
 #include "dsp/Biquad.h"
@@ -324,4 +325,44 @@ TEST_CASE("Tuner names notes and cents against the reference", "[dsp][tuner]")
     auto flatF = dsg::TunerReading::fromFrequency(87.0f, 440.0f); // F2 is 87.31 Hz
     REQUIRE(flatF.noteName == "F");
     REQUIRE(flatF.cents < 0.0f);
+}
+
+TEST_CASE("Metronome follows the host's beats: no click mid-beat, accents on the bar", "[metronome]")
+{
+    dsg::Metronome metronome;
+    metronome.prepare(48000.0);
+
+    // The host plays from ppq 0.5 (mid-beat) at 120 BPM: the first click is at ppq 1, 0.25 s later.
+    dsg::Metronome::Transport transport;
+    transport.bpm = 120.0;
+    transport.lastBarPpq = 0.0;
+    std::vector<float> left(512, 0.0f);
+    double ppq = 0.5;
+    int firstClick = -1, clicks = 0;
+    bool accentSeen = false;
+
+    for (int block = 0; block < 400; ++block) // a little over 4 s
+    {
+        std::fill(left.begin(), left.end(), 0.0f);
+        transport.ppq = ppq;
+        transport.lastBarPpq = std::floor(ppq / 4.0) * 4.0;
+        const int before = metronome.getBeatCount();
+        metronome.process(left.data(), nullptr, (int) left.size(), transport, 4, 1.0f);
+
+        if (metronome.getBeatCount() != before)
+        {
+            ++clicks;
+
+            if (firstClick < 0)
+                firstClick = block * (int) left.size() + (int) (std::find_if(left.begin(), left.end(), [](float s) { return s != 0.0f; }) - left.begin());
+
+            accentSeen = accentSeen || metronome.lastWasAccent();
+        }
+
+        ppq += 512.0 / 48000.0 * 2.0; // 2 beats per second
+    }
+
+    REQUIRE(firstClick == Catch::Approx(12000).margin(2)); // 0.25 s
+    REQUIRE(clicks == 9);                                  // ppq 0.5 to 9.03: beats 1 to 9
+    REQUIRE(accentSeen);                                   // ppq 4 and 8 start bars
 }

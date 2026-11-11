@@ -39,4 +39,7 @@ std::unique_ptr<Pedal> makeReverb();
 std::unique_ptr<Pedal> makeOctaver();
 std::unique_ptr<Pedal> makePitchShifter();
 
+// Looper.cpp (milestone 10)
+std::unique_ptr<Pedal> makeLooper();
+
 } // namespace dsg::pedals

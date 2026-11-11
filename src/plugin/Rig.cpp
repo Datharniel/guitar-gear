@@ -50,6 +50,10 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
         case MidiTarget::Kind::nextPreset:
         case MidiTarget::Kind::previousPreset:
         case MidiTarget::Kind::tapTempo:
+        case MidiTarget::Kind::looperRecord:
+        case MidiTarget::Kind::looperStop:
+        case MidiTarget::Kind::looperUndo:
+        case MidiTarget::Kind::looperClear:
             // Fire once per press: on press only, unless the controller only ever sends value 0.
             return isProgram || zeroValue ? SwitchMode::anyMessage : SwitchMode::onOff;
 
@@ -756,7 +760,8 @@ void Rig::addLearnedMapping(const MidiTarget& target, const MidiEvent& event)
     // One control per message and one message per control: remove what the new mapping replaces.
     // A preset mapping replaces, in this preset only, a global one on the same message.
     auto settings = midiSettings;
-    const bool intoPreset = learnsIntoPreset(target);
+    // Knobs and switches of the sound go into the preset; setup controls (rig scope) stay global.
+    const bool intoPreset = learnsIntoPreset(target) && params::scopeOf(target.parameterId) != params::Scope::rig;
     std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target || (! intoPreset && m.source == *source); });
     std::erase_if(preset.midiMappings, [&](const MidiMapping& m) { return m.target == target || m.source == *source; });
 

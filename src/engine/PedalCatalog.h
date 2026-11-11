@@ -36,10 +36,11 @@ enum class PedalType : int
     octaver, // milestone 7; new types go at the end, never in between
     pitchShifter,
     capture,
-    space
+    space,
+    looper // milestone 10
 };
 
-inline constexpr int numPedalTypes = 21;
+inline constexpr int numPedalTypes = 22;
 
 enum class PedalZone
 {
@@ -88,7 +89,8 @@ struct PedalDescriptor
     const char* onId;        // the on/off switch parameter ID
     PedalZone defaultZone;
     std::span<const PedalParameterSpec> parameters;
-    int versionHint = 2; // of its parameters: 2 for the first 17 pedals, 3 for the milestone 7 pedals
+    int versionHint = 2; // of its parameters: 2 for the first 17 pedals, 3 for the milestone 7 pedals, 5 for the looper
+    int maxCopies = 3;   // how many of it a board can hold (the looper: one)
 };
 
 /** Every pedal, indexed by PedalType. */
@@ -113,6 +115,9 @@ inline constexpr int numPedalUnits = numPedalTypes * maxPedalCopies;
 
 /** Version hint of the parameters of copies 2 and 3. */
 inline constexpr int pedalCopiesVersionHint = 4;
+
+/** Version hint of the looper's parameters (milestone 10), after the copies. */
+inline constexpr int looperVersionHint = 5;
 
 /**
     One pedal on the board: a type and which of its copies. Its index is
@@ -147,6 +152,9 @@ struct PedalUnitInfo
 /** Indexed by PedalUnit::index(). */
 const PedalUnitInfo& unitInfo(PedalUnit unit);
 
+/** False for copies a type does not have (the looper has one): no parameters, no pedal. */
+inline bool unitExists(PedalUnit unit) { return unit.copy < describe(unit.type).maxCopies; }
+
 /** "od_drive" for copy 0, "od_drive_2" for copy 1, "od_drive_3" for copy 2. */
 juce::String copyParameterId(const char* baseId, int copy);
 
@@ -164,7 +172,7 @@ std::optional<PedalParameterRef> findPedalParameter(const juce::String& paramete
 /** The control a foot treadle moves (Wah, Yowl, Tiptoe), for the expression pedal's Auto target; nullptr for other pedals. */
 const char* treadleParameter(PedalType type) noexcept;
 
-/** Sets every switch (off) and control (catalog default) of every copy of every pedal. */
+/** Sets every switch (off) and control (catalog default) of every copy of every scene pedal (all but the looper). */
 void addPedalDefaults(std::map<juce::String, float>& values);
 
 } // namespace dsg

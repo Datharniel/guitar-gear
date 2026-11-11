@@ -197,7 +197,7 @@ std::vector<KnobPlace> knobPlaces(size_t count)
 {
     switch (count)
     {
-        case 1: return { { { 0.5f, 0.28f }, 0.16f, false } };
+        case 1: return { { { 0.5f, 0.2f }, 0.11f, true } }; // label above: the screen pedals have their screen below
         case 2: return { { { 0.26f, 0.2f }, 0.11f, true }, { { 0.74f, 0.2f }, 0.11f, true } };
         case 3: return { { { 0.25f, 0.195f }, 0.105f, true }, { { 0.75f, 0.195f }, 0.105f, true }, { { 0.5f, 0.345f }, 0.105f, false } };
         default: return { { { 0.26f, 0.19f }, 0.1f, true }, { { 0.74f, 0.19f }, 0.1f, true },
@@ -756,9 +756,19 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
     for (size_t i = 0; i < parts.toggles.size(); ++i)
         drawToggleWithLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], fw, finish.ink);
 
-    // The icon, screen-printed in the middle.
-    const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
-    drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
+    // The icon, screen-printed in the middle; or a row of push buttons with their names above.
+    if (parts.buttons.empty())
+    {
+        const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
+        drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
+    }
+
+    for (size_t i = 0; i < parts.buttons.size(); ++i)
+    {
+        drawPushButton(g, parts.buttons[i], parts.buttonRadius);
+        drawLabel(g, look.buttons[i], juce::Rectangle<float>(fw * 0.26f, fw * 0.05f).withCentre(parts.buttons[i].translated(0.0f, -parts.buttonRadius * 1.75f)),
+                  fw * 0.034f, finish.ink);
+    }
 
     // Stomp switch, LED and the short name.
     const auto stomp = parts.stomp;
@@ -905,7 +915,30 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
 
     parts.stomp = { face.getCentreX(), face.getY() + fh * 0.8f };
     parts.stompRadius = fw * 0.12f;
+
+    // Push buttons in a row where the icon goes.
+    const float step = 0.26f;
+
+    for (size_t i = 0; i < look.buttons.size(); ++i)
+        parts.buttons.push_back(at({ 0.5f + step * ((float) i - (float) (look.buttons.size() - 1) * 0.5f), 0.615f }));
+
+    parts.buttonRadius = fw * 0.055f;
     return parts;
+}
+
+void drawPushButton(juce::Graphics& g, juce::Point<float> c, float radius)
+{
+    // Shadow, chrome bezel, black rubber cap with a soft top light.
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillEllipse(circle(c.translated(radius * 0.08f, radius * 0.18f), radius * 1.12f));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff2f2f6), c.x - radius, c.y - radius, juce::Colour(0xff4a4a52), c.x + radius, c.y + radius,
+                                           false));
+    g.fillEllipse(circle(c, radius));
+    const float cap = radius * 0.76f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a383e), c.x, c.y - cap, juce::Colour(0xff0b0a0d), c.x, c.y + cap, false));
+    g.fillEllipse(circle(c, cap));
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.drawEllipse(circle(c.translated(0.0f, -cap * 0.08f), cap * 0.86f), radius * 0.06f);
 }
 
 void drawToggleSwitch(juce::Graphics& g, juce::Point<float> c, float size, int position, int positions)

@@ -1,10 +1,40 @@
 #pragma once
 
+#include <cstdint>
+
 namespace dsg
 {
 
 class NamModel;
 struct CabImpulse;
+
+/** What a footswitch or a button asks the looper to do. */
+enum class LooperCommand : std::uint8_t
+{
+    recordPlayDub, // empty: record; recording: close the loop and play; playing: overdub; overdubbing: play; stopped: play
+    stop,          // stop playing (recording: close the loop and stop)
+    undo,          // the last overdub off (and on again: redo)
+    clear          // erase the loop
+};
+
+/** What the looper is doing, for the screen. Any thread (read from atomics). */
+struct LooperStatus
+{
+    enum class State : std::uint8_t
+    {
+        empty,
+        recording,
+        playing,
+        overdubbing,
+        stopped
+    };
+
+    State state = State::empty;
+    double lengthSeconds = 0.0;   // the loop (while recording: so far)
+    double positionSeconds = 0.0; // where playback is
+    double maxSeconds = 0.0;
+    bool canUndo = false, undone = false;
+};
 
 /** What every pedal may need from the rest of the chain, per block. Audio thread. */
 struct PedalContext
@@ -82,6 +112,15 @@ public:
 
     /** Audio thread: no room any more (the pedal passes the guitar through). */
     virtual void clearSpace() noexcept {}
+
+    //==========================================================================
+    // Looper (the Tail Chaser pedal only)
+
+    /** Audio thread. */
+    virtual void looperCommand(LooperCommand) noexcept {}
+
+    /** Any thread. */
+    virtual LooperStatus getLooperStatus() const noexcept { return {}; }
 };
 
 } // namespace dsg

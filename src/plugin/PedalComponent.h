@@ -23,6 +23,9 @@ class PluginProcessor;
     - right-click a control: MIDI Learn for it; elsewhere: `onPedalMenu`.
     - Copycat (NAM capture) and Space (room IR): a digital screen shows the
       file's name; click it for `onCaptureMenu`, or drop a file on the pedal.
+    - Looper (Tail Chaser): the screen shows what the loop is doing; the
+      footswitch records, plays and overdubs; Stop, Undo and Clear are push
+      buttons. Right-click any of them for MIDI Learn.
 */
 class PedalComponent final : public juce::Component,
                               public juce::FileDragAndDropTarget
@@ -71,7 +74,8 @@ private:
         toggle,
         slider,
         stomp,
-        treadle
+        treadle,
+        button // the looper's Stop, Undo, Clear
     };
 
     struct Hit
@@ -92,8 +96,11 @@ private:
 
     Screen captureScreen() const;
 
-    /** The pedals that hold a file (Copycat: a NAM capture; Space: a room IR) have a screen. */
-    bool hasScreen() const noexcept { return type == PedalType::capture || type == PedalType::space; }
+    /** The pedals that hold a file (Copycat: a NAM capture; Space: a room IR) have a screen; so does the looper (its state). */
+    bool hasScreen() const noexcept { return type == PedalType::capture || type == PedalType::space || isLooper(); }
+    bool isLooper() const noexcept { return type == PedalType::looper; }
+    Screen looperScreen() const;
+    void looperButton(Hit hit, bool learn);
     SlotKind fileKind() const noexcept { return type == PedalType::space ? SlotKind::space : SlotKind::pedal; }
     juce::Rectangle<float> screenArea() const;
     void paintScreen(juce::Graphics& g);

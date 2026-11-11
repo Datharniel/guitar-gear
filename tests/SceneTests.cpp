@@ -369,6 +369,75 @@ TEST_CASE("Learning the expression pedal skips Bank Select and footswitches, and
     r.setMidiSettings(settings);
 }
 
+TEST_CASE("Looper on the board: a learned footswitch records and plays; the loop plays on across scenes", "[scenes][midi][looper]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    auto layout = r.getBoardLayout();
+    layout.place(dsg::PedalType::looper, dsg::PedalZone::post, 0);
+    r.setBoardLayout(layout);
+    REQUIRE(dsg::params::scopeOf("looper_level") == dsg::params::Scope::preset); // not part of scenes
+    REQUIRE(rig.plain("looper_on") == 1.0f);                                      // on by default
+
+    // Learned on the looper's footswitch: global, not in the preset.
+    dsg::MidiTarget record;
+    record.kind = dsg::MidiTarget::Kind::looperRecord;
+    r.addLearnedMapping(record, dsg::MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(1, 40, 127), 0));
+    REQUIRE(r.getPreset().midiMappings.empty());
+    REQUIRE(r.getMidiSettings().mappings.size() == 1);
+    rig.block();
+    rig.processor.updateFromEngine();
+    rig.block();
+
+    const auto press = juce::MidiMessage::controllerEvent(1, 40, 127);
+    rig.block(&press); // record
+    REQUIRE(rig.processor.getLooperStatus().state == dsg::LooperStatus::State::recording);
+
+    for (int i = 0; i < 400; ++i) // about a second of the tone
+        rig.block();
+
+    rig.wait(150); // past the duplicate filter
+    rig.block(&press); // play
+    REQUIRE(rig.processor.getLooperStatus().state == dsg::LooperStatus::State::playing);
+
+    // Scene 2 by Program Change: the loop keeps playing.
+    const auto programChange = juce::MidiMessage::programChange(1, 1);
+    rig.block(&programChange);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 1);
+    REQUIRE(rig.processor.getLooperStatus().state == dsg::LooperStatus::State::playing);
+    REQUIRE(rig.plain("looper_on") == 1.0f);
+
+    auto settings = r.getMidiSettings();
+    settings.mappings.clear();
+    r.setMidiSettings(settings);
+}
+
+TEST_CASE("Metronome: clicks on its own at the tempo, and is always off when a project opens", "[scenes][metronome]")
+{
+    juce::MemoryBlock saved;
+
+    {
+        Rig rig;
+        rig.setPlain(id::tempoFollowsHost, 0.0f);
+        rig.setPlain(id::tempo, 120.0f);
+        rig.setPlain(id::metronomeOn, 1.0f);
+        rig.setPlain(id::metronomeAccent, 3.0f); // every 4
+        const int before = rig.processor.getMetronomeBeats();
+
+        for (int i = 0; i < 750; ++i) // 2 s at 120 BPM: four clicks (the first at once)
+            rig.block();
+
+        REQUIRE(rig.processor.getMetronomeBeats() - before == 4);
+        rig.processor.getStateInformation(saved);
+    }
+
+    Rig restored;
+    restored.processor.setStateInformation(saved.getData(), (int) saved.getSize());
+    REQUIRE(restored.plain(id::metronomeOn) == 0.0f);
+    REQUIRE(restored.plain(id::metronomeAccent) == 3.0f); // the other settings are kept
+}
+
 TEST_CASE("The host changing the scene parameter (REAPER Learn, automation) switches scenes", "[scenes]")
 {
     Rig rig;

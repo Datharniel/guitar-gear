@@ -30,7 +30,16 @@ ui::PedalLook PedalComponent::currentLook() const
     }
 
     const auto* on = processor.getParameters().getRawParameterValue(info.onId);
-    return ui::lookFor(unit, values.data(), on != nullptr && on->load() > 0.5f);
+    auto look = ui::lookFor(unit, values.data(), on != nullptr && on->load() > 0.5f);
+
+    // The looper's LED: lit while the loop records or plays.
+    if (isLooper())
+    {
+        const auto state = processor.getLooperStatus().state;
+        look.on = state == LooperStatus::State::recording || state == LooperStatus::State::playing || state == LooperStatus::State::overdubbing;
+    }
+
+    return look;
 }
 
 void PedalComponent::refresh()
@@ -45,7 +54,7 @@ void PedalComponent::refresh()
     if (const auto* on = processor.getParameters().getRawParameterValue(info.onId))
         values.push_back(on->load());
 
-    const auto screen = hasScreen() ? captureScreen() : Screen {};
+    const auto screen = isLooper() ? looperScreen() : hasScreen() ? captureScreen() : Screen {};
 
     if (values != lastValues || ! (screen == lastScreen))
     {
@@ -88,6 +97,45 @@ PedalComponent::Screen PedalComponent::captureScreen() const
     }
 
     return kind == SlotKind::space ? Screen { "NO ROOM", "Click here or drop a room IR", 3 } : Screen { "NO CAPTURE", "Click here or drop a .nam", 3 };
+}
+
+PedalComponent::Screen PedalComponent::looperScreen() const
+{
+    using State = LooperStatus::State;
+    const auto status = processor.getLooperStatus();
+    const auto time = [](double seconds)
+    {
+        const int tenths = (int) (seconds * 10.0);
+        return juce::String(tenths / 600) + ":" + juce::String(tenths / 10 % 60).paddedLeft('0', 2) + "." + juce::String(tenths % 10);
+    };
+    const auto where = time(status.positionSeconds) + " / " + time(status.lengthSeconds) + (status.undone ? "  (undone)" : "");
+
+    switch (status.state)
+    {
+        case State::recording: return { "REC " + time(status.lengthSeconds), "Stomp to close the loop and play it", 2 };
+        case State::playing: return { "PLAY", where + "  -  stomp to overdub", 0 };
+        case State::overdubbing: return { "DUB", where + "  -  stomp to stop overdubbing", 1 };
+        case State::stopped: return { "STOPPED", time(status.lengthSeconds) + " loop  -  stomp to play", 3 };
+        case State::empty: break;
+    }
+
+    return { "READY", "Stomp to record (up to " + juce::String((int) status.maxSeconds) + " s)", 3 };
+}
+
+void PedalComponent::looperButton(Hit hit, bool learn)
+{
+    // The footswitch and the three buttons, in LooperCommand order.
+    const auto command = hit.part == Part::stomp ? LooperCommand::recordPlayDub : (LooperCommand) (hit.index + 1);
+
+    if (learn)
+    {
+        MidiTarget target;
+        target.kind = (MidiTarget::Kind) ((int) MidiTarget::Kind::looperRecord + (int) command);
+        showMidiLearnMenu(processor, target, this);
+        return;
+    }
+
+    processor.looperCommand(command);
 }
 
 juce::Rectangle<float> PedalComponent::screenArea() const
@@ -216,6 +264,10 @@ PedalComponent::Hit PedalComponent::findPart(juce::Point<float> p) const
     if (p.getDistanceFrom(parts.stomp) <= parts.stompRadius)
         return { Part::stomp, 0 };
 
+    for (size_t i = 0; i < parts.buttons.size(); ++i)
+        if (p.getDistanceFrom(parts.buttons[i]) <= parts.buttonRadius * 1.3f)
+            return { Part::button, (int) i };
+
     if (! parts.treadle.isEmpty() && parts.treadle.contains(p))
         return { Part::treadle, 0 };
 
@@ -233,6 +285,7 @@ juce::RangedAudioParameter* PedalComponent::parameterFor(Hit hit) const
         case Part::slider: id = controls.sliders[(size_t) hit.index]; break;
         case Part::stomp: id = controls.on; break;
         case Part::treadle: id = controls.treadle; break;
+        case Part::button:
         case Part::none: break;
     }
 
@@ -242,7 +295,7 @@ juce::RangedAudioParameter* PedalComponent::parameterFor(Hit hit) const
 void PedalComponent::mouseMove(const juce::MouseEvent& e)
 {
     const auto hit = findPart(e.position);
-    const bool onScreen = hasScreen() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position);
+    const bool onScreen = hasScreen() && ! isLooper() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position);
     setMouseCursor(onScreen ? juce::MouseCursor::PointingHandCursor
                    : hit.part == Part::none ? juce::MouseCursor::NormalCursor
                    : hit.part == Part::knob || hit.part == Part::slider || hit.part == Part::treadle ? juce::MouseCursor::UpDownResizeCursor
@@ -254,7 +307,15 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     const auto hit = findPart(e.position);
     auto* parameter = parameterFor(hit);
 
-    if (hasScreen() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position))
+    // The looper's footswitch and buttons are commands, not parameters.
+    if (isLooper() && (hit.part == Part::stomp || hit.part == Part::button))
+    {
+        looperButton(hit, e.mods.isPopupMenu());
+        refresh();
+        return;
+    }
+
+    if (hasScreen() && ! isLooper() && hit.part == Part::none && screenArea().expanded(3.0f).contains(e.position))
     {
         if (onCaptureMenu)
             onCaptureMenu(*this);
