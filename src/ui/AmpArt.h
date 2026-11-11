@@ -29,6 +29,7 @@ struct AmpHeadLook
     std::vector<bool> channelLoaded;   // which channels have a capture
     bool normalise = true;             // the small toggle
     bool on = true;                    // valves glow, pilot lamp lit
+    bool power = true;                 // the power switch (up = on)
 };
 
 /** Where the controls of the amp head sit, for drawing and for the mouse. */
@@ -38,7 +39,7 @@ struct AmpHeadParts
     std::vector<juce::Point<float>> knobs;
     float knobRadius = 0.0f;
     std::vector<juce::Rectangle<float>> channels; // A..D buttons
-    juce::Point<float> normalise;
+    juce::Point<float> normalise, power;
     float toggleSize = 0.0f;
 };
 

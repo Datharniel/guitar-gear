@@ -204,6 +204,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id::metronomeAccent, looperVersionHint }, "Metronome Accent",
                                                             metronomeAccents, 3));
 
+    // The amp's power switch (milestone 10), after everything else.
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id::ampOn, looperVersionHint }, "Amp On", true));
+
     return layout;
 }
 
@@ -227,7 +230,7 @@ const juce::StringArray& sceneParameterIds()
     {
         juce::StringArray result {
             id::gateOn, id::gateThreshold, id::gateRelease, id::gateHysteresis,
-            id::ampSlot, id::ampGain, id::ampBass, id::ampMiddle, id::ampTreble, id::ampLevel,
+            id::ampOn, id::ampSlot, id::ampGain, id::ampBass, id::ampMiddle, id::ampTreble, id::ampLevel,
             id::cabSlot, id::cabOn, id::cabHighPass, id::cabLowPass, id::cabLevel
         };
 

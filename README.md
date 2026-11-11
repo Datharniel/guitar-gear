@@ -79,7 +79,8 @@ The eight footswitches under the tabs:
     - double-click a knob to reset it;
     - right-click a knob for MIDI Learn;
     - **A to D** pick the slot;
-    - **Norm** normalises each capture to the same loudness.
+    - **Norm** normalises each capture to the same loudness;
+    - **Power** switches the amp off and on (per scene, like a pedal): off, the guitar and your pedals go straight to the cab. For a Copycat amp capture on the pedalboard, or a scene with only an acoustic IR.
   - In the slot list: **Load...** opens a file (or drop one on the slot), **T3K** finds one on TONE3000, **Clear** empties the slot.
 - **Cab:** four IR slots, the 4x12 cabinet, and its control box with High-Pass, Low-Pass, Level and Cab on/off. Turn the cab off for amp captures that include their own cab.
 - **Pre and Post:** the pedals at full size on a pedalboard. Everything on them is playable:

@@ -44,7 +44,7 @@ void ChainStrip::refresh()
     for (int u = 0; u < numPedalUnits; ++u)
         state = state * 31u + (isOn(processor, unitInfo(PedalUnit::fromIndex(u)).onId) ? 1u : 0u);
 
-    for (const auto* id : { params::id::ampSlot, params::id::cabSlot, params::id::cabOn })
+    for (const auto* id : { params::id::ampSlot, params::id::cabSlot, params::id::cabOn, params::id::ampOn })
         state = state * 31u + (juce::uint32) juce::roundToInt(processor.getParameters().getRawParameterValue(id)->load() + 1.0f);
 
     const auto& layout = processor.getRig().getBoardLayout();
@@ -216,10 +216,10 @@ void ChainStrip::paint(juce::Graphics& g)
                 g.setColour(isSelected ? theme.accent : juce::Colours::white.withAlpha(0.1f));
                 g.drawRoundedRectangle(block.reduced(0.75f), 9.0f, isSelected ? 2.0f : 1.0f);
 
-                const bool cabOff = ! amp && ! isOn(processor, params::id::cabOn);
-                g.setColour(cabOff ? juce::Colour(0xff8a8a94) : juce::Colour(0xffff2e93));
+                const bool off = ! isOn(processor, amp ? params::id::ampOn : params::id::cabOn);
+                g.setColour(off ? juce::Colour(0xff8a8a94) : juce::Colour(0xffff2e93));
                 g.setFont(ui::font(15.0f, ui::Weight::bold, 0.14f));
-                g.drawText(amp ? "AMP" : (cabOff ? "CAB OFF" : "CAB"), block.withTrimmedBottom(block.getHeight() * 0.45f), juce::Justification::centredBottom);
+                g.drawText(amp ? (off ? "AMP OFF" : "AMP") : (off ? "CAB OFF" : "CAB"), block.withTrimmedBottom(block.getHeight() * 0.45f), juce::Justification::centredBottom);
                 g.setColour(juce::Colour(0xffd8d8de));
                 g.setFont(ui::font(11.0f, ui::Weight::medium));
                 g.drawFittedText(slotText(amp), block.withTrimmedTop(block.getHeight() * 0.55f).reduced(6.0f, 0.0f).toNearestInt(),

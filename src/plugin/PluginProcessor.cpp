@@ -47,7 +47,7 @@ PluginProcessor::PluginProcessor()
             find(id::ampSlot), find(id::ampGain), find(id::ampBass), find(id::ampMiddle), find(id::ampTreble),
             find(id::ampLevel), find(id::ampNormalise),
             find(id::cabSlot), find(id::cabOn), find(id::cabHighPass), find(id::cabLowPass), find(id::cabLevel),
-            find(id::outputVolume), find(id::scene), find(id::tunerOn), find(id::tunerMute) };
+            find(id::outputVolume), find(id::scene), find(id::tunerOn), find(id::tunerMute), find(id::ampOn) };
 
     for (int u = 0; u < numPedalUnits; ++u)
     {
@@ -246,6 +246,7 @@ Engine::Settings PluginProcessor::readSettings() const noexcept
     s.amp.middle = value(idx.ampMiddle);
     s.amp.treble = value(idx.ampTreble);
     s.amp.levelDb = value(idx.ampLevel);
+    s.ampOn = on(idx.ampOn);
     s.amp.normalise = on(idx.ampNormalise);
     s.amp.calibrate = on(idx.calibrationOn);
     s.amp.interfaceInputDbu = value(idx.calibrationInputDbu);

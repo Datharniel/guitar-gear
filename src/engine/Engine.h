@@ -44,6 +44,7 @@ public:
         NoiseGate::Settings gate;
         AmpStage::Settings amp;
         CabStage::Settings cab;
+        bool ampOn = true; // off: the amp is bypassed (10 ms crossfade), the latency stays the same
         Pedalboard::Settings pedals = Pedalboard::Settings::defaults();
         double tempoBpm = 120.0;
         float outputVolumeDb = 0.0f;
@@ -127,6 +128,8 @@ public:
 
 private:
     SlotStatus& statusFor(SlotKind kind, int slot) noexcept;
+    void processAmp(float* samples, int numSamples, bool on) noexcept;
+    static constexpr int maxAmpLatency = 8192;
     void applyInstall(SlotLoader::Install& install) noexcept;
 
     SlotLoader loader;
@@ -134,7 +137,9 @@ private:
     CabStage cab;
     NoiseGate gate;
     Pedalboard pedalboard;
-    std::vector<float> cleanInput, rightScratch;
+    std::vector<float> cleanInput, rightScratch, ampDry;
+    pedal::DelayLine ampDryDelay; // the bypassed amp's dry path, delayed by the amp's latency
+    pedal::LinearSmoother ampMix; // 0 = amp bypassed, 1 = amp on
     TunerInput tunerInput;
     SmoothedGain inputGain, outputVolume, muteGain;
 

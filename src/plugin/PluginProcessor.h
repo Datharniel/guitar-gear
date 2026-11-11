@@ -156,6 +156,7 @@ private:
         int ampSlot, ampGain, ampBass, ampMiddle, ampTreble, ampLevel, ampNormalise;
         int cabSlot, cabOn, cabHighPass, cabLowPass, cabLevel;
         int outputVolume, scene, tunerOn, tunerMute;
+        int ampOn;
     };
 
     void timerCallback() override { updateFromEngine(); }

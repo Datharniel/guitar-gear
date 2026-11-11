@@ -235,6 +235,7 @@ std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
         result.push_back({ Control::Kind::choice, params::id::ampSlot, parts.channels[i].getCentre(), parts.channels[i].getWidth() * 0.7f, (int) i });
 
     result.push_back({ Control::Kind::toggle, params::id::ampNormalise, parts.normalise, parts.toggleSize * 3.0f, 0 });
+    result.push_back({ Control::Kind::toggle, params::id::ampOn, parts.power, parts.toggleSize * 3.0f, 0 });
     return result;
 }
 
@@ -261,6 +262,7 @@ void AmpHeadComponent::paint(juce::Graphics& g)
         look.channelLoaded.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded);
 
     look.normalise = valueOf(params::id::ampNormalise) > 0.5f;
+    look.power = valueOf(params::id::ampOn) > 0.5f;
     look.on = look.channel >= 0 && look.channel < 4 && look.channelLoaded[(size_t) look.channel]; // the valves glow when a capture plays
     ui::drawAmpHead(g, headArea(), look);
 }

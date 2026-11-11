@@ -10,6 +10,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <numbers>
+
 #include <chrono>
 #include <thread>
 
@@ -267,6 +269,40 @@ TEST_CASE("Engine loads amps and cabs in the background", "[engine]")
 
     REQUIRE(dsg::test::allFinite(audio));
     REQUIRE(dsg::test::rmsDb(audio, 4800) > -40.0f);
+}
+
+TEST_CASE("Amp power switch: off passes the guitar straight to the cab, with no click either way", "[engine][amp]")
+{
+    dsg::Engine engine;
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::amp, 0, exampleModel("A2.nam"));
+    REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::amp, 0).state == Status::loaded; }));
+
+    // A soft 220 Hz tone, the amp switched off after 0.3 s and on again after 0.7 s (empty cab slot: it passes).
+    std::vector<float> input(48000);
+
+    for (size_t i = 0; i < input.size(); ++i)
+        input[i] = 0.05f * (float) std::sin(2.0 * std::numbers::pi * 220.0 * (double) i / 48000.0);
+
+    auto output = input;
+    dsg::Engine::Settings settings;
+
+    for (size_t offset = 0; offset < output.size(); offset += 128)
+    {
+        settings.ampOn = offset < 14400 || offset >= 33600;
+        engine.process(output.data() + offset, 128, settings);
+    }
+
+    // On: the capture changes the sound. Off (from 10 ms after the switch): exactly the guitar.
+    REQUIRE(dsg::test::maxAbsDifference(std::vector<float>(output.begin() + 9600, output.begin() + 14400),
+                                        std::vector<float>(input.begin() + 9600, input.begin() + 14400)) > 0.01f);
+    REQUIRE(dsg::test::maxAbsDifference(std::vector<float>(output.begin() + 15360, output.begin() + 33600),
+                                        std::vector<float>(input.begin() + 15360, input.begin() + 33600)) < 1.0e-5f);
+
+    // No jump bigger than the signals' own steepest steps around both switches.
+    const float own = std::max(maxStep(output, 9600, 14400), maxStep(input, 9600, 14400));
+    REQUIRE(maxStep(output, 14000, 16000) <= own * 1.5f + 1.0e-4f);
+    REQUIRE(maxStep(output, 33200, 35200) <= own * 1.5f + 1.0e-4f);
 }
 
 TEST_CASE("Engine reports bad and missing files and keeps the previous sound", "[engine]")

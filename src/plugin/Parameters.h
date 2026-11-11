@@ -31,6 +31,7 @@ inline constexpr const char* ampMiddle = "amp_middle";
 inline constexpr const char* ampTreble = "amp_treble";
 inline constexpr const char* ampLevel = "amp_level";
 inline constexpr const char* ampNormalise = "amp_normalise";
+inline constexpr const char* ampOn = "amp_on"; // milestone 10: the amp's power switch (bypass), per scene
 
 // Cab
 inline constexpr const char* cabSlot = "cab_slot";

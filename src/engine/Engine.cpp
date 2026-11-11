@@ -95,6 +95,9 @@ void Engine::prepare(double newSampleRate, int maxBlockSize)
 
     cleanInput.assign((size_t) maxBlock, 0.0f);
     rightScratch.assign((size_t) maxBlock, 0.0f);
+    ampDry.assign((size_t) maxBlock, 0.0f);
+    ampDryDelay.prepare(maxAmpLatency);
+    ampMix.prepare(sampleRate, 0.01);
     gate.prepare(sampleRate);
     tunerInput.prepare(sampleRate);
     inputGain.prepare(sampleRate, gainRampSeconds, inputGain.getTarget());
@@ -266,7 +269,7 @@ void Engine::process(float* left, float* right, int numSamples, const Settings& 
     pedalboard.processPre(left, numSamples, settings.pedals, context);
 
     amp.setSettings(settings.amp);
-    amp.process(left, numSamples);
+    processAmp(left, numSamples, settings.ampOn);
 
     cab.setSettings(settings.cab);
     cab.process(left, numSamples);
@@ -292,6 +295,37 @@ void Engine::process(float* left, float* right, int numSamples, const Settings& 
     for (int copy = 0; copy < maxPedalCopies; ++copy)
         while (auto* finished = pedalboard.popCaptureDisposal(copy))
             loader.dispose(finished);
+}
+
+void Engine::processAmp(float* samples, int numSamples, bool on) noexcept
+{
+    // Off: the amp's input goes on, delayed by the amp's latency so the latency never changes; the
+    // amp is not processed once faded out. On and off crossfade in 10 ms.
+    ampMix.setTarget(on ? 1.0f : 0.0f);
+    const int latency = std::min(amp.getLatencySamples(), maxAmpLatency);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        ampDry[(size_t) i] = latency > 0 ? ampDryDelay.readInteger(latency) : samples[i];
+        ampDryDelay.push(samples[i]);
+    }
+
+    if (! ampMix.isMoving() && ampMix.get() <= 0.0f)
+    {
+        std::copy(ampDry.begin(), ampDry.begin() + numSamples, samples);
+        return;
+    }
+
+    amp.process(samples, numSamples);
+
+    if (ampMix.isMoving() || ampMix.get() < 1.0f)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float m = ampMix.next();
+            samples[i] = ampDry[(size_t) i] * (1.0f - m) + samples[i] * m;
+        }
+    }
 }
 
 void Engine::resetAfterFault() noexcept

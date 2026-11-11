@@ -372,6 +372,7 @@ AmpHeadParts ampHeadParts(juce::Rectangle<float> b, size_t knobCount)
                                                                                fp.getCentreY() + fp.getHeight() * 0.08f }));
 
     parts.normalise = { fp.getX() + fp.getWidth() * 0.825f, fp.getCentreY() + fp.getHeight() * 0.08f };
+    parts.power = { fp.getX() + fp.getWidth() * 0.885f, fp.getCentreY() + fp.getHeight() * 0.08f };
     parts.toggleSize = fp.getHeight() * 0.06f;
     return parts;
 }
@@ -433,7 +434,7 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
         const auto grille = parts.grille;
         const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
         g.setOpacity(1.0f);
-        g.drawImage(grilleImage((int) std::ceil(grille.getWidth() * scale), (int) std::ceil(grille.getHeight() * scale), look.on), grille,
+        g.drawImage(grilleImage((int) std::ceil(grille.getWidth() * scale), (int) std::ceil(grille.getHeight() * scale), look.on && look.power), grille,
                     juce::RectanglePlacement::stretchToFit);
         g.setColour(juce::Colours::black.withAlpha(0.7f));
         g.drawRect(grille.expanded(1.0f), 2.0f);
@@ -553,10 +554,10 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     label("Norm", parts.normalise.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
     drawToggleSwitch(g, parts.normalise, parts.toggleSize * 1.4f, look.normalise ? 0 : 1, 2);
 
-    // Pilot lamp and the logo.
-    const juce::Point<float> lamp { fp.getX() + fp.getWidth() * 0.885f, fp.getCentreY() + fp.getHeight() * 0.08f };
-    label("Power", lamp.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
-    drawJewelLed(g, lamp, parts.knobRadius * 0.45f, look.on, pink);
+    // The power switch, with the pilot lamp above its name; then the logo.
+    label("Power", parts.power.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
+    drawToggleSwitch(g, parts.power, parts.toggleSize * 1.4f, look.power ? 0 : 1, 2);
+    drawJewelLed(g, parts.power.translated(0.0f, -parts.knobRadius * 2.75f), parts.knobRadius * 0.3f, look.on && look.power, pink);
 
     auto logo = juce::Rectangle<float>(fp.getWidth() * 0.075f, fp.getHeight() * 0.6f).withCentre({ fp.getX() + fp.getWidth() * 0.955f, fp.getCentreY() + fp.getHeight() * 0.04f });
     drawPedalIcon(g, logo.removeFromTop(logo.getHeight() * 0.6f), PedalIcon::catHead, faceInk, roseGold, 11);
