@@ -6,6 +6,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "ui/Fonts.h"
+#include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -271,6 +272,46 @@ public:
     }
 
     void mouseDoubleClick(const juce::MouseEvent&) override { owner.rename(scene); }
+
+    /** A footswitch of a floor controller: dark metal, the scene number, a jewel LED that lights when active. */
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const bool active = getToggleState();
+        const juce::Colour pink(0xffff2e93);
+        auto r = getLocalBounds().toFloat().reduced(1.0f, 2.0f);
+
+        if (down)
+            r = r.translated(0.0f, 1.0f);
+
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        g.fillRoundedRectangle(r.translated(0.0f, 2.0f), 8.0f);
+        juce::ColourGradient metal(juce::Colour(active ? 0xff2e2a31 : 0xff28272d).brighter(highlighted ? 0.12f : 0.0f), r.getX(), r.getY(),
+                                   juce::Colour(0xff0f0e12), r.getX(), r.getBottom(), false);
+        g.setGradientFill(metal);
+        g.fillRoundedRectangle(r, 8.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        g.drawLine(r.getX() + 8.0f, r.getY() + 1.0f, r.getRight() - 8.0f, r.getY() + 1.0f, 1.0f);
+        g.setColour(active ? pink : juce::Colours::black.withAlpha(0.7f));
+        g.drawRoundedRectangle(r, 8.0f, active ? 1.5f : 1.0f);
+
+        if (active)
+        {
+            // Glow under the active switch.
+            juce::ColourGradient glow(pink.withAlpha(0.35f), r.getCentreX(), r.getBottom(), pink.withAlpha(0.0f), r.getCentreX(), r.getY(), false);
+            g.setGradientFill(glow);
+            g.fillRoundedRectangle(r.reduced(1.5f), 7.0f);
+        }
+
+        ui::drawJewelLed(g, { r.getX() + 16.0f, r.getCentreY() }, 5.0f, active, pink);
+
+        g.setColour(active ? pink : juce::Colour(0xff8a8792));
+        g.setFont(ui::font(10.0f, ui::Weight::bold, 0.1f));
+        g.drawText(juce::String(scene + 1), juce::Rectangle<float>(r.getX() + 26.0f, r.getY(), 14.0f, r.getHeight()), juce::Justification::centredLeft);
+
+        g.setColour(active ? juce::Colours::white : juce::Colour(0xffd9d6de));
+        g.setFont(ui::font(14.0f, active ? ui::Weight::bold : ui::Weight::semibold));
+        g.drawFittedText(getButtonText(), r.withTrimmedLeft(40.0f).withTrimmedRight(8.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    }
 
 private:
     SceneBar& owner;

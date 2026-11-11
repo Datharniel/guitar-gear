@@ -156,6 +156,16 @@ public:
         const auto& theme = ui::currentTheme();
         g.fillAll(theme.background);
 
+        // A faint pink haze from above and darker corners, so the pages feel lit rather than flat.
+        const auto area = getLocalBounds().toFloat();
+        const bool dark = theme.name == "Dark";
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff2e93).withAlpha(dark ? 0.06f : 0.04f), area.getCentreX(), area.getY() + 90.0f,
+                                               juce::Colour(0xffff2e93).withAlpha(0.0f), area.getCentreX(), area.getBottom(), true));
+        g.fillRect(area);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.0f), area.getCentreX(), area.getCentreY(),
+                                               juce::Colours::black.withAlpha(dark ? 0.35f : 0.08f), area.getX(), area.getY(), true));
+        g.fillRect(area);
+
         // The page tabs sit in a pill.
         g.setColour(theme.surface);
         g.fillRoundedRectangle(tabArea().toFloat().expanded(4.0f), 12.0f);

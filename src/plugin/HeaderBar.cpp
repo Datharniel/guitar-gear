@@ -3,6 +3,7 @@
 #include "DsgIdentity.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
@@ -32,8 +33,10 @@ void VerticalMeter::paint(juce::Graphics& g)
 {
     const auto& theme = ui::currentTheme();
     const auto area = getLocalBounds().toFloat();
-    g.setColour(theme.name == "Dark" ? juce::Colour(0xff26262c) : juce::Colour(0xffe6dde2));
+    g.setColour(juce::Colour(0xff050506));
     g.fillRoundedRectangle(area, 2.5f);
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
+    g.drawRoundedRectangle(area.expanded(0.5f), 3.0f, 1.0f);
 
     const auto proportion = [](float db) { return juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f); };
     const float h = area.getHeight() * proportion(shownDb);
@@ -42,7 +45,7 @@ void VerticalMeter::paint(juce::Graphics& g)
 
     if (heldDb > -60.0f)
     {
-        g.setColour(theme.text);
+        g.setColour(juce::Colours::white);
         g.fillRect(area.getX(), area.getBottom() - area.getHeight() * proportion(heldDb), area.getWidth(), 1.5f);
     }
 }
@@ -58,7 +61,12 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
       presets(processorToUse)
 {
     for (auto* knob : { &input, &gateThreshold, &output })
+    {
         knob->setCompact(true);
+        knob->setTextColours(juce::Colour(0xffb9b9c2), juce::Colours::white); // the rack panel is dark in both themes
+    }
+
+    gate.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffe8e8ee));
 
     tuner.setClickingTogglesState(true);
     tuner.setTooltip("Tuner (mutes the output while on, unless set otherwise in Settings)");
@@ -93,6 +101,36 @@ void HeaderBar::paint(juce::Graphics& g)
     const auto& theme = ui::currentTheme();
     const auto area = getLocalBounds().toFloat();
 
+    // A rack panel: dark brushed metal (in both themes), a bevel and rack screws at the ends.
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1f1e23), 0.0f, area.getY(), juce::Colour(0xff0c0b0e), 0.0f, area.getBottom(), false));
+        g.fillRect(area);
+        juce::Random random(41);
+
+        for (float y = area.getY() + 8.0f; y < area.getBottom(); y += 2.0f)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.008f + 0.016f * random.nextFloat()));
+            g.fillRect(area.getX(), y, area.getWidth(), 1.0f);
+        }
+
+        g.setColour(juce::Colours::black.withAlpha(0.8f));
+        g.fillRect(area.getX(), area.getBottom() - 2.0f, area.getWidth(), 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        g.fillRect(area.getX(), area.getBottom() - 3.0f, area.getWidth(), 1.0f);
+
+        // The sigil, faint, behind the name.
+        ui::drawSigil(g, { 118.0f, area.getCentreY() + 4.0f }, 34.0f, juce::Colour(0xffff2e93).withAlpha(0.09f));
+
+        for (const float x : { 8.0f, area.getRight() - 8.0f })
+            for (const float y : { area.getY() + 22.0f, area.getBottom() - 16.0f })
+            {
+                g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd8d8de), x - 2.0f, y - 2.0f, juce::Colour(0xff3c3c44), x + 3.0f, y + 3.0f, true));
+                g.fillEllipse(x - 4.0f, y - 4.0f, 8.0f, 8.0f);
+                g.setColour(juce::Colour(0xff1a1a1e));
+                g.drawLine(x - 2.6f, y - 1.5f, x + 2.6f, y + 1.5f, 1.2f);
+            }
+    }
+
     // A leopard band along the top edge (decoration only: never behind text or knobs).
     {
         juce::Graphics::ScopedSaveState state(g);
@@ -101,21 +139,21 @@ void HeaderBar::paint(juce::Graphics& g)
     }
 
     auto logo = area.withTrimmedTop(8.0f).removeFromLeft(230.0f).reduced(20.0f, 0.0f);
-    g.setColour(theme.accentText);
+    g.setColour(juce::Colour(0xffff2e93));
     g.setFont(ui::font(25.0f, ui::Weight::bold, 0.02f));
     g.drawText(juce::CharPointer_UTF8(identity::pluginName), logo.withTrimmedBottom(18.0f), juce::Justification::bottomLeft);
-    g.setColour(theme.dimText);
+    g.setColour(juce::Colour(0xff9a97a3));
     g.setFont(ui::font(11.0f, ui::Weight::medium, 0.14f));
     g.drawText(juce::String::fromUTF8("AMPS \xc2\xb7 PEDALS \xc2\xb7 SCENES"), logo.withTrimmedTop(logo.getHeight() - 22.0f),
                juce::Justification::topLeft);
 
     auto right = area.withTrimmedTop(8.0f).removeFromRight(112.0f).reduced(8.0f, 14.0f);
-    g.setColour(fault ? theme.bad : theme.dimText);
+    g.setColour(fault ? theme.bad : juce::Colour(0xff9a97a3));
     g.setFont(ui::font(11.5f, ui::Weight::medium));
     g.drawFittedText(fault ? "Invalid audio\nwas silenced" : status, right.toNearestInt(), juce::Justification::centredRight, 2);
 
     // Separators between the groups.
-    g.setColour(theme.dimText.withAlpha(0.18f));
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
 
     for (const int x : { 232, 356, 566, 676, 1046, 1162 })
         g.fillRect((float) x, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
