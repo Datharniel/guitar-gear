@@ -24,7 +24,7 @@ struct Scene
 {
     juce::String name;
     std::map<juce::String, float> values; // parameter ID -> plain (denormalised) value
-    juce::String expressionTarget;        // parameter the expression pedal drives in this scene (empty = none)
+    juce::String expressionTarget;        // parameter the expression pedal drives in this scene; empty = Auto, expressionNone = none
 
     bool operator==(const Scene&) const = default;
 };
@@ -37,6 +37,12 @@ struct PresetParseResult;
     Loading is forgiving: unknown fields are ignored, missing ones keep their
     defaults, and a file from a newer version loads what it can with a warning.
 */
+/**
+    Scene::expressionTarget values besides a parameter ID. Empty (the default) is Auto: the
+    expression pedal moves the treadle pedal (Wah, Yowl, Tiptoe) that is on, first in the chain.
+*/
+inline constexpr const char* expressionNone = "none";
+
 struct Preset
 {
     static constexpr int formatVersion = 1;

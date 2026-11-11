@@ -119,11 +119,19 @@ int PluginProcessor::getActiveScene() const noexcept
 //==============================================================================
 void PluginProcessor::publishSceneTable(std::unique_ptr<SceneTable> table)
 {
+    // Only the newest table matters: if the queue is full (the host stopped the audio), it waits
+    // here and goes in as soon as the audio thread has taken the older ones.
+    waitingSceneTable = std::move(table);
+    pushWaitingSceneTable();
+}
+
+void PluginProcessor::pushWaitingSceneTable()
+{
     while (auto old = sceneTablesOut.pop())
         delete *old;
 
-    if (sceneTablesIn.push(table.get()))
-        table.release(); // otherwise the queue is full (audio stopped for long): keep the current table
+    if (waitingSceneTable != nullptr && sceneTablesIn.push(waitingSceneTable.get()))
+        waitingSceneTable.release();
 }
 
 void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
@@ -319,8 +327,23 @@ void PluginProcessor::switchSceneFromAudioThread(int scene) noexcept
     // The treadle has not moved: the new scene's expression target follows it (not its stored value).
     if (const auto* table = audioSceneTable.get())
         if (const float position = expressionPosition.load(std::memory_order_relaxed); position >= 0.0f)
-            if (const int target = table->expressionIndex[(size_t) scene]; target >= 0)
+            if (const int target = expressionTargetFor(*table, scene); target >= 0)
                 setFromAudioThread(target, position);
+}
+
+int PluginProcessor::expressionTargetFor(const SceneTable& table, int scene) const noexcept
+{
+    const int target = table.expressionIndex[(size_t) scene];
+
+    if (target != SceneTable::autoExpression)
+        return target;
+
+    // Auto: the first treadle pedal on the board that is on now (scene values and footswitches included).
+    for (int k = 0; k < table.numTreadles; ++k)
+        if (table.treadleOnIndex[(size_t) k] >= 0 && value(table.treadleOnIndex[(size_t) k]) > 0.5f)
+            return table.treadleTargetIndex[(size_t) k];
+
+    return -1;
 }
 
 void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
@@ -353,7 +376,7 @@ void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
             expressionPosition.store(action.value, std::memory_order_relaxed);
 
             if (audioSceneTable != nullptr)
-                if (const int target = audioSceneTable->expressionIndex[(size_t) audioScene]; target >= 0)
+                if (const int target = expressionTargetFor(*audioSceneTable, audioScene); target >= 0)
                     setFromAudioThread(target, action.value);
             break;
 
@@ -557,6 +580,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 //==============================================================================
 void PluginProcessor::updateFromEngine()
 {
+    pushWaitingSceneTable();
     bool changed = engine.update();
 
     // MIDI-driven parameter changes: make them real so the host and the UI see them.

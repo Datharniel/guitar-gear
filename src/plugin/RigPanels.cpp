@@ -398,13 +398,15 @@ void SceneBar::showSceneMenu(int scene)
     {
         showMidiLearnMenu(processor, { MidiTarget::Kind::expression, 0, {} }, buttons[(size_t) scene].get());
     });
-    expression.addItem("Use this scene's choice in every scene", current.isNotEmpty(), false, [this, current]
+    expression.addItem("Use this scene's choice in every scene", true, false, [this, current]
     {
         for (int other = 0; other < params::numScenes; ++other)
             processor.getRig().setExpressionTarget(other, current);
     });
     expression.addSeparator();
-    expression.addItem("None", true, current.isEmpty(), [this, scene] { processor.getRig().setExpressionTarget(scene, {}); });
+    expression.addItem("Auto: the foot pedal that is on (Wah, Yowl or Tiptoe)", true, current.isEmpty(),
+                       [this, scene] { processor.getRig().setExpressionTarget(scene, {}); });
+    expression.addItem("None", true, current == expressionNone, [this, scene] { processor.getRig().setExpressionTarget(scene, expressionNone); });
 
     const auto addTarget = [this, scene, &current](juce::PopupMenu& to, const juce::String& parameterId, const juce::String& label)
     {

@@ -69,7 +69,15 @@ public:
     void selectScene(int scene);
     void copyScene(int from, int to);
     void renameScene(int scene, const juce::String& name);
-    void setExpressionTarget(int scene, const juce::String& parameterId);
+    void setExpressionTarget(int scene, const juce::String& parameterId); // empty = Auto, expressionNone = none
+
+    /**
+        The parameter the expression pedal moves in a scene right now: its own choice, or with Auto
+        the treadle pedal (Wah, Yowl, Tiptoe) that is on, first in the chain. Empty when none.
+        The active scene uses the live switches (a footswitch may have changed them); others their stored values.
+    */
+    juce::String expressionTargetNow(int scene) const { return expressionTargetNow(scene, scene == getActiveScene()); }
+    juce::String expressionTargetNow(int scene, bool liveSwitches) const;
 
     //==========================================================================
     const MidiSettings& getMidiSettings() const noexcept { return midiSettings; }

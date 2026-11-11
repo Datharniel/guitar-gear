@@ -183,6 +183,9 @@ private:
     SpscQueue<SceneTable*, 8> sceneTablesIn, sceneTablesOut;
     SpscQueue<MidiRouter::Table*, 8> midiTablesIn, midiTablesOut;
     std::unique_ptr<SceneTable> audioSceneTable;
+    std::unique_ptr<SceneTable> waitingSceneTable; // message thread: the newest table, while the queue is full (audio stopped)
+    void pushWaitingSceneTable();
+    int expressionTargetFor(const SceneTable& table, int scene) const noexcept; // audio thread
     MidiRouter router;
     int audioScene = 0;
     std::atomic<int> expectedScene { -1 };

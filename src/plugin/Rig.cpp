@@ -151,10 +151,10 @@ void Rig::applyScene(int scene)
         }
     }
 
-    // The expression pedal stays where it is: its target in the new scene follows it.
+    // The expression pedal stays where it is: its target in the new scene (after the scene's switches) follows it.
     if (const float position = processor.getExpressionPosition(); position >= 0.0f)
-        if (const int index = processor.parameterIndex(preset.scenes[(size_t) scene].expressionTarget); index >= 0)
-            setPlain(preset.scenes[(size_t) scene].expressionTarget, processor.parameterAt(index)->convertFrom0to1(position));
+        if (const auto target = expressionTargetNow(scene, true); target.isNotEmpty()) // the scene's values are live now
+            setPlain(target, processor.parameterAt(processor.parameterIndex(target))->convertFrom0to1(position));
 
     setPlain(params::id::scene, (float) (scene + 1));
 }
@@ -235,7 +235,30 @@ void Rig::publishSceneTable()
     }
 
     for (int scene = 0; scene < Preset::numScenes; ++scene)
-        table->expressionIndex[(size_t) scene] = processor.parameterIndex(preset.scenes[(size_t) scene].expressionTarget);
+    {
+        const auto& target = preset.scenes[(size_t) scene].expressionTarget;
+        table->expressionIndex[(size_t) scene] = target.isEmpty() ? SceneTable::autoExpression
+                                               : target == expressionNone ? -1
+                                                                          : processor.parameterIndex(target);
+    }
+
+    // Auto: the treadle pedals on the board, in chain order.
+    const auto& layout = processor.getEngine().getBoardLayout();
+
+    for (auto zone : { PedalZone::pre, PedalZone::post })
+    {
+        for (auto u : layout.zone(zone))
+        {
+            const auto unit = PedalUnit::fromIndex(u);
+
+            if (const auto* treadle = treadleParameter(unit.type); treadle != nullptr && table->numTreadles < SceneTable::maxTreadles)
+            {
+                const int k = table->numTreadles++;
+                table->treadleOnIndex[(size_t) k] = processor.parameterIndex(unitInfo(unit).onId);
+                table->treadleTargetIndex[(size_t) k] = processor.parameterIndex(copyParameterId(treadle, unit.copy));
+            }
+        }
+    }
 
     processor.publishSceneTable(std::move(table));
 }
@@ -262,9 +285,9 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
     presetFile = file;
     resolveSlotFiles();
 
-    // The scene table first, so the audio thread switches with the new values.
-    publishSceneTable();
+    // The layout, then the scene table (it lists the treadle pedals on the board), so the audio thread switches with the new values.
     processor.getEngine().setBoardLayout(BoardLayout::fromVar(preset.pedalboard));
+    publishSceneTable();
     applyPresetValues();
     requestSlots();
     applyScene(0);
@@ -371,11 +394,11 @@ bool Rig::isSceneModified() const
     const auto& scene = preset.scenes[(size_t) getActiveScene()];
     const auto& stored = scene.values;
     // Moving the expression pedal is playing, not editing the scene.
-    const bool pedalInUse = processor.getExpressionPosition() >= 0.0f;
+    const auto expressionTarget = processor.getExpressionPosition() >= 0.0f ? expressionTargetNow(getActiveScene()) : juce::String();
 
     for (const auto& id : params::sceneParameterIds())
     {
-        if (pedalInUse && id == scene.expressionTarget)
+        if (expressionTarget.isNotEmpty() && id == expressionTarget)
             continue;
 
         const auto it = stored.find(id);
@@ -401,6 +424,7 @@ bool Rig::isLayoutModified() const
 void Rig::setBoardLayout(const BoardLayout& layout)
 {
     processor.getEngine().setBoardLayout(layout);
+    publishSceneTable(); // the expression pedal's Auto target depends on the treadle pedals on the board
     updateLatencyCompensation();
     processor.bumpStatusVersion();
 }
@@ -511,6 +535,42 @@ void Rig::renameScene(int scene, const juce::String& name)
 {
     preset.scenes[(size_t) scene].name = name.trim().isNotEmpty() ? name.trim() : "Scene " + juce::String(scene + 1);
     processor.bumpStatusVersion();
+}
+
+juce::String Rig::expressionTargetNow(int scene, bool liveSwitches) const
+{
+    const auto& stored = preset.scenes[(size_t) juce::jlimit(0, Preset::numScenes - 1, scene)];
+    const auto& target = stored.expressionTarget;
+    const auto isOn = [&](const juce::String& onId)
+    {
+        if (liveSwitches)
+            return livePlain(onId) > 0.5f;
+
+        const auto it = stored.values.find(onId);
+        return it != stored.values.end() && it->second > 0.5f;
+    };
+
+    if (target == expressionNone)
+        return {};
+
+    if (target.isNotEmpty())
+        return processor.parameterIndex(target) >= 0 ? target : juce::String();
+
+    // Auto: the first treadle pedal on the board that is on.
+    const auto& layout = processor.getEngine().getBoardLayout();
+
+    for (auto zone : { PedalZone::pre, PedalZone::post })
+    {
+        for (auto u : layout.zone(zone))
+        {
+            const auto unit = PedalUnit::fromIndex(u);
+
+            if (const auto* treadle = treadleParameter(unit.type); treadle != nullptr && isOn(unitInfo(unit).onId))
+                return copyParameterId(treadle, unit.copy);
+        }
+    }
+
+    return {};
 }
 
 void Rig::setExpressionTarget(int scene, const juce::String& parameterId)

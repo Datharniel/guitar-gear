@@ -331,6 +331,17 @@ std::optional<PedalUnit> pedalUnitFromKey(const juce::String& key)
     return std::nullopt;
 }
 
+const char* treadleParameter(PedalType type) noexcept
+{
+    if (type == PedalType::wah)
+        return "wah_position";
+
+    if (type == PedalType::pitchShifter)
+        return "yowl_position";
+
+    return type == PedalType::volume ? "vol_volume" : nullptr;
+}
+
 void addPedalDefaults(std::map<juce::String, float>& values)
 {
     for (const auto& info : unitTable())

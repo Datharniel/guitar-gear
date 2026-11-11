@@ -20,7 +20,14 @@ struct SceneTable
     std::array<int, maxParameters> parameterIndex {};
     std::array<std::array<float, maxParameters>, numScenes> plain {};
     std::array<std::array<float, maxParameters>, numScenes> normalised {};
-    std::array<int, numScenes> expressionIndex {}; // parameter driven by the expression pedal, or -1
+    static constexpr int autoExpression = -2;
+    static constexpr int maxTreadles = 9; // Wah, Yowl and Tiptoe, three copies each
+
+    std::array<int, numScenes> expressionIndex {}; // parameter driven by the expression pedal, -1 none, or autoExpression
+
+    // Auto: the treadle pedals on the board, in chain order (their switch and their treadle parameter).
+    int numTreadles = 0;
+    std::array<int, maxTreadles> treadleOnIndex {}, treadleTargetIndex {};
 };
 
 } // namespace dsg

@@ -49,8 +49,8 @@ Style styleFor(PedalType type)
 /** The control the treadle moves, on the expression-pedal pedals. */
 bool isTreadle(PedalType type, const juce::String& id)
 {
-    return (type == PedalType::wah && id == "wah_position") || (type == PedalType::volume && id == "vol_volume")
-        || (type == PedalType::pitchShifter && id == "yowl_position");
+    const auto* treadle = treadleParameter(type);
+    return treadle != nullptr && id == treadle;
 }
 
 float normalised(const PedalParameterSpec& spec, float plain)

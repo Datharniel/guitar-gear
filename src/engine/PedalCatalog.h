@@ -161,6 +161,9 @@ struct PedalParameterRef
 
 std::optional<PedalParameterRef> findPedalParameter(const juce::String& parameterId);
 
+/** The control a foot treadle moves (Wah, Yowl, Tiptoe), for the expression pedal's Auto target; nullptr for other pedals. */
+const char* treadleParameter(PedalType type) noexcept;
+
 /** Sets every switch (off) and control (catalog default) of every copy of every pedal. */
 void addPedalDefaults(std::map<juce::String, float>& values);
 

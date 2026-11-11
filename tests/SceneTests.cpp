@@ -179,6 +179,71 @@ TEST_CASE("The expression pedal moves the wah, stays where it is across scenes, 
     r.getPresetFile().deleteFile();
 }
 
+TEST_CASE("Auto expression target: each scene moves the foot pedal that is on", "[scenes][midi][pedals]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    auto layout = r.getBoardLayout();
+    layout.place(dsg::PedalType::wah, dsg::PedalZone::pre, 0);
+    layout.place(dsg::PedalType::volume, dsg::PedalZone::post, 0);
+    r.setBoardLayout(layout);
+
+    // Scene 1: wah on. Scene 2: wah off, Tiptoe (volume) on. Both scenes on Auto (the default).
+    auto preset = r.getPreset();
+    preset.pedalboard = layout.toVar();
+    preset.scenes[0].values["wah_on"] = 1.0f;
+    preset.scenes[1].values["vol_on"] = 1.0f;
+    REQUIRE(preset.scenes[0].expressionTarget.isEmpty());
+    r.loadPreset(preset, {});
+    REQUIRE(r.expressionTargetNow(0) == "wah_position");
+    REQUIRE(r.expressionTargetNow(1) == "vol_volume");
+
+    dsg::MidiTarget expression;
+    expression.kind = dsg::MidiTarget::Kind::expression;
+    r.addLearnedMapping(expression, dsg::MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(1, 4, 30), 0));
+    rig.block();
+
+    // Heel down in scene 1: the wah closes; the volume is untouched.
+    const auto heel = juce::MidiMessage::controllerEvent(1, 4, 0);
+    rig.block(&heel);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(0.0f));
+    REQUIRE(rig.plain("vol_volume") == Catch::Approx(100.0f));
+
+    // Scene 2 by Program Change: the volume pedal follows the heel-down treadle at once.
+    const auto programChange = juce::MidiMessage::programChange(1, 1);
+    rig.block(&programChange);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 1);
+    REQUIRE(rig.plain("vol_volume") == Catch::Approx(0.0f));
+
+    // A footswitch turns the wah on in this scene: it comes first in the chain, so the pedal moves it now.
+    rig.setPlain("wah_on", 1.0f);
+    rig.wait(150);
+    const auto toe = juce::MidiMessage::controllerEvent(1, 4, 127);
+    rig.block(&toe);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(100.0f));
+    REQUIRE(rig.plain("vol_volume") == Catch::Approx(0.0f));
+
+    // None: the pedal moves nothing in that scene.
+    r.setExpressionTarget(1, dsg::expressionNone);
+    REQUIRE(r.expressionTargetNow(1).isEmpty());
+    rig.wait(150);
+    rig.block(&heel);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("wah_position") == Catch::Approx(100.0f));
+
+    // The choice survives the preset file.
+    const auto saved = dsg::Preset::fromJson(r.getPreset().toJson()).preset;
+    REQUIRE(saved->scenes[1].expressionTarget == dsg::expressionNone);
+    REQUIRE(saved->scenes[0].expressionTarget.isEmpty());
+
+    auto settings = r.getMidiSettings();
+    settings.mappings.clear();
+    r.setMidiSettings(settings);
+}
+
 TEST_CASE("Learning the expression pedal skips Bank Select and footswitches, and takes the CC that moves", "[scenes][midi]")
 {
     Rig rig;
