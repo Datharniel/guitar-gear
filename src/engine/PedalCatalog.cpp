@@ -165,6 +165,12 @@ constexpr Spec volume[] {
     percent("vol_volume", "Volume", 100.0f),
 };
 
+constexpr Spec octaver[] {
+    percent("oct_down", "Oct Down", 50.0f),
+    percent("oct_up", "Oct Up", 0.0f),
+    percent("oct_dry", "Dry", 100.0f),
+};
+
 const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::compressor, "compressor", "Compressor", "Velvet Paw", "comp_on", PedalZone::pre, compressor },
     { PedalType::boost, "boost", "Boost", "Pounce Boost", "boost_on", PedalZone::pre, boost },
@@ -183,6 +189,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::reverb, "reverb", "Reverb", "Savanna", "reverb_on", PedalZone::post, reverb },
     { PedalType::graphicEq, "graphicEq", "Graphic EQ", "Stripes", "geq_on", PedalZone::post, graphicEq },
     { PedalType::volume, "volume", "Volume", "Tiptoe", "vol_on", PedalZone::post, volume },
+    { PedalType::octaver, "octaver", "Octaver", "Litter", "oct_on", PedalZone::pre, octaver, 3 },
 } };
 } // namespace
 
@@ -221,6 +228,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::reverb: return pedals::makeReverb();
         case PedalType::graphicEq: return pedals::makeGraphicEq();
         case PedalType::volume: return pedals::makeVolume();
+        case PedalType::octaver: return pedals::makeOctaver();
     }
 
     return nullptr;

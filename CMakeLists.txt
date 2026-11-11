@@ -98,6 +98,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/pedals/Drive.cpp
     src/dsp/pedals/Dynamics.cpp
     src/dsp/pedals/Modulation.cpp
+    src/dsp/pedals/Pitch.cpp
     src/dsp/pedals/Reverb.cpp
     src/t3k/AuthFlow.cpp
     src/t3k/Client.cpp

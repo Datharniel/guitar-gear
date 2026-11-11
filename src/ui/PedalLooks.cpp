@@ -37,6 +37,7 @@ Style styleFor(PedalType type)
         case PedalType::reverb: return { 0xffe6ddd1, 0xff161417, PedalIcon::sun, 0.4f, "Savanna" };
         case PedalType::graphicEq: return { 0xfff1eef0, 0xffd1006f, PedalIcon::stripes, 0.35f, "Stripes" };
         case PedalType::volume: return { 0xff141316, 0xfff6f1f3, PedalIcon::tiptoe, 0.5f, "Tiptoe" };
+        case PedalType::octaver: return { 0xff9c2a5f, 0xfff6f1f3, PedalIcon::litter, 0.5f, "Litter" };
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };

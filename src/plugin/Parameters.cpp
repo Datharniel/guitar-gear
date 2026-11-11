@@ -69,7 +69,7 @@ juce::String valueText(PedalParameterSpec::Unit unit, float value)
 std::unique_ptr<juce::RangedAudioParameter> pedalParameter(const PedalDescriptor& pedal, const PedalParameterSpec& spec)
 {
     using Kind = PedalParameterSpec::Kind;
-    const juce::ParameterID parameterId { spec.id, pedalsVersion };
+    const juce::ParameterID parameterId { spec.id, pedal.versionHint };
     const auto name = juce::String(pedal.typeName) + " " + spec.name;
 
     if (spec.kind == Kind::toggle)
@@ -148,15 +148,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add(std::make_unique<juce::AudioParameterInt>(pid(id::scene), "Scene", 1, numScenes, 1,
                                                          juce::AudioParameterIntAttributes().withLabel("scene")));
 
-    // Pedals: an on/off switch and the controls of each, in catalog order.
-    for (const auto& pedal : pedalCatalog())
+    // Pedals: an on/off switch and the controls of each, in catalog order. Pedals added later go at the
+    // end of the list (after the tuner), so the hosts' parameter order of older projects never shifts.
+    const auto addPedal = [&layout](const PedalDescriptor& pedal)
     {
-        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pedal.onId, pedalsVersion },
+        layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pedal.onId, pedal.versionHint },
                                                               juce::String(pedal.typeName) + " On", false));
 
         for (const auto& spec : pedal.parameters)
             layout.add(pedalParameter(pedal, spec));
-    }
+    };
+
+    for (const auto& pedal : pedalCatalog())
+        if (pedal.versionHint <= pedalsVersion)
+            addPedal(pedal);
 
     // Tempo
     layout.add(std::make_unique<Float>(juce::ParameterID { id::tempo, pedalsVersion }, "Tempo",
@@ -171,6 +176,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add(std::make_unique<Float>(pid(id::tunerReference), "Tuner Reference",
                                        juce::NormalisableRange<float>(430.0f, 450.0f, 1.0f), 440.0f,
                                        FloatAttributes().withLabel("Hz")));
+
+    // Milestone 7 pedals.
+    for (const auto& pedal : pedalCatalog())
+        if (pedal.versionHint > pedalsVersion)
+            addPedal(pedal);
 
     return layout;
 }

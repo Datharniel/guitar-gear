@@ -564,3 +564,90 @@ TEST_CASE("Auto-wah opens with the pick attack", "[pedals]")
     const float quietGain = dsg::test::rmsDb(quietOut, 4800) - dsg::test::rmsDb(quiet, 4800);
     REQUIRE(loudGain > quietGain + 6.0f);
 }
+
+//==============================================================================
+namespace
+{
+/** Power of one frequency in a stretch of signal (Goertzel). */
+double toneEnergy(const std::vector<float>& x, size_t start, size_t end, double frequency, double sampleRate = 48000.0)
+{
+    const double w = 2.0 * std::numbers::pi * frequency / sampleRate;
+    const double coefficient = 2.0 * std::cos(w);
+    double s1 = 0.0, s2 = 0.0;
+
+    for (size_t i = start; i < end; ++i)
+    {
+        const double s0 = x[i] + coefficient * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+
+    return s1 * s1 + s2 * s2 - coefficient * s1 * s2;
+}
+
+/** A plucked string: strong second harmonic (as low strings have), decaying, at `frequency` from `start` for `seconds`. */
+void addString(std::vector<float>& x, double frequency, size_t start, double seconds, double sampleRate = 48000.0)
+{
+    constexpr double harmonics[] { 1.0, 0.9, 0.5, 0.3, 0.2, 0.1 };
+    const auto length = (size_t) (seconds * sampleRate);
+
+    for (size_t i = 0; i < length && start + i < x.size(); ++i)
+    {
+        const double t = (double) i / sampleRate;
+        double v = 0.0;
+
+        for (size_t h = 0; h < std::size(harmonics); ++h)
+            v += harmonics[h] * std::sin(2.0 * std::numbers::pi * frequency * (double) (h + 1) * t + 0.3 * (double) h);
+
+        x[start + i] += (float) (0.12 * v * std::exp(-t / 2.0) * std::min(1.0, t / 0.002));
+    }
+}
+} // namespace
+
+TEST_CASE("Octaver: one octave down tracks from E1 up, with no octave errors from the second harmonic", "[pedals][pitch]")
+{
+    const auto values = defaults(PedalType::octaver, { { "oct_down", 100.0f }, { "oct_up", 0.0f }, { "oct_dry", 0.0f } });
+
+    for (const double f : { 41.2, 46.25, 55.0, 61.7, 82.41, 110.0, 146.8, 196.0, 329.6, 523.3 })
+    {
+        std::vector<float> input(48000 + 9600, 0.0f);
+        addString(input, f, 0, 1.2);
+        const auto out = runPedal(PedalType::octaver, input, values);
+        REQUIRE(dsg::test::allFinite(out));
+
+        // From 0.2 s (the tracker has settled) to the end of the note.
+        const double sub = toneEnergy(out, 9600, 57600, f / 2.0);
+        const double original = toneEnergy(out, 9600, 57600, f);
+        const double ratioDb = 10.0 * std::log10(sub / std::max(original, 1.0e-12));
+        std::cout << "  octaver " << f << " Hz: octave down " << ratioDb << " dB above the played note\n";
+        INFO(f << " Hz: " << ratioDb << " dB");
+        REQUIRE(ratioDb > 12.0);
+    }
+}
+
+TEST_CASE("Octaver: follows note changes (legato) and an octave up doubles the note", "[pedals][pitch]")
+{
+    // E1, then B1, then E2, each 0.6 s, no gap.
+    std::vector<float> input(3 * 28800, 0.0f);
+    const double notes[] { 41.2, 61.74, 82.41 };
+
+    for (size_t k = 0; k < 3; ++k)
+        addString(input, notes[k], k * 28800, 0.6);
+
+    const auto down = runPedal(PedalType::octaver, input, defaults(PedalType::octaver, { { "oct_down", 100.0f }, { "oct_up", 0.0f }, { "oct_dry", 0.0f } }));
+
+    for (size_t k = 0; k < 3; ++k)
+    {
+        const size_t from = k * 28800 + 7200, to = (k + 1) * 28800; // 150 ms after each change
+        const double ratioDb = 10.0 * std::log10(toneEnergy(down, from, to, notes[k] / 2.0) / std::max(toneEnergy(down, from, to, notes[k]), 1.0e-12));
+        INFO(notes[k] << " Hz: " << ratioDb << " dB");
+        REQUIRE(ratioDb > 12.0);
+    }
+
+    std::vector<float> a(48000, 0.0f);
+    addString(a, 110.0, 0, 1.0);
+    const auto up = runPedal(PedalType::octaver, a, defaults(PedalType::octaver, { { "oct_down", 0.0f }, { "oct_up", 100.0f }, { "oct_dry", 0.0f } }));
+    const double upDb = 10.0 * std::log10(toneEnergy(up, 9600, 48000, 220.0) / std::max(toneEnergy(up, 9600, 48000, 110.0), 1.0e-12));
+    INFO("octave up: " << upDb << " dB");
+    REQUIRE(upDb > 6.0); // rectified, like the classic octave-up pedals: some of the played note stays
+}

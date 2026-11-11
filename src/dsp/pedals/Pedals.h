@@ -35,4 +35,7 @@ std::unique_ptr<Pedal> makeTapeDelay();
 // Reverb.cpp
 std::unique_ptr<Pedal> makeReverb();
 
+// Pitch.cpp (milestone 7)
+std::unique_ptr<Pedal> makeOctaver();
+
 } // namespace dsg::pedals

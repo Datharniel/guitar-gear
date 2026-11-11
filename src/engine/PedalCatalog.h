@@ -31,10 +31,11 @@ enum class PedalType : int
     tapeDelay,
     reverb,
     graphicEq,
-    volume
+    volume,
+    octaver // milestone 7; new types go at the end, never in between
 };
 
-inline constexpr int numPedalTypes = 17;
+inline constexpr int numPedalTypes = 18;
 
 enum class PedalZone
 {
@@ -83,6 +84,7 @@ struct PedalDescriptor
     const char* onId;        // the on/off switch parameter ID
     PedalZone defaultZone;
     std::span<const PedalParameterSpec> parameters;
+    int versionHint = 2; // of its parameters: 2 for the first 17 pedals, 3 for the milestone 7 pedals
 };
 
 /** Every pedal, indexed by PedalType. */

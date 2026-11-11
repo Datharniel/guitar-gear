@@ -55,15 +55,8 @@ public:
             x += width + gap;
         }
 
-        // Milestone 7 previews: the octaver and the whammy-style pitch shifter (looks only; no sound yet).
+        // Milestone 7 preview: the whammy-style pitch shifter (looks only; no sound yet).
         {
-            PedalLook litter;
-            litter.name = "Litter";
-            litter.icon = PedalIcon::litter;
-            litter.finish = { juce::Colour(0xff9c2a5f), juce::Colour(0xfff6f1f3), 0.5f, 401 };
-            litter.knobs = { { "Oct Down", 0.7f }, { "Oct Up", 0.3f }, { "Dry", 0.8f } };
-            litter.on = true;
-
             PedalLook yowl;
             yowl.name = "Yowl";
             yowl.icon = PedalIcon::yowl;
@@ -73,17 +66,12 @@ public:
             yowl.toggles = { { "Interval", "+1 Oct", 0, 3 } };
             yowl.treadle = 0.35f;
 
-            if (x + w * 2.45f + gap > (float) getWidth() - 20.0f)
+            if (x + w * 1.45f + gap > (float) getWidth() - 20.0f)
             {
                 x = 30.0f;
                 y += h + 26.0f;
             }
 
-            drawPedal(g, { x, y, w, h }, litter);
-            g.setColour(theme.dimText);
-            g.setFont(font(12.0f, Weight::medium, 0.08f));
-            g.drawText("Litter  (Octaver, milestone 7)", juce::Rectangle<float>(x, y + h - 14.0f, w, 16.0f), juce::Justification::centred);
-            x += w + gap;
             drawPedal(g, { x, y, w * 1.45f, h }, yowl);
             g.setColour(theme.dimText);
             g.setFont(font(12.0f, Weight::medium, 0.08f));
