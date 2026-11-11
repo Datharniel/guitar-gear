@@ -326,7 +326,9 @@ if(DSG_BUILD_TESTS)
     # Tests compare floats exactly on purpose (pass-through must be bit-exact).
     # Set per source file so it lands after JUCE's -Wfloat-equal on the command line.
     get_target_property(dsg_test_sources dsg_tests SOURCES)
-    set_source_files_properties(${dsg_test_sources} PROPERTIES COMPILE_OPTIONS -Wno-float-equal)
+    if(NOT MSVC)
+        set_source_files_properties(${dsg_test_sources} PROPERTIES COMPILE_OPTIONS -Wno-float-equal)
+    endif()
 
     target_compile_definitions(dsg_tests PRIVATE
         DSG_NAM_EXAMPLES_DIR="${NAM_ROOT}/example_models"
