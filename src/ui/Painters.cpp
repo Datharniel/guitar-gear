@@ -364,10 +364,42 @@ void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, con
         g.drawEllipse(circle(centre, cap * (float) i / 14.0f), std::max(0.5f, cap * 0.03f));
     }
 
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.55f), centre.x - cap * 0.35f, centre.y - cap * 0.4f,
+    // Spun aluminium: the light makes two opposite bright wedges across the turned rings (along the
+    // light's direction), fading towards the rim, and two darker ones across.
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path capClip;
+        capClip.addEllipse(circle(centre, cap));
+        g.reduceClipRegion(capClip);
+
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const float axis = -0.75f + (pass == 0 ? 0.0f : pi * 0.5f); // up-left / down-right; then across
+            const bool bright = pass == 0;
+
+            for (const float side : { 0.0f, pi })
+            {
+                juce::Path wedge;
+                wedge.startNewSubPath(centre);
+                wedge.lineTo(polar(centre, cap * 1.2f, axis + side - 0.22f));
+                wedge.lineTo(polar(centre, cap * 1.2f, axis + side + 0.22f));
+                wedge.closeSubPath();
+                g.setGradientFill(juce::ColourGradient((bright ? juce::Colours::white : juce::Colours::black).withAlpha(bright ? 0.32f : 0.14f), centre.x,
+                                                       centre.y, juce::Colours::transparentWhite, centre.x + cap, centre.y, true));
+                g.fillPath(wedge);
+            }
+        }
+    }
+
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.4f), centre.x - cap * 0.35f, centre.y - cap * 0.4f,
                                            juce::Colours::white.withAlpha(0.0f), centre.x - cap * 0.35f + cap * 0.7f,
                                            centre.y - cap * 0.4f + cap * 0.7f, true));
     g.fillEllipse(circle(centre, cap));
+
+    // The cap's chamfered rim: bright where it faces the light, dark opposite.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.7f), centre.x - cap * 0.7f, centre.y - cap * 0.7f, theme.metalDark.darker(0.5f),
+                                           centre.x + cap * 0.7f, centre.y + cap * 0.7f, false));
+    g.drawEllipse(circle(centre, cap * 0.97f), std::max(0.8f, cap * 0.06f));
     g.setColour(theme.metalDark.darker(0.4f));
     g.drawEllipse(circle(centre, cap), std::max(0.8f, r * 0.012f));
 

@@ -320,7 +320,9 @@ void drawPedalKnob(juce::Graphics& g, juce::Point<float> c, float r, float value
 
 void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pressed)
 {
-    // Hex nut with lit facets.
+    // A 3PDT footswitch seen from above: a big chrome hex nut (each facet lit on its own, with a bright
+    // bevel on its edges), a knurled ring, and the plunger: a chrome cylinder with a domed top that
+    // reflects the room (light above, dark floor below). Pressed, it sits lower and darker.
     juce::Path hex;
 
     for (int i = 0; i < 6; ++i)
@@ -335,7 +337,7 @@ void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pres
     }
 
     hex.closeSubPath();
-    softShadow(g, hex, r * 0.5f, { (int) (r * 0.15f), (int) (r * 0.3f) }, 0.7f);
+    softShadow(g, hex, r * 0.55f, { (int) (r * 0.18f), (int) (r * 0.35f) }, 0.75f);
 
     for (int i = 0; i < 6; ++i)
     {
@@ -347,40 +349,78 @@ void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pres
         facet.lineTo({ c.x + r * std::sin(a1), c.y - r * std::cos(a1) });
         facet.closeSubPath();
         const float light = lit((a0 + a1) * 0.5f);
-        g.setColour(juce::Colour(0xff3e3e44).interpolatedWith(juce::Colour(0xffcfcfd6), light * light));
+        const auto mid = juce::Point<float>(c.x + r * 0.9f * std::sin((a0 + a1) * 0.5f), c.y - r * 0.9f * std::cos((a0 + a1) * 0.5f));
+        const auto base = juce::Colour(0xff3a3a40).interpolatedWith(juce::Colour(0xffdcdce2), light * light);
+        g.setGradientFill(juce::ColourGradient(base.brighter(0.2f), mid.x, mid.y, base.darker(0.25f), c.x, c.y, false));
         g.fillPath(facet);
+
+        // The nut's chamfered edge catches a thin line of light on the lit side.
+        g.setColour(juce::Colours::white.withAlpha(0.45f * light * light));
+        g.drawLine(c.x + r * 0.97f * std::sin(a0), c.y - r * 0.97f * std::cos(a0), c.x + r * 0.97f * std::sin(a1), c.y - r * 0.97f * std::cos(a1),
+                   std::max(0.6f, r * 0.03f));
     }
 
     g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.strokePath(hex, juce::PathStrokeType(r * 0.03f));
 
-    // Washer and threads.
-    const float washer = r * 0.74f;
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff9a9aa2), c.x - washer, c.y - washer, juce::Colour(0xff2a2a30), c.x + washer,
-                                           c.y + washer, false));
-    g.fillEllipse(circle(c, washer));
+    // Knurled ring: fine radial ridges round a steel collar.
+    const float ring = r * 0.74f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd0d0d6), c.x - ring, c.y - ring, juce::Colour(0xff3a3a42), c.x + ring, c.y + ring, false));
+    g.fillEllipse(circle(c, ring));
 
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 48; ++i)
     {
-        g.setColour(juce::Colours::black.withAlpha(0.35f));
-        g.drawEllipse(circle(c, washer * (0.98f - 0.07f * (float) i)), r * 0.015f);
+        const float a = (float) i * 2.0f * pi / 48.0f;
+        const juce::Point<float> d { std::sin(a), -std::cos(a) };
+        g.setColour((i % 2 == 0 ? juce::Colours::black : juce::Colours::white).withAlpha(i % 2 == 0 ? 0.35f : 0.12f));
+        g.drawLine(c.x + d.x * ring * 0.8f, c.y + d.y * ring * 0.8f, c.x + d.x * ring * 0.98f, c.y + d.y * ring * 0.98f, std::max(0.5f, r * 0.02f));
     }
 
-    // Chrome button.
-    const float cap = r * (pressed ? 0.5f : 0.54f);
-    juce::Path button;
-    button.addEllipse(circle(c, cap));
-    softShadow(g, button, r * 0.2f, { 0, (int) (r * 0.06f) }, 0.6f);
-    juce::ColourGradient chrome(juce::Colour(0xfff2f2f5), c.x - cap * 0.5f, c.y - cap * 0.7f, juce::Colour(0xff3a3a40), c.x + cap * 0.4f,
-                                c.y + cap * 0.9f, false);
-    chrome.addColour(0.45, juce::Colour(0xff9c9ca4));
-    chrome.addColour(0.55, juce::Colour(0xff6d6d75));
-    g.setGradientFill(chrome);
-    g.fillEllipse(circle(c, cap));
-    g.setColour(juce::Colours::white.withAlpha(0.55f));
-    g.fillEllipse(circle(c.translated(-cap * 0.3f, -cap * 0.35f), cap * 0.22f));
-    g.setColour(juce::Colours::black.withAlpha(0.5f));
-    g.drawEllipse(circle(c, cap), r * 0.025f);
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.drawEllipse(circle(c, ring * 0.8f), r * 0.025f);
+
+    // The plunger: its side wall, then the domed top.
+    const float cap = r * (pressed ? 0.52f : 0.56f);
+    const auto top = c.translated(0.0f, pressed ? r * 0.02f : -r * 0.03f);
+    juce::Path plunger;
+    plunger.addEllipse(circle(top, cap));
+    softShadow(g, plunger, r * 0.22f, { 0, (int) (r * 0.08f) }, 0.65f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff5a5a62), top.x - cap, top.y, juce::Colour(0xff1a1a1e), top.x + cap, top.y, false));
+    g.fillEllipse(circle(top.translated(0.0f, cap * 0.08f), cap));
+
+    // The dome: shaded round from the light (top left), with the room reflected in it as a curved horizon.
+    const float domeR = cap * 0.94f;
+    const auto light = top.translated(-domeR * 0.32f, -domeR * 0.38f);
+    juce::ColourGradient dome(juce::Colour(0xfffcfcff), light.x, light.y, juce::Colour(0xff4a4a52), light.x + domeR * 1.45f, light.y, true);
+    dome.addColour(0.3, juce::Colour(0xffd6d6dc));
+    dome.addColour(0.65, juce::Colour(0xff9a9aa2));
+    g.setGradientFill(dome);
+    g.fillEllipse(circle(top, domeR));
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path clip;
+        clip.addEllipse(circle(top, domeR));
+        g.reduceClipRegion(clip);
+
+        // The horizon bends with the dome; below it, the darker floor.
+        juce::Path floor;
+        floor.addEllipse(juce::Rectangle<float>(domeR * 3.2f, domeR * 2.2f).withCentre(top.translated(domeR * 0.15f, domeR * 1.55f)));
+        g.setColour(juce::Colour(0xff2a2a30).withAlpha(0.45f));
+        g.fillPath(floor);
+        g.setColour(juce::Colours::white.withAlpha(0.35f));
+        g.strokePath(floor, juce::PathStrokeType(std::max(0.6f, domeR * 0.05f)));
+    }
+
+    // A specular spot and a soft window reflection, top left.
+    g.setColour(juce::Colours::white.withAlpha(0.9f));
+    g.fillEllipse(circle(light.translated(-domeR * 0.02f, 0.0f), domeR * 0.14f));
+    g.setColour(juce::Colours::white.withAlpha(0.25f));
+    g.fillEllipse(juce::Rectangle<float>(domeR * 0.95f, domeR * 0.36f).withCentre(top.translated(-domeR * 0.1f, -domeR * 0.5f)));
+    g.setColour(juce::Colours::black.withAlpha(pressed ? 0.12f : 0.0f));
+    g.fillEllipse(circle(top, domeR));
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.drawEllipse(circle(top, cap * 0.94f), r * 0.025f);
 }
 
 void drawJewelLed(juce::Graphics& g, juce::Point<float> c, float r, bool on, juce::Colour glow)
@@ -1058,43 +1098,98 @@ void drawPushButton(juce::Graphics& g, juce::Point<float> c, float radius)
 
 void drawToggleSwitch(juce::Graphics& g, juce::Point<float> c, float size, int position, int positions)
 {
-    // Small hex nut.
-    juce::Path nut;
+    // A miniature toggle seen from above: a serrated lock washer, a chrome hex nut with each facet lit on
+    // its own, the threaded bushing, and the bat lever (a tapered chrome cylinder with a rounded tip)
+    // leaning up, straight at us (middle) or down, casting its shadow on the panel.
+    const float lean = positions <= 1 ? 0.0f : (positions == 2 ? (position == 0 ? -1.0f : 1.0f) : (float) (position - 1));
 
-    for (int i = 0; i < 6; ++i)
+    // Lock washer: dark steel with teeth round its edge.
+    const float washer = size * 1.28f;
+    g.setColour(juce::Colours::black.withAlpha(0.4f));
+    g.fillEllipse(circle(c.translated(size * 0.12f, size * 0.22f), washer * 1.05f));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8c8c94), c.x - washer, c.y - washer, juce::Colour(0xff2a2a30), c.x + washer, c.y + washer, false));
+    g.fillEllipse(circle(c, washer));
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+
+    for (int i = 0; i < 24; ++i)
     {
-        const float a = (float) i * pi / 3.0f;
-        const juce::Point<float> p { c.x + size * std::cos(a), c.y + size * std::sin(a) };
-
-        if (i == 0)
-            nut.startNewSubPath(p);
-        else
-            nut.lineTo(p);
+        const float a = (float) i * 2.0f * pi / 24.0f;
+        const juce::Point<float> d { std::sin(a), -std::cos(a) };
+        g.drawLine(c.x + d.x * washer * 0.84f, c.y + d.y * washer * 0.84f, c.x + d.x * washer, c.y + d.y * washer, std::max(0.5f, size * 0.05f));
     }
 
-    nut.closeSubPath();
-    softShadow(g, nut, size * 0.6f, { (int) (size * 0.2f), (int) (size * 0.35f) }, 0.7f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd8d8de), c.x - size, c.y - size, juce::Colour(0xff45454c), c.x + size, c.y + size, false));
-    g.fillPath(nut);
-    g.setColour(juce::Colours::black.withAlpha(0.5f));
-    g.strokePath(nut, juce::PathStrokeType(size * 0.08f));
+    // Hex nut: six facets, each lit by the angle it faces.
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a0 = (float) i * pi / 3.0f, a1 = a0 + pi / 3.0f;
+        juce::Path facet;
+        facet.startNewSubPath(c);
+        facet.lineTo({ c.x + size * std::sin(a0), c.y - size * std::cos(a0) });
+        facet.lineTo({ c.x + size * std::sin(a1), c.y - size * std::cos(a1) });
+        facet.closeSubPath();
+        const float light = lit((a0 + a1) * 0.5f);
+        g.setColour(juce::Colour(0xff45454c).interpolatedWith(juce::Colour(0xffe6e6ec), light * light));
+        g.fillPath(facet);
+    }
 
-    // The bat lever, leaning up, straight at us (middle) or down.
-    const float lean = positions <= 1 ? 0.0f : (positions == 2 ? (position == 0 ? -1.0f : 1.0f) : (float) (position - 1));
-    const juce::Point<float> tip { c.x + size * 0.15f, c.y + lean * size * 1.55f };
-    juce::Path lever;
-    lever.startNewSubPath(c.translated(-size * 0.22f, 0.0f));
-    lever.lineTo(c.translated(size * 0.22f, 0.0f));
-    lever.lineTo(tip.translated(size * 0.3f, 0.0f));
-    lever.lineTo(tip.translated(-size * 0.3f, 0.0f));
-    lever.closeSubPath();
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff4f4f6), c.x - size * 0.3f, c.y, juce::Colour(0xff6a6a72), c.x + size * 0.4f, c.y, false));
-    g.fillPath(lever);
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white, tip.x - size * 0.15f, tip.y - size * 0.15f, juce::Colour(0xff55555c), tip.x + size * 0.35f,
-                                           tip.y + size * 0.35f, true));
-    g.fillEllipse(circle(tip, size * 0.42f));
+    // The bushing: a round chrome boss with its thread showing as fine rings.
+    const float boss = size * 0.62f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff0f0f4), c.x - boss, c.y - boss, juce::Colour(0xff4a4a52), c.x + boss, c.y + boss, false));
+    g.fillEllipse(circle(c, boss));
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+
+    for (const float k : { 0.92f, 0.78f })
+        g.drawEllipse(circle(c, boss * k), std::max(0.4f, size * 0.035f));
+
+    g.setColour(juce::Colour(0xff151518));
+    g.fillEllipse(circle(c, boss * 0.42f)); // the hole the lever comes out of
+
+    // The lever: from the bushing to its tip (foreshortened when it points straight at us).
+    const float length = size * (std::abs(lean) > 0.5f ? 2.0f : 0.35f) * (lean < 0.0f ? -1.0f : 1.0f);
+    const juce::Point<float> tip { c.x + size * 0.18f * std::abs(lean), c.y + length };
+    const float baseHalf = size * 0.17f, tipHalf = size * 0.3f;
+
+    // Its shadow on the panel, falling down and to the right.
+    {
+        juce::Path shadow;
+        const auto offset = juce::Point<float>(size * 0.35f, size * 0.55f);
+        shadow.startNewSubPath(c.translated(-baseHalf, 0.0f) + offset);
+        shadow.lineTo(c.translated(baseHalf, 0.0f) + offset);
+        shadow.lineTo(tip.translated(tipHalf, 0.0f) + offset);
+        shadow.lineTo(tip.translated(-tipHalf, 0.0f) + offset);
+        shadow.closeSubPath();
+        softShadow(g, shadow, size * 0.5f, { 0, 0 }, 0.45f);
+    }
+
+    if (std::abs(lean) > 0.5f)
+    {
+        juce::Path lever;
+        lever.startNewSubPath(c.translated(-baseHalf, 0.0f));
+        lever.lineTo(c.translated(baseHalf, 0.0f));
+        lever.lineTo(tip.translated(tipHalf, 0.0f));
+        lever.lineTo(tip.translated(-tipHalf, 0.0f));
+        lever.closeSubPath();
+
+        // Cylindrical chrome: dark edges, a bright line left of centre, a softer reflection on the right.
+        juce::ColourGradient chrome(juce::Colour(0xff2e2e34), c.x - tipHalf, c.y, juce::Colour(0xff2a2a30), c.x + tipHalf + size * 0.18f, c.y, false);
+        chrome.addColour(0.28, juce::Colour(0xfff8f8fb));
+        chrome.addColour(0.45, juce::Colour(0xffa4a4ac));
+        chrome.addColour(0.72, juce::Colour(0xffd0d0d6));
+        g.setGradientFill(chrome);
+        g.fillPath(lever);
+        g.setColour(juce::Colours::black.withAlpha(0.4f));
+        g.strokePath(lever, juce::PathStrokeType(std::max(0.5f, size * 0.04f)));
+    }
+
+    // The rounded tip: a chrome ball end, lit from the top left.
+    const float ball = tipHalf * 1.1f;
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white, tip.x - ball * 0.4f, tip.y - ball * 0.45f, juce::Colour(0xff3a3a42), tip.x + ball * 0.7f,
+                                           tip.y + ball * 0.8f, true));
+    g.fillEllipse(circle(tip, ball));
+    g.setColour(juce::Colours::white.withAlpha(0.85f));
+    g.fillEllipse(circle(tip.translated(-ball * 0.32f, -ball * 0.35f), ball * 0.22f));
     g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.drawEllipse(circle(tip, size * 0.42f), size * 0.06f);
+    g.drawEllipse(circle(tip, ball), std::max(0.5f, size * 0.04f));
 }
 
 void drawFader(juce::Graphics& g, juce::Rectangle<float> slot, float value, juce::Colour ink)

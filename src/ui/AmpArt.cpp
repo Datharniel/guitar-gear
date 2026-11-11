@@ -713,7 +713,7 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     // The power switch, with the pilot lamp beside it; then the logo.
     label("Power", parts.power.translated(0.0f, -parts.knobRadius * 1.75f), W * 0.07f);
     drawToggleSwitch(g, parts.power, parts.toggleSize * 1.4f, look.power ? 0 : 1, 2);
-    drawJewelLed(g, parts.power.translated(fp.getWidth() * 0.019f, parts.knobRadius * 0.15f), parts.knobRadius * 0.2f, look.on && look.power, pink);
+    drawJewelLed(g, parts.power.translated(fp.getWidth() * 0.026f, parts.knobRadius * 0.15f), parts.knobRadius * 0.2f, look.on && look.power, pink);
 
     auto logo = juce::Rectangle<float>(fp.getWidth() * 0.075f, fp.getHeight() * 0.6f).withCentre({ fp.getX() + fp.getWidth() * 0.955f, fp.getCentreY() + fp.getHeight() * 0.04f });
     drawPedalIcon(g, logo.removeFromTop(logo.getHeight() * 0.6f), PedalIcon::catHead, faceInk, roseGold, 11);
@@ -1092,20 +1092,79 @@ void drawStage(juce::Graphics& g, juce::Rectangle<float> b, float floorY, juce::
                                            dark ? juce::Colour(0xff09080a) : juce::Colour(0xffd9d2d6), b.getX(), floorY, false));
     g.fillRect(b.withBottom(floorY));
 
+    // A stage curtain on the back wall: soft vertical folds, lit and in shade.
+    {
+        const float fold = std::max(28.0f, b.getWidth() / 26.0f);
+        juce::Random folds((juce::int64) seed * 3 + 1);
+
+        for (float x = b.getX() - fold * folds.nextFloat(); x < b.getRight(); x += fold)
+        {
+            const float w = fold * (0.8f + 0.4f * folds.nextFloat());
+            juce::ColourGradient pleat(juce::Colours::black.withAlpha(dark ? 0.35f : 0.06f), x, 0.0f, juce::Colours::black.withAlpha(dark ? 0.35f : 0.06f), x + w,
+                                       0.0f, false);
+            pleat.addColour(0.45, juce::Colours::white.withAlpha(dark ? 0.035f : 0.12f));
+            g.setGradientFill(pleat);
+            g.fillRect(juce::Rectangle<float>(x, b.getY(), w, floorY - b.getY()));
+        }
+    }
+
     // The sigil, barely there, behind the gear.
     drawSigil(g, { b.getCentreX(), b.getY() + (floorY - b.getY()) * 0.5f }, (floorY - b.getY()) * 0.42f,
               (dark ? pink : juce::Colour(0xff8a2a5c)).withAlpha(dark ? 0.07f : 0.08f));
 
+    // Two spotlights from above, crossing on the gear: cones of light in the haze.
+    for (const float side : { -1.0f, 1.0f })
+    {
+        const juce::Point<float> lamp { b.getCentreX() + side * b.getWidth() * 0.42f, b.getY() - 10.0f };
+        const juce::Point<float> target { b.getCentreX() - side * b.getWidth() * 0.08f, floorY };
+        const float spread = b.getWidth() * 0.2f;
+        juce::Path cone;
+        cone.startNewSubPath(lamp.translated(-8.0f, 0.0f));
+        cone.lineTo(lamp.translated(8.0f, 0.0f));
+        cone.lineTo(target.translated(spread, 0.0f));
+        cone.lineTo(target.translated(-spread, 0.0f));
+        cone.closeSubPath();
+        g.setGradientFill(juce::ColourGradient(pink.withAlpha(dark ? 0.1f : 0.06f), lamp.x, lamp.y, pink.withAlpha(0.0f), target.x, target.y, false));
+        g.fillPath(cone);
+    }
+
     // Haze from a light above.
-    juce::ColourGradient haze(pink.withAlpha(dark ? 0.16f : 0.1f), b.getCentreX(), b.getY() - b.getHeight() * 0.1f, pink.withAlpha(0.0f), b.getCentreX(),
+    juce::ColourGradient haze(pink.withAlpha(dark ? 0.13f : 0.08f), b.getCentreX(), b.getY() - b.getHeight() * 0.1f, pink.withAlpha(0.0f), b.getCentreX(),
                               b.getY() + b.getHeight() * 0.75f, true);
     g.setGradientFill(haze);
     g.fillRect(b);
 
-    // The floor: a darker band with a soft line where it meets the wall.
-    g.setGradientFill(juce::ColourGradient(dark ? juce::Colour(0xff0d0c0f) : juce::Colour(0xffcfc7cc), b.getX(), floorY,
+    // The floor: black stage boards in perspective, glossy, with a pool of light under the gear.
+    const auto floor = b.withTop(floorY);
+    g.setGradientFill(juce::ColourGradient(dark ? juce::Colour(0xff121014) : juce::Colour(0xffcfc7cc), b.getX(), floorY,
                                            dark ? juce::Colour(0xff040405) : juce::Colour(0xffbdb3b9), b.getX(), b.getBottom(), false));
-    g.fillRect(b.withTop(floorY));
+    g.fillRect(floor);
+
+    {
+        juce::Graphics::ScopedSaveState floorState(g);
+        g.reduceClipRegion(floor.toNearestInt());
+        const juce::Point<float> vanish { b.getCentreX(), floorY - b.getHeight() * 1.2f }; // the boards run towards the back
+
+        for (int i = -14; i <= 14; ++i)
+        {
+            const float x = b.getCentreX() + (float) i * b.getWidth() * 0.075f;
+            const juce::Point<float> front { x, b.getBottom() + 20.0f };
+            const float t = (floorY - vanish.y) / (front.y - vanish.y);
+            const juce::Point<float> back { vanish.x + (front.x - vanish.x) * t, floorY };
+            g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.08f));
+            g.drawLine(back.x, back.y, front.x, front.y, 1.2f);
+            g.setColour(juce::Colours::white.withAlpha(dark ? 0.025f : 0.25f));
+            g.drawLine(back.x + 1.5f, back.y, front.x + 2.0f, front.y, 0.8f);
+        }
+
+        g.setGradientFill(juce::ColourGradient(pink.withAlpha(dark ? 0.12f : 0.07f), b.getCentreX(), floorY + floor.getHeight() * 0.3f, pink.withAlpha(0.0f),
+                                               b.getCentreX() + b.getWidth() * 0.4f, floorY + floor.getHeight() * 0.3f, true));
+        g.fillRect(floor);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(dark ? 0.05f : 0.2f), b.getCentreX(), floorY, juce::Colours::transparentWhite,
+                                               b.getCentreX(), floorY + floor.getHeight() * 0.5f, false));
+        g.fillRect(floor);
+    }
+
     g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.15f));
     g.fillRect(b.getX(), floorY, b.getWidth(), 1.5f);
 
