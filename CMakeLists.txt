@@ -232,8 +232,9 @@ target_compile_definitions(dsg_snapshot PRIVATE DSG_NAM_EXAMPLES_DIR="${NAM_ROOT
 
 add_executable(dsg_render tools/render/RenderMain.cpp)  # offline render: clean WAV -> amp + cab -> WAV
 add_executable(dsg_bench tools/bench/BenchMain.cpp)     # CPU of the reference chain at 48 kHz / 128
+add_executable(dsg_t3k tools/t3k/T3kMain.cpp)           # fetch a chosen TONE3000 tone by ID into the library
 
-foreach(tool dsg_render dsg_bench)
+foreach(tool dsg_render dsg_bench dsg_t3k)
     target_link_libraries(${tool} PRIVATE
         dsg_shared
         juce::juce_recommended_config_flags

@@ -14,12 +14,21 @@
 // distortion, fuzz, wah, gate, chorus, phaser, flanger, tremolo, vibrato,
 // digitalDelay, tapeDelay, reverb, graphicEq, volume); --set changes any pedal
 // control by parameter ID. Both can repeat. Pedals sit in their default places.
+//
+// --preset file.dsgpreset [--scene N] plays the input through a whole preset
+// (scene N, 1-8, default 1) with the plugin itself, as REAPER would; the other
+// options except --gain, --tail and --loop are ignored then. --gain sets the
+// input level. Set DSG_SUPPORT_FOLDER to a scratch folder to keep the user's
+// settings untouched.
 
 #include "engine/Engine.h"
 #include "dsp/Biquad.h"
 #include "engine/PedalCatalog.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include <chrono>
 #include <iostream>
@@ -30,7 +39,8 @@ namespace
 
 struct Options
 {
-    juce::File input, output, amp, cab;
+    juce::File input, output, amp, cab, preset;
+    int scene = 1;
     float gainDb = 0.0f, levelDb = 0.0f;
     std::optional<float> gateDb;
     double rate = 0.0; // 0 = the input file's rate
@@ -79,6 +89,8 @@ std::optional<Options> parse(const juce::StringArray& args)
         else if (key == "--amp") o.amp = cwd.getChildFile(value);
         else if (key == "--cab" && value == "simple") o.simpleCab = true;
         else if (key == "--cab") o.cab = cwd.getChildFile(value);
+        else if (key == "--preset") o.preset = cwd.getChildFile(value);
+        else if (key == "--scene") o.scene = juce::jlimit(1, 8, value.getIntValue());
         else if (key == "--loop") o.loops = juce::jlimit(1, 100, value.getIntValue());
         else if (key == "--gain") o.gainDb = value.getFloatValue();
         else if (key == "--level") o.levelDb = value.getFloatValue();
@@ -141,17 +153,107 @@ void printLevels(const char* label, const juce::AudioBuffer<float>& buffer)
               << juce::Decibels::gainToDecibels(rms, -200.0f) << " dBFS" << std::endl;
 }
 
+bool writeOutput(const juce::File& output, const juce::AudioBuffer<float>& audio, double rate)
+{
+    output.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream(output.createOutputStream());
+    auto writer = stream != nullptr ? wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}
+                                                                      .withSampleRate(rate)
+                                                                      .withNumChannels(2)
+                                                                      .withBitsPerSample(24))
+                                    : nullptr;
+
+    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()))
+    {
+        std::cerr << "Could not write " << output.getFullPathName() << std::endl;
+        return false;
+    }
+
+    std::cout << "Wrote " << output.getFullPathName() << std::endl;
+    return true;
+}
+
+/** The input through a whole preset and scene, with the plugin itself. */
+int renderPreset(const Options& options, juce::AudioBuffer<float>& audio, double rate)
+{
+    constexpr int block = 128;
+    dsg::PluginProcessor processor;
+    processor.prepareToPlay(rate, block);
+
+    juce::String error;
+
+    if (! processor.getRig().loadPresetFile(options.preset, error))
+    {
+        std::cerr << "Could not load the preset: " << error << std::endl;
+        return 1;
+    }
+
+    if (error.isNotEmpty())
+        std::cout << "Preset warnings: " << error << std::endl;
+
+    processor.getRig().selectScene(options.scene - 1);
+
+    // Let the slots load and the scene reach the parameters, as the plugin's timer would.
+    juce::AudioBuffer<float> silence(2, block);
+    juce::MidiBuffer midi;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+
+    for (int i = 0; i < 400 || (processor.getEngine().isLoading() && std::chrono::steady_clock::now() < deadline); ++i)
+    {
+        silence.clear();
+        processor.processBlock(silence, midi);
+        processor.updateFromEngine();
+
+        if (processor.getEngine().isLoading())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    for (const auto kind : { dsg::SlotKind::amp, dsg::SlotKind::cab })
+        for (int slot = 0; slot < dsg::Engine::numSlots; ++slot)
+        {
+            const auto status = processor.getEngine().getSlotStatus(kind, slot);
+
+            if (status.state == dsg::Engine::SlotStatus::State::failed)
+                std::cerr << (kind == dsg::SlotKind::amp ? "Amp" : "Cab") << " slot " << slot + 1 << " failed: " << status.error << std::endl;
+        }
+
+    const auto& scene = processor.getRig().getPreset().scenes[(size_t) (options.scene - 1)];
+    std::cout << "Preset: " << processor.getRig().getPreset().name << ", scene " << options.scene << " (" << scene.name << ")" << std::endl;
+
+    juce::AudioBuffer<float> chunk(2, block);
+
+    for (int offset = 0; offset < audio.getNumSamples(); offset += block)
+    {
+        const int n = std::min(block, audio.getNumSamples() - offset);
+        chunk.setSize(2, n, false, false, true);
+        chunk.copyFrom(0, 0, audio, 0, offset, n);
+        chunk.copyFrom(1, 0, audio, 0, offset, n);
+        processor.processBlock(chunk, midi);
+        audio.copyFrom(0, offset, chunk, 0, 0, n);
+        audio.copyFrom(1, offset, chunk, 1, 0, n);
+
+        if ((offset / block) % 20 == 0)
+            processor.updateFromEngine();
+    }
+
+    printLevels("Output", audio);
+    return writeOutput(options.output, audio, rate) ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    const juce::ScopedJuceInitialiser_GUI juceInit; // the plugin (for --preset) needs the message manager
     const auto options = parse(juce::StringArray(argv + 1, argc - 1));
 
     if (! options)
     {
         std::cerr << "Usage: dsg_render --in clean.wav --out result.wav [--amp capture.nam] [--cab ir.wav]\n"
                      "                  [--gain dB] [--level dB] [--gate thresholdDb] [--rate 48000]\n"
-                     "                  [--pedal overdrive] [--set od_drive=6] [--tail seconds] [--loop times]" << std::endl;
+                     "                  [--pedal overdrive] [--set od_drive=6] [--tail seconds] [--loop times]\n"
+                     "       dsg_render --in clean.wav --out result.wav --preset file.dsgpreset [--scene 1-8] [--gain dB]" << std::endl;
         return 2;
     }
 
@@ -188,7 +290,7 @@ int main(int argc, char** argv)
     for (auto type : { dsg::PedalType::digitalDelay, dsg::PedalType::tapeDelay, dsg::PedalType::reverb })
         trails = trails || settings.pedals.on[(size_t) type];
 
-    const double tail = options->tailSeconds >= 0.0 ? options->tailSeconds : (trails ? 3.0 : 0.0);
+    const double tail = options->tailSeconds >= 0.0 ? options->tailSeconds : (trails || options->preset != juce::File() ? 3.0 : 0.0);
     const int fileLength = (int) reader->lengthInSamples;
     const int inputLength = fileLength * options->loops;
     juce::AudioBuffer<float> audio(2, inputLength + (int) (tail * rate));
@@ -199,6 +301,12 @@ int main(int argc, char** argv)
     for (int loop = 1; loop < options->loops; ++loop)
         audio.copyFrom(0, loop * fileLength, audio, 0, 0, fileLength);
     printLevels("Input ", audio);
+
+    if (options->preset != juce::File())
+    {
+        audio.applyGain(0, 0, audio.getNumSamples(), juce::Decibels::decibelsToGain(options->gainDb));
+        return renderPreset(*options, audio, rate);
+    }
 
     constexpr int block = 128;
     dsg::Engine engine;
@@ -261,21 +369,5 @@ int main(int argc, char** argv)
     std::cout << "Latency: " << engine.getLatencySamples() << " samples. Rendered " << (double) total / rate
               << " s of audio in " << seconds << " s." << std::endl;
 
-    options->output.deleteFile();
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> stream(options->output.createOutputStream());
-    auto writer = stream != nullptr ? wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}
-                                                                      .withSampleRate(rate)
-                                                                      .withNumChannels(2)
-                                                                      .withBitsPerSample(24))
-                                    : nullptr;
-
-    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer(audio, 0, total))
-    {
-        std::cerr << "Could not write " << options->output.getFullPathName() << std::endl;
-        return 1;
-    }
-
-    std::cout << "Wrote " << options->output.getFullPathName() << std::endl;
-    return 0;
+    return writeOutput(options->output, audio, rate) ? 0 : 1;
 }
