@@ -44,6 +44,7 @@ public:
     void pageShown();
 
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
 
     /** What the browser and the lists show. */

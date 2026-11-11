@@ -79,6 +79,7 @@ public:
     explicit MidiPanel(PluginProcessor& processor);
     void refresh();
     void resized() override;
+    void paint(juce::Graphics& g) override;
 
 private:
     int getNumRows() override;

@@ -5,6 +5,7 @@
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/PedalArt.h"
+#include "ui/Painters.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
@@ -34,18 +35,7 @@ juce::Colour colourFor(float cents)
 /** Black glass with a bevel and a faint reflection: the screens. */
 void drawGlass(juce::Graphics& g, juce::Rectangle<float> area, float corner)
 {
-    g.setColour(juce::Colours::white.withAlpha(0.07f));
-    g.fillRoundedRectangle(area.expanded(1.5f), corner + 1.5f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff050507), area.getX(), area.getY(), juce::Colour(0xff0d0c11), area.getX(), area.getBottom(), false));
-    g.fillRoundedRectangle(area, corner);
-    g.setColour(juce::Colours::black);
-    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
-
-    juce::Path reflection;
-    reflection.addRoundedRectangle(area.reduced(2.0f).withHeight(area.getHeight() * 0.42f), corner);
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.06f), area.getX(), area.getY(), juce::Colours::white.withAlpha(0.0f), area.getX(),
-                                           area.getY() + area.getHeight() * 0.42f, false));
-    g.fillPath(reflection);
+    ui::drawGlassScreen(g, area, corner, false);
 }
 
 /** A row of LED segments for -50..+50 cents; the lit one shows how far off the note is. */

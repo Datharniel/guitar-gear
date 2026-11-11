@@ -42,6 +42,9 @@ public:
     void add(const MidiEvent& event, bool programNumbersStartAtOne);
     void clear();
     void setDroppedCount(std::uint32_t count);
+    /** Message thread, regularly: lets the activity LED go out. */
+    void tick();
+
     void paint(juce::Graphics& g) override;
 
 private:
@@ -52,6 +55,8 @@ private:
     };
 
     std::deque<Line> lines;
+    juce::uint32 lastMessageAt = 0;
+    bool ledShown = false;
     std::uint32_t dropped = 0;
 };
 

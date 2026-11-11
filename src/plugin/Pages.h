@@ -36,7 +36,7 @@ private:
 
     PluginProcessor& processor;
     juce::ListBox list;
-    juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { "Show in Finder" };
+    juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { JUCE_MAC ? "Show in Finder" : "Show in Explorer" };
     MidiPanel midi;
     MidiMonitorView monitor;
     juce::TextButton clearMonitor { "Clear" };

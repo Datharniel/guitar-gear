@@ -8,6 +8,7 @@
 #include "ui/Fonts.h"
 #include "ui/InterfaceSettings.h"
 #include "ui/Painters.h"
+#include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -80,6 +81,7 @@ void PresetsPage::update()
         monitor.add(event, processor.getRig().getMidiSettings().programNumbersStartAtOne);
     });
     monitor.setDroppedCount(processor.getMidiMonitorQueue().getDroppedCount());
+    monitor.tick();
 }
 
 int PresetsPage::getNumRows()
@@ -96,22 +98,41 @@ void PresetsPage::paintListBoxItem(int row, juce::Graphics& g, int width, int he
 
     const auto& theme = ui::currentTheme();
     const bool current = library.fileAt(row) == processor.getRig().getPresetFile();
+    const auto rowArea = juce::Rectangle<float>(4.0f, 3.0f, (float) width - 8.0f, (float) height - 6.0f);
 
-    if (selected)
+    // The loaded preset: a lit row with a pink edge; the selected one: raised.
+    if (current || selected)
     {
-        g.setColour(theme.raised);
-        g.fillRoundedRectangle(juce::Rectangle<float>(4.0f, 2.0f, (float) width - 8.0f, (float) height - 4.0f), 8.0f);
+        g.setColour(current ? theme.accent.withAlpha(theme.name == "Dark" ? 0.12f : 0.09f) : theme.raised);
+        g.fillRoundedRectangle(rowArea, 9.0f);
     }
 
+    if (current)
+    {
+        g.setColour(theme.accent.withAlpha(0.55f));
+        g.drawRoundedRectangle(rowArea.reduced(0.5f), 9.0f, 1.0f);
+    }
+    else if (row > 0)
+    {
+        g.setColour(theme.text.withAlpha(0.06f));
+        g.fillRect(16.0f, 0.0f, (float) width - 32.0f, 1.0f);
+    }
+
+    // The program number on a small screen, as on a floor unit.
     const int number = library.numberAt(row);
     const bool oneBased = processor.getRig().getMidiSettings().programNumbersStartAtOne;
-    g.setColour(theme.dimText);
-    g.setFont(ui::font(13.0f, ui::Weight::medium));
-    g.drawText(number >= 0 ? juce::String(number + (oneBased ? 1 : 0)).paddedLeft('0', 2) : juce::String("--"), 16, 0, 40, height,
-               juce::Justification::centredLeft);
+    const auto badge = juce::Rectangle<float>(14.0f, (float) height * 0.5f - 12.0f, 40.0f, 24.0f);
+    ui::drawGlassScreen(g, badge, 5.0f, false);
+    g.setFont(ui::font(14.0f, ui::Weight::bold, 0.06f));
+    ui::drawScreenText(g, number >= 0 ? juce::String(number + (oneBased ? 1 : 0)).paddedLeft('0', 2) : juce::String("--"), badge,
+                       juce::Justification::centred, juce::Colour(0xffff4fa6).withAlpha(current ? 1.0f : 0.6f), current);
+
     g.setColour(current ? theme.accentText : theme.text);
     g.setFont(ui::font(15.0f, current ? ui::Weight::semibold : ui::Weight::regular));
-    g.drawText(library.nameAt(row), 60, 0, width - 70, height, juce::Justification::centredLeft, true);
+    g.drawText(library.nameAt(row), 68, 0, width - 110, height, juce::Justification::centredLeft, true);
+
+    if (current)
+        ui::drawJewelLed(g, { (float) width - 24.0f, (float) height * 0.5f }, 5.0f, true, theme.accent);
 }
 
 void PresetsPage::listBoxItemDoubleClicked(int, const juce::MouseEvent&)

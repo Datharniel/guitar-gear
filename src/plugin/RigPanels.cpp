@@ -527,7 +527,37 @@ void MidiPanel::refresh()
     programChangeMode.setSelectedId(settings.programChangeSelectsPresets ? 2 : 1, juce::dontSendNotification);
     programNumbering.setSelectedId(settings.programNumbersStartAtOne ? 2 : 1, juce::dontSendNotification);
     list.updateContent();
+    list.setVisible(! settings.mappings.empty()); // paint() shows what to do instead
+    remove.setEnabled(! settings.mappings.empty());
+    hint.setText(settings.mappings.empty() ? juce::String()
+                                           : juce::String("Right-click a mapping to change how it reads messages; select one and Remove to delete it."),
+                 juce::dontSendNotification);
     list.repaint();
+    repaint();
+}
+
+void MidiPanel::paint(juce::Graphics& g)
+{
+    if (list.isVisible())
+        return;
+
+    // No mappings yet: how to make one, with a footswitch drawn in the middle.
+    const auto area = list.getBounds().toFloat();
+    const auto& t = theme();
+    g.setColour(t.text.withAlpha(0.04f));
+    g.fillRoundedRectangle(area, 10.0f);
+    g.setColour(t.text.withAlpha(0.08f));
+    g.drawRoundedRectangle(area.reduced(0.5f), 10.0f, 1.0f);
+
+    const auto centre = area.getCentre().translated(0.0f, -22.0f);
+    ui::drawStompSwitch(g, centre, 24.0f, false);
+    g.setColour(t.text);
+    g.setFont(ui::font(14.0f, ui::Weight::semibold));
+    g.drawText("No footswitches learned yet", area.withTop(centre.y + 30.0f).withHeight(20.0f), juce::Justification::centred);
+    g.setColour(t.dimText);
+    g.setFont(ui::font(12.5f));
+    g.drawText("Right-click a scene, a knob, a switch or Tap, then press the footswitch.", area.withTop(centre.y + 50.0f).withHeight(18.0f),
+               juce::Justification::centred);
 }
 
 int MidiPanel::getNumRows()

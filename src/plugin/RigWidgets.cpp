@@ -1,4 +1,7 @@
 #include "plugin/RigWidgets.h"
+#include "ui/Fonts.h"
+#include "ui/PedalArt.h"
+#include "ui/Painters.h"
 
 #include "plugin/RigPanels.h"
 
@@ -88,6 +91,7 @@ void LevelMeter::paint(juce::Graphics& g)
 void MidiMonitorView::add(const MidiEvent& event, bool programNumbersStartAtOne)
 {
     lines.push_front({ juce::Time::getCurrentTime().formatted("%H:%M:%S"), event.describe(programNumbersStartAtOne) });
+    lastMessageAt = juce::Time::getMillisecondCounter();
 
     while (lines.size() > maxLines)
         lines.pop_back();
@@ -110,50 +114,72 @@ void MidiMonitorView::setDroppedCount(std::uint32_t count)
     }
 }
 
+void MidiMonitorView::tick()
+{
+    const bool lit = ! lines.empty() && juce::Time::getMillisecondCounter() - lastMessageAt < 250;
+
+    if (lit != ledShown)
+        repaint();
+}
+
 void MidiMonitorView::paint(juce::Graphics& g)
 {
-    g.setColour(colours::raised());
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
-    auto content = getLocalBounds().reduced(10, 6);
+    // A hardware screen (the same in both themes): glowing pink lines on black glass, newest at the top.
+    const juce::Colour pink(0xffff4fa6), dim(0xffb05a85), amber(0xffffc23d);
+    const auto area = getLocalBounds().toFloat().reduced(3.0f);
+    ui::drawGlassScreen(g, area, 8.0f);
+    auto content = area.reduced(14.0f, 10.0f);
+
+    auto header = content.removeFromTop(18.0f);
+    g.setFont(ui::font(11.0f, ui::Weight::bold, 0.22f));
+    ui::drawScreenText(g, "MIDI MONITOR", header, juce::Justification::centredLeft, dim, false);
+
+    // A small activity LED: lit for a moment after each message.
+    const bool recent = ! lines.empty() && juce::Time::getMillisecondCounter() - lastMessageAt < 250;
+    ledShown = recent;
+    ui::drawJewelLed(g, { header.getRight() - 6.0f, header.getCentreY() }, 4.5f, recent, pink);
+    content.removeFromTop(6.0f);
 
     if (lines.empty())
     {
-        g.setColour(colours::dimText());
-        g.setFont(uiFont(13.0f));
-        g.drawFittedText("No MIDI received yet. Press a footswitch or move a controller.", content,
-                         juce::Justification::centred, 2);
+        g.setFont(ui::font(14.0f, ui::Weight::semibold, 0.08f));
+        ui::drawScreenText(g, "WAITING FOR MIDI", content.withTrimmedBottom(content.getHeight() * 0.5f - 6.0f), juce::Justification::centredBottom,
+                           pink.withAlpha(0.55f));
+        g.setFont(ui::font(12.0f, ui::Weight::medium));
+        ui::drawScreenText(g, "Press a footswitch or move a controller", content.withTrimmedTop(content.getHeight() * 0.5f + 6.0f),
+                           juce::Justification::centredTop, dim.withAlpha(0.8f), false);
         return;
     }
 
-    g.setFont(monoFont(12.5f));
-    constexpr int lineHeight = 17;
-    constexpr int columnWidth = 270;
-    const int rowsPerColumn = juce::jmax(1, content.getHeight() / lineHeight);
+    const auto mono = monoFont(12.5f);
+    g.setFont(mono);
+    constexpr float lineHeight = 17.0f;
+    constexpr float columnWidth = 300.0f;
+    const int rowsPerColumn = juce::jmax(1, (int) (content.getHeight() / lineHeight));
     int row = 0;
 
-    // Newest first, filling columns left to right.
+    // Newest first, filling columns left to right; older lines fade.
     for (const auto& line : lines)
     {
         const int column = row / rowsPerColumn;
-        const int y = content.getY() + (row % rowsPerColumn) * lineHeight;
-        const int x = content.getX() + column * columnWidth;
+        const float y = content.getY() + (float) (row % rowsPerColumn) * lineHeight;
+        const float x = content.getX() + (float) column * columnWidth;
 
-        if (x + columnWidth > content.getRight() + 40)
+        if (x + columnWidth > content.getRight() + 40.0f)
             break;
 
-        g.setColour(colours::dimText());
-        g.drawText(line.time, x, y, 68, lineHeight, juce::Justification::centredLeft);
-        g.setColour(colours::text());
-        g.drawText(line.text, x + 70, y, columnWidth - 74, lineHeight, juce::Justification::centredLeft);
+        const float age = juce::jlimit(0.35f, 1.0f, 1.0f - (float) row * 0.06f);
+        g.setFont(mono);
+        ui::drawScreenText(g, line.time, { x, y, 70.0f, lineHeight }, juce::Justification::centredLeft, dim.withAlpha(age), false);
+        ui::drawScreenText(g, line.text, { x + 72.0f, y, columnWidth - 78.0f, lineHeight }, juce::Justification::centredLeft,
+                           (row == 0 ? pink.brighter(0.4f) : pink).withAlpha(age), row == 0);
         ++row;
     }
 
     if (dropped > 0)
     {
-        g.setColour(colours::warning());
-        g.setFont(uiFont(12.0f));
-        g.drawText(juce::String(dropped) + " messages dropped", getLocalBounds().reduced(10, 4),
-                   juce::Justification::bottomRight);
+        g.setFont(ui::font(12.0f, ui::Weight::medium));
+        ui::drawScreenText(g, juce::String(dropped) + " messages dropped", area.reduced(14.0f, 8.0f), juce::Justification::bottomRight, amber, false);
     }
 }
 

@@ -4,6 +4,7 @@
 #include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
 #include "ui/Fonts.h"
+#include "ui/Painters.h"
 #include "ui/Theme.h"
 
 namespace dsg
@@ -100,20 +101,7 @@ void PedalComponent::paintScreen(juce::Graphics& g)
     const auto area = screenArea();
     const float corner = area.getHeight() * 0.12f;
 
-    // A bezel set into the enclosure, and the glass.
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.0f, 1.0f), corner + 3.0f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3540), area.getX(), area.getY() - 3.0f, juce::Colour(0xff121014), area.getX(),
-                                           area.getBottom() + 3.0f, false));
-    g.fillRoundedRectangle(area.expanded(2.0f), corner + 2.0f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0a0709), area.getX(), area.getY(), juce::Colour(0xff160d13), area.getX(), area.getBottom(), false));
-    g.fillRoundedRectangle(area, corner);
-
-    // Faint pixel rows, like an LCD.
-    g.setColour(juce::Colours::white.withAlpha(0.025f));
-
-    for (float y = area.getY() + 2.0f; y < area.getBottom() - 1.0f; y += 2.0f)
-        g.fillRect(area.getX() + 2.0f, y, area.getWidth() - 4.0f, 0.6f);
+    ui::drawGlassScreen(g, area, corner);
 
     const auto screen = lastScreen;
     const juce::Colour pink(0xffff4fa6), amber(0xffffc23d), red(0xffff5a5a);
@@ -139,11 +127,7 @@ void PedalComponent::paintScreen(juce::Graphics& g)
     g.setFont(ui::font(inner.getHeight() * 0.72f, ui::Weight::medium));
     g.drawFittedText(screen.detail, inner.toNearestInt(), juce::Justification::centred, 1, 0.7f);
 
-    // The glass catches the light; a pink edge while a file is dragged over.
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.07f), area.getX(), area.getY(), juce::Colours::white.withAlpha(0.0f),
-                                           area.getX(), area.getCentreY(), false));
-    g.fillRoundedRectangle(area.withHeight(area.getHeight() * 0.5f), corner);
-
+    // A pink edge while a file is dragged over.
     if (dropHover)
     {
         g.setColour(pink);

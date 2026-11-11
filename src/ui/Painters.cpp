@@ -506,6 +506,51 @@ void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Th
     g.fillEllipse(circle(hot, lens * 0.22f));
 }
 
+void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corner, bool pixelRows)
+{
+    // The bezel: a dark lip set into the panel, lit from above.
+    g.setColour(juce::Colours::black.withAlpha(0.5f));
+    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.0f, 1.0f), corner + 3.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3540), area.getX(), area.getY() - 3.0f, juce::Colour(0xff121014), area.getX(),
+                                           area.getBottom() + 3.0f, false));
+    g.fillRoundedRectangle(area.expanded(2.0f), corner + 2.0f);
+
+    // The glass.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff060407), area.getX(), area.getY(), juce::Colour(0xff140b11), area.getX(), area.getBottom(), false));
+    g.fillRoundedRectangle(area, corner);
+    g.setColour(juce::Colours::black);
+    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+
+    if (pixelRows)
+    {
+        g.setColour(juce::Colours::white.withAlpha(0.022f));
+
+        for (float y = area.getY() + 2.0f; y < area.getBottom() - 1.0f; y += 2.0f)
+            g.fillRect(area.getX() + 2.0f, y, area.getWidth() - 4.0f, 0.6f);
+    }
+
+    juce::Path reflection;
+    reflection.addRoundedRectangle(area.reduced(2.0f).withHeight(std::min(area.getHeight() * 0.42f, 60.0f)), corner);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.055f), area.getX(), area.getY(), juce::Colours::white.withAlpha(0.0f),
+                                           area.getX(), area.getY() + std::min(area.getHeight() * 0.42f, 60.0f), false));
+    g.fillPath(reflection);
+}
+
+void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification justification,
+                    juce::Colour colour, bool glow)
+{
+    if (glow)
+    {
+        g.setColour(colour.withAlpha(0.14f));
+
+        for (const auto offset : { juce::Point<float>(1.2f, 0.0f), juce::Point<float>(-1.2f, 0.0f), juce::Point<float>(0.0f, 1.0f) })
+            g.drawText(text, area.translated(offset.x, offset.y), justification, true);
+    }
+
+    g.setColour(colour);
+    g.drawText(text, area, justification, true);
+}
+
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float corner)
 {
     const auto& theme = currentTheme();

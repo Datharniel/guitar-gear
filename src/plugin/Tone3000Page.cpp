@@ -506,28 +506,70 @@ void Tone3000Page::paintListBoxItem(int row, juce::Graphics& g, int width, int h
         return;
 
     const auto& tone = tones.getReference(row);
-    g.fillAll(selected ? colours::raised() : colours::surface());
+    const auto& theme = ui::currentTheme();
+    g.fillAll(colours::surface());
 
-    auto area = juce::Rectangle<int>(0, 0, width, height).reduced(6, 4);
-    const auto thumb = area.removeFromLeft(height - 8);
+    // Each tone on its own card; the selected one lit, with a pink edge.
+    const auto card = juce::Rectangle<float>(4.0f, 3.0f, (float) width - 8.0f, (float) height - 6.0f);
 
-    if (const auto* image = tone.images.isEmpty() ? nullptr : imageFor(tone.images[0]))
-        g.drawImage(*image, thumb.toFloat(), juce::RectanglePlacement::centred);
-    else
+    if (selected)
     {
-        g.setColour(colours::raised().brighter(0.1f));
-        g.fillRoundedRectangle(thumb.toFloat(), 4.0f);
+        g.setColour(theme.accent.withAlpha(theme.name == "Dark" ? 0.12f : 0.09f));
+        g.fillRoundedRectangle(card, 9.0f);
+        g.setColour(theme.accent.withAlpha(0.6f));
+        g.drawRoundedRectangle(card.reduced(0.5f), 9.0f, 1.0f);
+    }
+    else if (row > 0)
+    {
+        g.setColour(theme.text.withAlpha(0.06f));
+        g.fillRect(14.0f, 0.0f, (float) width - 28.0f, 1.0f);
     }
 
-    area.removeFromLeft(10);
+    auto area = card.toNearestInt().reduced(8, 6);
+    const auto thumb = area.removeFromLeft(area.getHeight()).toFloat();
+
+    {
+        // The tone's picture with rounded corners and a fine frame.
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path clip;
+        clip.addRoundedRectangle(thumb, 6.0f);
+        g.reduceClipRegion(clip);
+
+        if (const auto* image = tone.images.isEmpty() ? nullptr : imageFor(tone.images[0]))
+            g.drawImage(*image, thumb, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+        else
+        {
+            g.setColour(colours::raised().brighter(0.1f));
+            g.fillRect(thumb);
+            ui::drawSigil(g, thumb.getCentre(), thumb.getWidth() * 0.32f, theme.accent.withAlpha(0.35f));
+        }
+    }
+
+    g.setColour(theme.text.withAlpha(0.15f));
+    g.drawRoundedRectangle(thumb.reduced(0.5f), 6.0f, 1.0f);
+
+    area.removeFromLeft(12);
+    auto titleRow = area.removeFromTop(area.getHeight() / 2);
     g.setColour(tone.isLoadable() ? colours::text() : colours::dimText());
-    g.setFont(uiFont(14.0f, juce::Font::bold));
-    g.drawText(tone.title, area.removeFromTop(area.getHeight() / 2), juce::Justification::bottomLeft, true);
+    g.setFont(ui::font(14.5f, ui::Weight::semibold));
+    g.drawText(tone.title, titleRow, juce::Justification::bottomLeft, true);
+
+    // A chip with the kind of gear, then the format and the creator.
+    auto info = area.withTrimmedTop(3);
+    const auto chipText = t3k::gearLabel(tone.gear).toUpperCase();
+    const auto chipFont = ui::font(10.0f, ui::Weight::bold, 0.1f);
+    const float chipWidth = juce::GlyphArrangement::getStringWidth(chipFont, chipText) + 14.0f;
+    const auto chip = juce::Rectangle<float>((float) info.getX(), (float) info.getY(), chipWidth, 17.0f);
+    g.setColour(theme.accent.withAlpha(0.14f));
+    g.fillRoundedRectangle(chip, 8.5f);
+    g.setColour(theme.accentText);
+    g.setFont(chipFont);
+    g.drawText(chipText, chip, juce::Justification::centred);
+
     g.setColour(colours::dimText());
-    g.setFont(uiFont(12.0f));
-    g.drawText(t3k::gearLabel(tone.gear) + "  |  " + t3k::formatLabel(tone.format) + "  |  " + tone.creator.name()
-                   + (tone.isLoadable() ? juce::String() : "  (not supported)"),
-               area, juce::Justification::topLeft, true);
+    g.setFont(ui::font(12.0f));
+    g.drawText(t3k::formatLabel(tone.format) + juce::String::fromUTF8("  \xc2\xb7  ") + tone.creator.name() + (tone.isLoadable() ? juce::String() : "  (not supported)"),
+               info.withTrimmedLeft((int) chipWidth + 8).withHeight(17), juce::Justification::centredLeft, true);
 }
 
 void Tone3000Page::selectedRowsChanged(int lastRowSelected)
@@ -767,6 +809,25 @@ const juce::Image* Tone3000Page::imageFor(const juce::String& url)
 }
 
 //==============================================================================
+void Tone3000Page::paintOverChildren(juce::Graphics& g)
+{
+    if (! tones.isEmpty() || ! list.isVisible())
+        return;
+
+    // An empty list: say why, with the sigil.
+    const auto area = list.getBounds().toFloat();
+    const auto& theme = ui::currentTheme();
+    ui::drawSigil(g, area.getCentre().translated(0.0f, -40.0f), 46.0f, theme.accent.withAlpha(0.18f));
+
+    const auto text = ! service->isConnected() ? juce::String("Connect to TONE3000 to see your favorites, your downloads and what is trending.")
+                      : listLoading           ? juce::String("Loading...")
+                                              : juce::String("Nothing here yet. Browse TONE3000 to find tones, or pick another list.");
+    g.setColour(theme.dimText);
+    g.setFont(ui::font(13.5f, ui::Weight::medium));
+    g.drawFittedText(text, area.withTrimmedTop(area.getHeight() * 0.5f + 20.0f).withHeight(44.0f).reduced(30.0f, 0.0f).toNearestInt(),
+                     juce::Justification::centredTop, 2);
+}
+
 void Tone3000Page::paint(juce::Graphics& g)
 {
     ui::drawPanel(g, getLocalBounds().toFloat(), {}, 10.0f);
