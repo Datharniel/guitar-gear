@@ -132,7 +132,7 @@ juce::String MidiTarget::describe() const
 }
 
 //==============================================================================
-juce::var MidiSettings::toVar() const
+juce::var mappingsToVar(const std::vector<MidiMapping>& mappings)
 {
     juce::Array<juce::var> list;
 
@@ -155,18 +155,12 @@ juce::var MidiSettings::toVar() const
         list.add(juce::var(o.release()));
     }
 
-    auto root = std::make_unique<juce::DynamicObject>();
-    root->setProperty("mappings", list);
-    root->setProperty("programChangeSelectsPresets", programChangeSelectsPresets);
-    root->setProperty("programNumbersStartAtOne", programNumbersStartAtOne);
-    return juce::var(root.release());
+    return list;
 }
 
-MidiSettings MidiSettings::fromVar(const juce::var& v)
+std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
 {
-    MidiSettings settings;
-    settings.programChangeSelectsPresets = v.getProperty("programChangeSelectsPresets", false);
-    settings.programNumbersStartAtOne = v.getProperty("programNumbersStartAtOne", false);
+    std::vector<MidiMapping> result;
 
     static constexpr std::array types { MidiSource::Type::programChange, MidiSource::Type::controlChange, MidiSource::Type::note };
     static constexpr std::array kinds { MidiTarget::Kind::scene, MidiTarget::Kind::nextScene, MidiTarget::Kind::previousScene,
@@ -174,9 +168,9 @@ MidiSettings MidiSettings::fromVar(const juce::var& v)
                                         MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo };
     static constexpr std::array modes { SwitchMode::anyMessage, SwitchMode::onOff, SwitchMode::toggleEvery, SwitchMode::togglePress };
 
-    if (const auto* list = v.getProperty("mappings", {}).getArray())
+    if (const auto* items = list.getArray())
     {
-        for (const auto& item : *list)
+        for (const auto& item : *items)
         {
             MidiMapping m;
             m.source.type = parseName(item.getProperty("type", {}).toString(), types, typeName, MidiSource::Type::programChange);
@@ -193,10 +187,29 @@ MidiSettings MidiSettings::fromVar(const juce::var& v)
             if (m.target.kind == MidiTarget::Kind::parameter && m.target.parameterId.isEmpty())
                 continue;
 
-            settings.mappings.push_back(m);
+            result.push_back(m);
         }
     }
 
+    return result;
+}
+
+juce::var MidiSettings::toVar() const
+{
+    auto root = std::make_unique<juce::DynamicObject>();
+    root->setProperty("mappings", mappingsToVar(mappings));
+    root->setProperty("programChangeSelectsPresets", programChangeSelectsPresets);
+    root->setProperty("programNumbersStartAtOne", programNumbersStartAtOne);
+    return juce::var(root.release());
+}
+
+MidiSettings MidiSettings::fromVar(const juce::var& v)
+{
+    MidiSettings settings;
+    settings.programChangeSelectsPresets = v.getProperty("programChangeSelectsPresets", false);
+    settings.programNumbersStartAtOne = v.getProperty("programNumbersStartAtOne", false);
+
+    settings.mappings = mappingsFromVar(v.getProperty("mappings", {}));
     return settings;
 }
 

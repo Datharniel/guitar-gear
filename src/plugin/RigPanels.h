@@ -90,7 +90,10 @@ private:
     juce::Label title;
     juce::ComboBox programChangeMode, programNumbering;
     juce::ListBox list;
-    juce::TextButton remove { "Remove" }, pairBluetooth { "Pair Bluetooth MIDI..." }, expressionPedal { "Expression pedal..." };
+    void showCopyMenu();
+
+    juce::TextButton remove { "Remove" }, pairBluetooth { "Pair Bluetooth MIDI..." }, expressionPedal { "Expression pedal..." },
+        copyToPresets { "Copy to presets..." };
     juce::Label hint;
 };
 

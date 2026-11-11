@@ -85,7 +85,7 @@ juce::File Rig::supportFolder()
 void Rig::initialiseForNewInstance()
 {
     loadGlobalSettings();
-    processor.publishMidiSettings(midiSettings);
+    publishMidi();
 
     // The presets that come with the plugin, once; then preset 0 from the library, or the built-in starter rig.
     library.installFactoryPresets();
@@ -288,6 +288,7 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
     // The layout, then the scene table (it lists the treadle pedals on the board), so the audio thread switches with the new values.
     processor.getEngine().setBoardLayout(BoardLayout::fromVar(preset.pedalboard));
     publishSceneTable();
+    publishMidi(); // this preset's footswitch mappings
     applyPresetValues();
     requestSlots();
     applyScene(0);
@@ -584,9 +585,107 @@ void Rig::setExpressionTarget(int scene, const juce::String& parameterId)
 void Rig::setMidiSettings(const MidiSettings& settings)
 {
     midiSettings = settings;
-    processor.publishMidiSettings(midiSettings);
+    publishMidi();
     saveGlobalSettings();
     processor.bumpStatusVersion();
+}
+
+void Rig::publishMidi()
+{
+    // This preset's mappings first; a global mapping on the same message is replaced in this preset.
+    auto effective = midiSettings;
+    effective.mappings = preset.midiMappings;
+
+    for (const auto& global : midiSettings.mappings)
+        if (std::none_of(preset.midiMappings.begin(), preset.midiMappings.end(), [&](const MidiMapping& m) { return m.source == global.source; }))
+            effective.mappings.push_back(global);
+
+    processor.publishMidiSettings(effective);
+}
+
+void Rig::storePresetMappings()
+{
+    if (presetFile.existsAsFile())
+        PresetLibrary::writeMidiMappings(presetFile, preset.midiMappings);
+
+    publishMidi();
+    processor.bumpStatusVersion();
+}
+
+std::vector<Rig::ListedMapping> Rig::allMappings() const
+{
+    std::vector<ListedMapping> result;
+
+    for (const auto& m : preset.midiMappings)
+        result.push_back({ m, true });
+
+    for (const auto& m : midiSettings.mappings)
+        result.push_back({ m, false });
+
+    return result;
+}
+
+bool Rig::isInPreset(const MidiMapping& mapping) const
+{
+    return std::find(preset.midiMappings.begin(), preset.midiMappings.end(), mapping) != preset.midiMappings.end();
+}
+
+void Rig::updateMapping(const MidiMapping& old, const std::optional<MidiMapping>& updated)
+{
+    if (const auto it = std::find(preset.midiMappings.begin(), preset.midiMappings.end(), old); it != preset.midiMappings.end())
+    {
+        if (updated)
+            *it = *updated;
+        else
+            preset.midiMappings.erase(it);
+
+        storePresetMappings();
+        return;
+    }
+
+    auto settings = midiSettings;
+
+    if (const auto it = std::find(settings.mappings.begin(), settings.mappings.end(), old); it != settings.mappings.end())
+    {
+        if (updated)
+            *it = *updated;
+        else
+            settings.mappings.erase(it);
+
+        setMidiSettings(settings);
+    }
+}
+
+void Rig::setMappingInPreset(const MidiMapping& mapping, bool inPreset)
+{
+    if (isInPreset(mapping) == inPreset)
+        return;
+
+    updateMapping(mapping, std::nullopt);
+
+    if (inPreset)
+    {
+        preset.midiMappings.push_back(mapping);
+        storePresetMappings();
+    }
+    else
+    {
+        auto settings = midiSettings;
+        std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.source == mapping.source || m.target == mapping.target; });
+        settings.mappings.push_back(mapping);
+        setMidiSettings(settings);
+    }
+}
+
+int Rig::copyMappingsTo(const juce::Array<juce::File>& presetFiles)
+{
+    int written = 0;
+
+    for (const auto& file : presetFiles)
+        if (file != presetFile && PresetLibrary::writeMidiMappings(file, preset.midiMappings))
+            ++written;
+
+    return written;
 }
 
 void Rig::addLearnedMapping(const MidiTarget& target, const MidiEvent& event)
@@ -606,21 +705,32 @@ void Rig::addLearnedMapping(const MidiTarget& target, const MidiEvent& event)
                          || dynamic_cast<juce::AudioParameterChoice*>(parameter) != nullptr;
     }
 
-    auto settings = midiSettings;
-
-    // One control per message and one message per control: remove what the new mapping replaces.
-    std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target || m.source == *source; });
-
     MidiMapping mapping;
     mapping.source = *source;
     mapping.target = target;
     mapping.mode = defaultModeFor(target, event, parameterIsSwitch);
-    settings.mappings.push_back(mapping);
+
+    // One control per message and one message per control: remove what the new mapping replaces.
+    // A preset mapping replaces, in this preset only, a global one on the same message.
+    auto settings = midiSettings;
+    const bool intoPreset = learnsIntoPreset(target);
+    std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target || (! intoPreset && m.source == *source); });
+    std::erase_if(preset.midiMappings, [&](const MidiMapping& m) { return m.target == target || m.source == *source; });
+
+    if (intoPreset)
+        preset.midiMappings.push_back(mapping);
+    else
+        settings.mappings.push_back(mapping);
+
+    storePresetMappings();
     setMidiSettings(settings);
 }
 
 void Rig::removeMappings(const MidiTarget& target)
 {
+    std::erase_if(preset.midiMappings, [&](const MidiMapping& m) { return m.target == target; });
+    storePresetMappings();
+
     auto settings = midiSettings;
     std::erase_if(settings.mappings, [&](const MidiMapping& m) { return m.target == target; });
     setMidiSettings(settings);
@@ -630,9 +740,9 @@ std::vector<MidiMapping> Rig::mappingsFor(const MidiTarget& target) const
 {
     std::vector<MidiMapping> result;
 
-    for (const auto& m : midiSettings.mappings)
-        if (m.target == target)
-            result.push_back(m);
+    for (const auto& listed : allMappings())
+        if (listed.mapping.target == target)
+            result.push_back(listed.mapping);
 
     return result;
 }

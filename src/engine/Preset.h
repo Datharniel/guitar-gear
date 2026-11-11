@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/MidiMapping.h"
+
 #include <juce_core/juce_core.h>
 
 #include <array>
@@ -64,6 +66,7 @@ struct Preset
     const SlotFile& slotFile(int kind, int index) const { return kind == 0 ? amps[(size_t) index] : kind == 1 ? cabs[(size_t) index] : kind == 2 ? capture[(size_t) index] : space[(size_t) index]; }
     double tempoBpm = 120.0;
     juce::var pedalboard; // pedal structure (BoardLayout::toVar); anything else means the default board
+    std::vector<MidiMapping> midiMappings; // this preset's own footswitch mappings (knobs and switches); the global ones are in Settings.json
 
     juce::String toJson() const;
 
@@ -127,6 +130,12 @@ public:
         deleted, and a preset of the same name is never overwritten.
     */
     void installFactoryPresets();
+
+    /**
+        Replaces only the MIDI mappings in a preset file, leaving everything else as it is on disk
+        (learning a footswitch must not save the other unsaved changes). False if the file is not a preset.
+    */
+    static bool writeMidiMappings(const juce::File& file, const std::vector<MidiMapping>& mappings);
 
 private:
     struct Entry

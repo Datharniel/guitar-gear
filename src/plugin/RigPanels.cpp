@@ -115,13 +115,9 @@ void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juc
         {
             modes.addItem(modeName(mode), true, mapping.mode == mode, [&processor, mapping, mode]
             {
-                auto settings = processor.getRig().getMidiSettings();
-
-                for (auto& m : settings.mappings)
-                    if (m == mapping)
-                        m.mode = mode;
-
-                processor.getRig().setMidiSettings(settings);
+                auto changed = mapping;
+                changed.mode = mode;
+                processor.getRig().updateMapping(mapping, changed);
             });
         }
 
@@ -131,14 +127,18 @@ void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juc
         {
             menu.addItem("Invert", true, mapping.invert, [&processor, mapping]
             {
-                auto settings = processor.getRig().getMidiSettings();
-
-                for (auto& m : settings.mappings)
-                    if (m == mapping)
-                        m.invert = ! m.invert;
-
-                processor.getRig().setMidiSettings(settings);
+                auto changed = mapping;
+                changed.invert = ! changed.invert;
+                processor.getRig().updateMapping(mapping, changed);
             });
+        }
+
+        // Knobs and switches: this preset's own, or the same in every preset.
+        if (target.kind == MidiTarget::Kind::parameter)
+        {
+            const bool inPreset = rig.isInPreset(mapping);
+            menu.addItem("Only in this preset", true, inPreset,
+                         [&processor, mapping, inPreset] { processor.getRig().setMappingInPreset(mapping, ! inPreset); });
         }
 
         menu.addItem("Remove MIDI mapping", [&processor, target] { processor.getRig().removeMappings(target); });
@@ -515,14 +515,15 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
     remove.onClick = [this]
     {
         const int row = list.getSelectedRow();
-        auto settings = processor.getRig().getMidiSettings();
+        const auto mappings = processor.getRig().allMappings();
 
-        if (row >= 0 && row < (int) settings.mappings.size())
-        {
-            settings.mappings.erase(settings.mappings.begin() + row);
-            processor.getRig().setMidiSettings(settings);
-        }
+        if (row >= 0 && row < (int) mappings.size())
+            processor.getRig().updateMapping(mappings[(size_t) row].mapping, std::nullopt);
     };
+
+    // This preset's footswitch mappings into other presets.
+    copyToPresets.setTooltip("Give other presets this preset's own footswitch mappings (theirs are replaced).");
+    copyToPresets.onClick = [this] { showCopyMenu(); };
 
     // The expression pedal: learn which controller it is (each scene chooses what it moves).
     expressionPedal.setTooltip("Learn your expression pedal: click Learn, then move the pedal. Each scene chooses what it controls (right-click a scene).");
@@ -534,6 +535,7 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
 
     hint.setText("Right-click any knob, switch or scene to learn MIDI.", juce::dontSendNotification);
     addAndMakeVisible(expressionPedal);
+    addAndMakeVisible(copyToPresets);
     hint.setFont(uiFont(12.0f));
     hint.setColour(juce::Label::textColourId, theme().dimText);
 
@@ -548,13 +550,15 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
 void MidiPanel::refresh()
 {
     const auto& settings = processor.getRig().getMidiSettings();
+    const auto mappings = processor.getRig().allMappings();
     programChangeMode.setSelectedId(settings.programChangeSelectsPresets ? 2 : 1, juce::dontSendNotification);
     programNumbering.setSelectedId(settings.programNumbersStartAtOne ? 2 : 1, juce::dontSendNotification);
     list.updateContent();
-    list.setVisible(! settings.mappings.empty()); // paint() shows what to do instead
-    remove.setEnabled(! settings.mappings.empty());
-    hint.setText(settings.mappings.empty() ? juce::String()
-                                           : juce::String("Right-click a mapping to change how it reads messages; select one and Remove to delete it."),
+    list.setVisible(! mappings.empty()); // paint() shows what to do instead
+    remove.setEnabled(! mappings.empty());
+    copyToPresets.setEnabled(! processor.getRig().getPreset().midiMappings.empty());
+    hint.setText(mappings.empty() ? juce::String()
+                                  : juce::String("Right-click a mapping to change it; select one and Remove to delete it."),
                  juce::dontSendNotification);
     list.repaint();
     repaint();
@@ -586,33 +590,76 @@ void MidiPanel::paint(juce::Graphics& g)
 
 int MidiPanel::getNumRows()
 {
-    return (int) processor.getRig().getMidiSettings().mappings.size();
+    return (int) processor.getRig().allMappings().size();
+}
+
+void MidiPanel::showCopyMenu()
+{
+    auto& rig = processor.getRig();
+    auto& library = rig.getLibrary();
+    juce::Array<juce::File> others;
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Copy this preset's " + juce::String((int) rig.getPreset().midiMappings.size()) + " footswitch mappings to");
+
+    for (int i = 0; i < library.size(); ++i)
+        if (library.fileAt(i) != rig.getPresetFile())
+            others.add(library.fileAt(i));
+
+    menu.addItem(1, "Every other preset (" + juce::String(others.size()) + ")", ! others.isEmpty());
+    menu.addSeparator();
+
+    for (int i = 0; i < others.size(); ++i)
+        menu.addItem(i + 2, library.nameAt(library.indexOfFile(others[i])));
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&copyToPresets),
+                       [safe = juce::Component::SafePointer<MidiPanel>(this), others](int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+
+        juce::Array<juce::File> files;
+
+        if (result == 1)
+            files = others;
+        else
+            files.add(others[result - 2]);
+
+        const int written = safe->processor.getRig().copyMappingsTo(files);
+        safe->hint.setText("Copied to " + juce::String(written) + (written == 1 ? " preset." : " presets."), juce::dontSendNotification);
+    });
 }
 
 void MidiPanel::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
 {
     const auto& settings = processor.getRig().getMidiSettings();
+    const auto mappings = processor.getRig().allMappings();
 
-    if (row < 0 || row >= (int) settings.mappings.size())
+    if (row < 0 || row >= (int) mappings.size())
         return;
 
-    const auto& mapping = settings.mappings[(size_t) row];
+    const auto& [mapping, inPreset] = mappings[(size_t) row];
 
     if (selected)
         g.fillAll(theme().accent.withAlpha(0.3f));
 
+    // Where it lives, on the right: this preset only, or every preset.
+    const int tagWidth = 90;
+    g.setColour(inPreset ? theme().accentText : theme().dimText);
+    g.setFont(uiFont(11.0f));
+    g.drawText(inPreset ? "this preset" : "all presets", width - tagWidth - 6, 0, tagWidth, height, juce::Justification::centredRight);
+
     g.setColour(theme().text);
     g.setFont(uiFont(12.5f));
     g.drawText(mapping.source.describe(settings.programNumbersStartAtOne) + "  ->  " + targetName(processor, mapping.target),
-               6, 0, width - 12, height, juce::Justification::centredLeft);
+               6, 0, width - tagWidth - 18, height, juce::Justification::centredLeft);
 }
 
 void MidiPanel::listBoxItemClicked(int row, const juce::MouseEvent& e)
 {
-    const auto& settings = processor.getRig().getMidiSettings();
+    const auto mappings = processor.getRig().allMappings();
 
-    if (e.mods.isPopupMenu() && row >= 0 && row < (int) settings.mappings.size())
-        showMidiLearnMenu(processor, settings.mappings[(size_t) row].target, &list);
+    if (e.mods.isPopupMenu() && row >= 0 && row < (int) mappings.size())
+        showMidiLearnMenu(processor, mappings[(size_t) row].mapping.target, &list);
 }
 
 void MidiPanel::resized()
@@ -628,6 +675,8 @@ void MidiPanel::resized()
     area.removeFromTop(6);
     auto bottom = area.removeFromBottom(24);
     remove.setBounds(bottom.removeFromRight(80));
+    bottom.removeFromRight(6);
+    copyToPresets.setBounds(bottom.removeFromRight(130));
     bottom.removeFromRight(6);
     expressionPedal.setBounds(bottom.removeFromRight(140));
     hint.setBounds(bottom);

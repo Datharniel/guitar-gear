@@ -122,23 +122,26 @@ void PluginProcessor::publishSceneTable(std::unique_ptr<SceneTable> table)
     // Only the newest table matters: if the queue is full (the host stopped the audio), it waits
     // here and goes in as soon as the audio thread has taken the older ones.
     waitingSceneTable = std::move(table);
-    pushWaitingSceneTable();
+    pushWaitingTables();
 }
 
-void PluginProcessor::pushWaitingSceneTable()
+void PluginProcessor::pushWaitingTables()
 {
     while (auto old = sceneTablesOut.pop())
         delete *old;
 
+    while (auto old = midiTablesOut.pop())
+        delete *old;
+
     if (waitingSceneTable != nullptr && sceneTablesIn.push(waitingSceneTable.get()))
         waitingSceneTable.release();
+
+    if (waitingMidiTable != nullptr && midiTablesIn.push(waitingMidiTable.get()))
+        waitingMidiTable.release();
 }
 
 void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
 {
-    while (auto old = midiTablesOut.pop())
-        delete *old;
-
     auto table = std::make_unique<MidiRouter::Table>(MidiRouter::compile(
         settings,
         [this](const juce::String& id) { return parameterIndex(id); },
@@ -151,8 +154,9 @@ void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
                     || dynamic_cast<juce::AudioParameterInt*>(parameterAt(index)) != nullptr);
         }));
 
-    if (midiTablesIn.push(table.get()))
-        table.release();
+    // As with scene tables: only the newest matters, and it waits here while the queue is full.
+    waitingMidiTable = std::move(table);
+    pushWaitingTables();
 }
 
 void PluginProcessor::startMidiLearn(const MidiTarget& target)
@@ -580,7 +584,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 //==============================================================================
 void PluginProcessor::updateFromEngine()
 {
-    pushWaitingSceneTable();
+    pushWaitingTables();
     bool changed = engine.update();
 
     // MIDI-driven parameter changes: make them real so the host and the UI see them.

@@ -244,6 +244,87 @@ TEST_CASE("Auto expression target: each scene moves the foot pedal that is on", 
     r.setMidiSettings(settings);
 }
 
+TEST_CASE("Footswitch mappings of knobs and switches belong to the preset; scene buttons stay global; copying to other presets", "[scenes][preset][midi]")
+{
+    Rig rig;
+    auto& r = rig.processor.getRig();
+    juce::String error;
+
+    // Preset B: a plain preset, saved first.
+    auto plain = dsg::Preset::starterRig();
+    plain.name = "Mapping B";
+    r.loadPreset(plain, {});
+    REQUIRE(r.saveAsNew("Mapping B", error));
+    const auto fileB = r.getPresetFile();
+
+    // Preset A: footswitch CC 21 switches the overdrive; CC 22 selects scene 3.
+    auto withDrive = dsg::Preset::starterRig();
+    withDrive.name = "Mapping A";
+    r.loadPreset(withDrive, {});
+    REQUIRE(r.saveAsNew("Mapping A", error));
+    const auto fileA = r.getPresetFile();
+
+    const auto cc = [](int number, int value) { return dsg::MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(1, number, value), 0); };
+    r.addLearnedMapping({ dsg::MidiTarget::Kind::parameter, 0, "od_on" }, cc(21, 127));
+    r.addLearnedMapping({ dsg::MidiTarget::Kind::scene, 2, {} }, cc(22, 127));
+
+    REQUIRE(r.getPreset().midiMappings.size() == 1);
+    REQUIRE(r.getMidiSettings().mappings.size() == 1); // the scene button is global
+    REQUIRE(r.isInPreset(r.getPreset().midiMappings[0]));
+
+    // Written to A's file at once, without saving anything else.
+    rig.setPlain(id::ampGain, 9.0f); // an unsaved change
+    r.addLearnedMapping({ dsg::MidiTarget::Kind::parameter, 0, "chorus_on" }, cc(23, 127));
+    const auto storedA = dsg::Preset::fromJson(fileA.loadFileAsString()).preset;
+    REQUIRE(storedA->midiMappings.size() == 2);
+    REQUIRE(storedA->scenes[0].values.at(id::ampGain) != 9.0f);
+
+    // In A the footswitch switches the chorus on (off in the starter rig's first scene). No audio ran during all that, so the queue filled
+    // and the newest MIDI table waited: the audio thread takes the old ones, then the newest goes in.
+    rig.block();
+    rig.processor.updateFromEngine();
+    rig.block();
+    const auto press = juce::MidiMessage::controllerEvent(1, 23, 127);
+    REQUIRE(rig.plain("chorus_on") == 0.0f);
+    rig.block(&press);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("chorus_on") == 1.0f);
+
+    // In B it does nothing; the global scene button still works.
+    REQUIRE(r.loadPresetFile(fileB, error));
+    rig.processor.updateFromEngine();
+    REQUIRE(r.getPreset().midiMappings.empty());
+    REQUIRE(r.allMappings().size() == 1);
+    rig.wait(150);
+    rig.block(&press);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("chorus_on") == 0.0f);
+    const auto sceneButton = juce::MidiMessage::controllerEvent(1, 22, 127);
+    rig.block(&sceneButton);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.processor.getActiveScene() == 2);
+
+    // Copy A's mappings into B: now B has them too.
+    REQUIRE(r.loadPresetFile(fileA, error));
+    REQUIRE(r.copyMappingsTo({ fileB, fileA }) == 1); // never onto itself
+    REQUIRE(dsg::Preset::fromJson(fileB.loadFileAsString()).preset->midiMappings.size() == 2);
+
+    // A mapping can be made global, and back.
+    const auto chorus = r.mappingsFor({ dsg::MidiTarget::Kind::parameter, 0, "chorus_on" })[0];
+    r.setMappingInPreset(chorus, false);
+    REQUIRE_FALSE(r.isInPreset(chorus));
+    REQUIRE(r.getPreset().midiMappings.size() == 1);
+    REQUIRE(r.getMidiSettings().mappings.size() == 2);
+    r.setMappingInPreset(chorus, true);
+    REQUIRE(r.isInPreset(chorus));
+
+    auto settings = r.getMidiSettings();
+    settings.mappings.clear();
+    r.setMidiSettings(settings);
+    fileA.deleteFile();
+    fileB.deleteFile();
+}
+
 TEST_CASE("Learning the expression pedal skips Bank Select and footswitches, and takes the CC that moves", "[scenes][midi]")
 {
     Rig rig;

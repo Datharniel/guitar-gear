@@ -80,11 +80,36 @@ public:
     juce::String expressionTargetNow(int scene, bool liveSwitches) const;
 
     //==========================================================================
+    /** The global MIDI options and mappings (Settings.json). The preset's own mappings are in getPreset().midiMappings. */
     const MidiSettings& getMidiSettings() const noexcept { return midiSettings; }
     void setMidiSettings(const MidiSettings& settings);
+
+    /**
+        A learned message becomes a mapping: of this preset for knobs and switches (learnsIntoPreset),
+        global for everything else. A preset mapping is written to the preset file at once, alone.
+    */
     void addLearnedMapping(const MidiTarget& target, const MidiEvent& event);
     void removeMappings(const MidiTarget& target);
-    std::vector<MidiMapping> mappingsFor(const MidiTarget& target) const;
+    std::vector<MidiMapping> mappingsFor(const MidiTarget& target) const; // this preset's, then the global ones
+
+    struct ListedMapping
+    {
+        MidiMapping mapping;
+        bool inPreset = false;
+    };
+
+    /** Every mapping in effect: this preset's first, then the global ones. */
+    std::vector<ListedMapping> allMappings() const;
+    bool isInPreset(const MidiMapping& mapping) const;
+
+    /** Changes (or with nullopt removes) one mapping, wherever it is. */
+    void updateMapping(const MidiMapping& old, const std::optional<MidiMapping>& updated);
+
+    /** Moves a mapping between this preset only and every preset. */
+    void setMappingInPreset(const MidiMapping& mapping, bool inPreset);
+
+    /** Gives other presets this preset's mappings (replacing theirs). Returns how many files were written. */
+    int copyMappingsTo(const juce::Array<juce::File>& presetFiles);
 
     //==========================================================================
     // TONE3000
@@ -136,6 +161,8 @@ private:
     void requestSlots();
     void captureLive(int scene);
     void publishSceneTable();
+    void publishMidi();          // the global mappings plus this preset's, to the audio thread
+    void storePresetMappings(); // writes this preset's mappings to its file (only them)
     void updateLatencyCompensation();
     void loadGlobalSettings();
     void saveGlobalSettings() const;

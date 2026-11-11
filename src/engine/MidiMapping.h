@@ -85,7 +85,18 @@ struct MidiMapping
     }
 };
 
-/** The mapping list and MIDI options. Global (not in presets); saved as JSON. */
+/** A mapping list as JSON (Settings.json and presets use the same form). Unusable entries are skipped. */
+juce::var mappingsToVar(const std::vector<MidiMapping>& mappings);
+std::vector<MidiMapping> mappingsFromVar(const juce::var& list);
+
+/**
+    True for a mapping that belongs to a preset when learned: knobs and switches (Kind::parameter).
+    Scenes, preset steps, the tuner, Tap and the expression pedal stay global, so a footswitch that
+    steps through presets keeps working in every preset.
+*/
+inline bool learnsIntoPreset(const MidiTarget& target) noexcept { return target.kind == MidiTarget::Kind::parameter; }
+
+/** The global mapping list and MIDI options; saved as JSON in Settings.json. Presets add their own mappings. */
 struct MidiSettings
 {
     std::vector<MidiMapping> mappings;

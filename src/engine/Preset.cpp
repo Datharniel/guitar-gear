@@ -126,6 +126,9 @@ juce::String Preset::toJson() const
 
     root->setProperty("pedalboard", pedalboard.isVoid() ? juce::var(juce::Array<juce::var>()) : pedalboard);
 
+    if (! midiMappings.empty())
+        root->setProperty("midi", mappingsToVar(midiMappings));
+
     return juce::JSON::toString(juce::var(root.release()), false);
 }
 
@@ -195,6 +198,8 @@ PresetParseResult Preset::fromJson(const juce::String& json)
         if (root.hasProperty(spaceKey))
             preset.space[(size_t) copy] = slotFromVar(root.getProperty(spaceKey, {}));
     }
+
+    preset.midiMappings = mappingsFromVar(root.getProperty("midi", {}));
 
     result.preset = std::move(preset);
     return result;
@@ -359,6 +364,23 @@ int PresetLibrary::nextNumber() const
         highest = std::max(highest, entry.number);
 
     return highest + 1;
+}
+
+bool PresetLibrary::writeMidiMappings(const juce::File& file, const std::vector<MidiMapping>& mappings)
+{
+    auto root = juce::JSON::parse(file.loadFileAsString());
+    auto* object = root.getDynamicObject();
+
+    if (object == nullptr || ! Preset::fromJson(file.loadFileAsString()).preset)
+        return false;
+
+    if (mappings.empty())
+        object->removeProperty("midi");
+    else
+        object->setProperty("midi", mappingsToVar(mappings));
+
+    juce::TemporaryFile temporary(file);
+    return temporary.getFile().replaceWithText(juce::JSON::toString(root, false)) && temporary.overwriteTargetFileWithTemporary();
 }
 
 void PresetLibrary::installFactoryPresets()

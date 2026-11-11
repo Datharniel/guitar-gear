@@ -168,7 +168,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
   - Windows: `%APPDATA%\DsGuitarGear\Presets`
 - **Numbers:** each preset has a number, used by Program Change when MIDI selects presets.
 - **Missing files:** a preset whose files are missing still loads; those slots show *Missing*. Files that came from TONE3000 download again by themselves when you are signed in.
-- **MIDI mappings** are global, not per preset: `Settings.json` in the support folder (one level above `Presets`).
+- **MIDI mappings:** footswitches on knobs and pedal switches belong to the preset you learn them in; scene buttons, preset steps, the tuner, Tap and the expression pedal work in every preset (`Settings.json` in the support folder, one level above `Presets`). See [MIDI foot controllers](#midi-foot-controllers).
 
 ### Factory presets
 
@@ -220,6 +220,11 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   4. If heel and toe are the wrong way round: **Expression pedal...** > *Invert*.
   - The treadle stays where your foot left it when the scene changes, and moving it does not mark the scene as changed.
   - Right-clicking the wah's treadle and learning it also works, but then it moves the wah in every scene and nothing else.
+- **Which presets a footswitch works in:**
+  - learned on a knob or a pedal switch: **this preset only**. Another preset can use the same footswitch for something else. It is written to the preset file at once (your other unsaved changes stay unsaved);
+  - learned on a scene, *Next/Previous preset*, the tuner, **Tap** or the expression pedal: **every preset**, so you can always step to the next preset;
+  - the MIDI list on the Presets page says which: *this preset* or *all presets*. Right-click a knob or switch mapping > *Only in this preset* to change it;
+  - **Copy to presets...** gives other presets (one, or all of them) this preset's own mappings, replacing theirs. *Save as* keeps them in the new preset.
 - **MIDI monitor:** if nothing happens, look at the monitor on the Presets page. It shows what really arrives.
 - **Standalone:** every MIDI input opens automatically, including devices that connect later. For Bluetooth, use *Pair Bluetooth MIDI...* in Settings. On macOS you can also pair in Audio MIDI Setup > Window > Show MIDI Studio > Configure Bluetooth (not in System Settings > Bluetooth).
 
