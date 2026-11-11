@@ -1,5 +1,7 @@
 #include "ui/Painters.h"
 
+#include "ui/Fonts.h"
+
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -502,6 +504,40 @@ void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Th
     g.fillEllipse(circle(centre, lens));
     g.setColour(juce::Colours::white.withAlpha(on ? 0.8f : 0.45f));
     g.fillEllipse(circle(hot, lens * 0.22f));
+}
+
+void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float corner)
+{
+    const auto& theme = currentTheme();
+    const bool dark = theme.name == "Dark";
+    const juce::Colour pink(0xffff2e93);
+
+    // Shadow, then the surface with a slight fall-off towards the bottom.
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.4f : 0.08f));
+    g.fillRoundedRectangle(area.translated(0.0f, 3.0f), corner);
+    g.setGradientFill(juce::ColourGradient(theme.surface.brighter(dark ? 0.06f : 0.0f), area.getX(), area.getY(), theme.surface.darker(dark ? 0.12f : 0.02f),
+                                           area.getX(), area.getBottom(), false));
+    g.fillRoundedRectangle(area, corner);
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.07f : 0.6f));
+    g.drawLine(area.getX() + corner, area.getY() + 1.0f, area.getRight() - corner, area.getY() + 1.0f, 1.0f);
+    g.setColour(dark ? juce::Colours::black.withAlpha(0.5f) : pink.withAlpha(0.12f));
+    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+
+    if (title.isEmpty())
+        return;
+
+    auto row = area.reduced(18.0f, 14.0f).removeFromTop(18.0f);
+    g.setColour(pink);
+    g.fillRoundedRectangle(row.removeFromLeft(4.0f).reduced(0.0f, 2.0f), 2.0f);
+    row.removeFromLeft(9.0f);
+    g.setColour(theme.accentText);
+    g.setFont(font(13.0f, Weight::bold, 0.18f));
+    g.drawText(title.toUpperCase(), row, juce::Justification::centredLeft);
+
+    // A rule under the title, fading out to the right.
+    const float y = area.getY() + 40.0f;
+    g.setGradientFill(juce::ColourGradient(pink.withAlpha(0.35f), area.getX() + 18.0f, y, pink.withAlpha(0.0f), area.getRight() - 18.0f, y, false));
+    g.fillRect(area.getX() + 18.0f, y, area.getWidth() - 36.0f, 1.0f);
 }
 
 } // namespace dsg::ui

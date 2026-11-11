@@ -2,6 +2,7 @@
 
 #include "plugin/ParameterKnob.h"
 #include "plugin/RigPanels.h"
+#include "ui/LookAndFeel.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -31,6 +32,7 @@ class HeaderBar final : public juce::Component
 {
 public:
     explicit HeaderBar(PluginProcessor& processor);
+    ~HeaderBar() override;
 
     /** Message thread, about 30 times a second. */
     void update();
@@ -41,6 +43,7 @@ public:
 
 private:
     PluginProcessor& processor;
+    ui::LookAndFeel rackLook { ui::Theme::dark() }; // the rack panel is dark in both themes
     ParameterKnob input, gateThreshold, output;
     VerticalMeter inputMeter, outputMeter;
     juce::ToggleButton gate { "Gate" };

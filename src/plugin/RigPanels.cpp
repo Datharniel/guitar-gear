@@ -21,6 +21,13 @@ const ui::Theme& theme()
     return ui::currentTheme();
 }
 
+/** The preset bar sits on the header's rack panel, which is dark in both themes. */
+const ui::Theme& rackTheme()
+{
+    static const ui::Theme dark = ui::Theme::dark();
+    return dark;
+}
+
 juce::Font uiFont(float height, int style = juce::Font::plain)
 {
     return ui::font(height, (style & juce::Font::bold) != 0 ? ui::Weight::semibold : ui::Weight::regular);
@@ -174,8 +181,8 @@ void PresetBar::refresh()
     name.setButtonText(number + preset.name + (modified ? "  *" : ""));
     name.setTooltip(modified ? "Unsaved changes: SAVE keeps them" : "Click for the preset list");
     save.setButtonText(modified ? "SAVE" : "Saved");
-    save.setColour(juce::TextButton::buttonColourId, modified ? theme().accent : theme().raised);
-    save.setColour(juce::TextButton::textColourOffId, modified ? juce::Colours::black : theme().dimText);
+    save.setColour(juce::TextButton::buttonColourId, modified ? rackTheme().accent : rackTheme().raised);
+    save.setColour(juce::TextButton::textColourOffId, modified ? juce::Colours::black : rackTheme().dimText);
     save.setEnabled(modified || rig.getPresetFile() == juce::File());
     repaint();
 }
@@ -230,7 +237,7 @@ void PresetBar::saveAsNew()
 
 void PresetBar::paint(juce::Graphics& g)
 {
-    g.setColour(theme().surface);
+    g.setColour(rackTheme().surface.darker(0.3f));
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 8.0f);
 }
 

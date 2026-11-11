@@ -6,6 +6,7 @@
 #include "plugin/Rig.h"
 #include "ui/Fonts.h"
 #include "ui/InterfaceSettings.h"
+#include "ui/Painters.h"
 #include "ui/Theme.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -17,12 +18,7 @@ namespace
 {
 void drawCard(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title)
 {
-    const auto& theme = ui::currentTheme();
-    g.setColour(theme.surface);
-    g.fillRoundedRectangle(area.toFloat(), 12.0f);
-    g.setColour(theme.accentText);
-    g.setFont(ui::font(13.0f, ui::Weight::bold, 0.14f));
-    g.drawText(title.toUpperCase(), area.reduced(18, 14).removeFromTop(18), juce::Justification::centredLeft);
+    ui::drawPanel(g, area.toFloat(), title);
 }
 
 void sectionLabel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& text)

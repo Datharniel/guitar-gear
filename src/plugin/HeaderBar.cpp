@@ -73,6 +73,13 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &input, &inputMeter, &gate, &gateThreshold, &tuner, &presets, &output, &outputMeter })
         addAndMakeVisible(c);
+
+    setLookAndFeel(&rackLook);
+}
+
+HeaderBar::~HeaderBar()
+{
+    setLookAndFeel(nullptr);
 }
 
 void HeaderBar::update()

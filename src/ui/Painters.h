@@ -33,6 +33,13 @@ void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, con
 /** Metal stomp switch on a faceted hex nut (design sheet 1, style 1, refined). */
 void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme& theme);
 
+/**
+    A page panel (card): the theme's surface with a soft shadow, a lit top edge,
+    a fine outline and, when given, a title with a pink tab in front of it and a
+    fading rule under it.
+*/
+void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title = {}, float corner = 12.0f);
+
 /** Round LED in a chrome bezel, glowing pink when on (design sheet 1, style 1). */
 void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Theme& theme);
 

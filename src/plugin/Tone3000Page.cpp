@@ -4,6 +4,8 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/ProvisionalStyle.h"
 #include "plugin/Rig.h"
+#include "ui/AmpArt.h"
+#include "ui/Painters.h"
 
 namespace dsg
 {
@@ -719,9 +721,7 @@ const juce::Image* Tone3000Page::imageFor(const juce::String& url)
 //==============================================================================
 void Tone3000Page::paint(juce::Graphics& g)
 {
-    auto area = getLocalBounds();
-    g.setColour(colours::surface());
-    g.fillRoundedRectangle(area.toFloat(), 8.0f);
+    ui::drawPanel(g, getLocalBounds().toFloat(), {}, 10.0f);
 
     // Branding, as the TONE3000 API terms ask.
     g.setColour(colours::dimText());
@@ -732,6 +732,8 @@ void Tone3000Page::paint(juce::Graphics& g)
     const auto detailArea = getLocalBounds().reduced(14).withTrimmedTop(96).withTrimmedLeft(560);
     g.setColour(colours::raised());
     g.fillRoundedRectangle(detailArea.toFloat(), 8.0f);
+    g.setColour(juce::Colour(0xffff2e93).withAlpha(0.15f));
+    g.drawRoundedRectangle(detailArea.toFloat().reduced(0.5f), 8.0f, 1.0f);
 
     auto inner = detailArea.reduced(14);
     auto top = inner.removeFromTop(imageSize);
@@ -739,9 +741,10 @@ void Tone3000Page::paint(juce::Graphics& g)
 
     if (detail == nullptr)
     {
+        ui::drawSigil(g, detailArea.toFloat().getCentre().translated(0.0f, -70.0f), 70.0f, juce::Colour(0xffff2e93).withAlpha(0.18f));
         g.setColour(colours::dimText());
         g.setFont(uiFont(14.0f));
-        g.drawText("Pick a tone in a list, or Browse TONE3000.", detailArea, juce::Justification::centred);
+        g.drawText("Pick a tone in a list, or Browse TONE3000.", detailArea.withTrimmedTop(detailArea.getHeight() / 2 + 30).withHeight(24), juce::Justification::centred);
         return;
     }
 

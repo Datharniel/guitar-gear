@@ -15,12 +15,7 @@ namespace
 {
 void drawCard(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title)
 {
-    const auto& theme = ui::currentTheme();
-    g.setColour(theme.surface);
-    g.fillRoundedRectangle(area, 12.0f);
-    g.setColour(theme.accentText);
-    g.setFont(ui::font(13.0f, ui::Weight::bold, 0.14f));
-    g.drawText(title.toUpperCase(), area.reduced(16.0f, 12.0f).removeFromTop(18.0f), juce::Justification::centredLeft);
+    ui::drawPanel(g, area, title);
 }
 
 void selectedSlotText(PluginProcessor& p, SlotKind kind, juce::String& name, juce::String& credit)
@@ -143,11 +138,12 @@ void PedalShelf::paint(juce::Graphics& g)
 
     if (pedals.empty())
     {
+        ui::drawSigil(g, area.getCentre().translated(0.0f, -60.0f), 70.0f, juce::Colour(0xffff2e93).withAlpha(0.18f));
         g.setColour(theme.dimText);
         g.setFont(ui::font(16.0f, ui::Weight::medium));
         g.drawText(zone == PedalZone::pre ? "No pedals before the amp. Use + in the chain above to add one."
                                           : "No pedals after the cab. Use + in the chain above to add one.",
-                   area, juce::Justification::centred);
+                   area.withTrimmedTop(area.getHeight() / 2.0f + 40.0f).withHeight(24.0f), juce::Justification::centred);
     }
 }
 

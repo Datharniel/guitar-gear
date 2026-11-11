@@ -111,18 +111,46 @@ juce::Rectangle<float> ChainStrip::binArea() const
 
 void ChainStrip::paint(juce::Graphics& g)
 {
-    const auto& theme = ui::currentTheme();
-    const bool dark = theme.name == "Dark";
+    // Like the header and the scene switches, the chain is hardware: dark in both themes.
+    static const ui::Theme theme = ui::Theme::dark();
+    const bool dark = true;
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour(theme.surface);
+
+    // A dark brushed panel, bevelled, with a faint pink edge light.
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f), 12.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1e1d22), 0.0f, bounds.getY(), juce::Colour(0xff0c0b0e), 0.0f, bounds.getBottom(), false));
     g.fillRoundedRectangle(bounds, 12.0f);
+    {
+        juce::Path panel;
+        panel.addRoundedRectangle(bounds, 12.0f);
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(panel);
+        juce::Random random(53);
+
+        for (float y = bounds.getY(); y < bounds.getBottom(); y += 2.0f)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.008f + 0.014f * random.nextFloat()));
+            g.fillRect(bounds.getX(), y, bounds.getWidth(), 1.0f);
+        }
+    }
+
+    g.setColour(juce::Colours::white.withAlpha(0.1f));
+    g.drawLine(bounds.getX() + 12.0f, bounds.getY() + 1.0f, bounds.getRight() - 12.0f, bounds.getY() + 1.0f, 1.0f);
+    g.setColour(juce::Colour(0xffff2e93).withAlpha(0.18f));
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 12.0f, 1.0f);
 
     const auto items = layoutItems();
     const float midY = bounds.getCentreY();
 
-    // The cable running through the chain.
-    g.setColour(theme.dimText.withAlpha(0.45f));
-    g.fillRect(items.front().bounds.getCentreX(), midY - 1.5f, items.back().bounds.getCentreX() - items.front().bounds.getCentreX(), 3.0f);
+    // The cable running through the chain: black, with a highlight along it.
+    const float x0 = items.front().bounds.getCentreX(), x1 = items.back().bounds.getCentreX();
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.fillRoundedRectangle(x0, midY - 1.0f, x1 - x0, 5.0f, 2.5f);
+    g.setColour(juce::Colour(0xff17161a));
+    g.fillRoundedRectangle(x0, midY - 2.5f, x1 - x0, 5.0f, 2.5f);
+    g.setColour(juce::Colours::white.withAlpha(0.14f));
+    g.fillRect(x0, midY - 1.8f, x1 - x0, 1.0f);
 
     for (const auto& item : items)
     {
@@ -133,11 +161,15 @@ void ChainStrip::paint(juce::Graphics& g)
             case Item::Kind::input:
             case Item::Kind::output:
             {
-                g.setColour(theme.raised);
-                g.fillEllipse(r.withSizeKeepingCentre(30.0f, 30.0f));
-                g.setColour(theme.dimText);
-                g.setFont(ui::font(10.5f, ui::Weight::bold, 0.1f));
-                g.drawText(item.kind == Item::Kind::input ? "IN" : "OUT", r, juce::Justification::centred);
+                // A chrome jack nut, its label under it.
+                const auto c = r.getCentre().translated(0.0f, -6.0f);
+                g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff0f0f4), c.x - 8.0f, c.y - 8.0f, juce::Colour(0xff45454c), c.x + 8.0f, c.y + 8.0f, false));
+                g.fillEllipse(c.x - 11.0f, c.y - 11.0f, 22.0f, 22.0f);
+                g.setColour(juce::Colour(0xff0a0a0c));
+                g.fillEllipse(c.x - 5.0f, c.y - 5.0f, 10.0f, 10.0f);
+                g.setColour(juce::Colour(0xff9a97a3));
+                g.setFont(ui::font(9.5f, ui::Weight::bold, 0.14f));
+                g.drawText(item.kind == Item::Kind::input ? "IN" : "OUT", r.withTop(c.y + 12.0f).withHeight(14.0f), juce::Justification::centred);
                 break;
             }
 
@@ -176,7 +208,10 @@ void ChainStrip::paint(juce::Graphics& g)
                 const bool amp = item.kind == Item::Kind::amp;
                 const bool isSelected = selected == (amp ? Section::amp : Section::cab);
                 const auto block = r.reduced(0.0f, 2.0f);
-                g.setColour(dark ? juce::Colour(0xff1b1b20) : juce::Colour(0xff26242a));
+                juce::ignoreUnused(dark);
+                g.setColour(juce::Colours::black.withAlpha(0.5f));
+                g.fillRoundedRectangle(block.translated(0.0f, 2.0f), 9.0f);
+                g.setGradientFill(juce::ColourGradient(juce::Colour(0xff26242b), block.getX(), block.getY(), juce::Colour(0xff0e0d10), block.getX(), block.getBottom(), false));
                 g.fillRoundedRectangle(block, 9.0f);
                 g.setColour(isSelected ? theme.accent : juce::Colours::white.withAlpha(0.1f));
                 g.drawRoundedRectangle(block.reduced(0.75f), 9.0f, isSelected ? 2.0f : 1.0f);
