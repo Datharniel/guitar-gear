@@ -67,7 +67,7 @@ std::map<juce::String, float> sceneValues(float gate, float threshold, float amp
     namespace id = params::id;
     return {
         { id::gateOn, gate }, { id::gateThreshold, threshold }, { id::gateRelease, 60.0f }, { id::gateHysteresis, 6.0f },
-        { id::ampSlot, amp }, { id::ampGain, 0.0f }, { id::ampBass, bass }, { id::ampMiddle, middle }, { id::ampTreble, treble },
+        { id::ampOn, 1.0f }, { id::ampSlot, amp }, { id::ampGain, 0.0f }, { id::ampBass, bass }, { id::ampMiddle, middle }, { id::ampTreble, treble },
         { id::ampLevel, 0.0f }, { id::cabSlot, 0.0f }, { id::cabOn, 1.0f }, { id::cabHighPass, highPass }, { id::cabLowPass, lowPass },
         { id::cabLevel, 0.0f },
     };

@@ -25,7 +25,7 @@ Scene scene(const char* name, Values changes)
     namespace id = params::id;
     std::map<juce::String, float> v {
         { id::gateOn, 0.0f }, { id::gateThreshold, -60.0f }, { id::gateRelease, 60.0f }, { id::gateHysteresis, 6.0f },
-        { id::ampSlot, 0.0f }, { id::ampGain, 0.0f }, { id::ampBass, 5.0f }, { id::ampMiddle, 5.0f }, { id::ampTreble, 5.0f },
+        { id::ampOn, 1.0f }, { id::ampSlot, 0.0f }, { id::ampGain, 0.0f }, { id::ampBass, 5.0f }, { id::ampMiddle, 5.0f }, { id::ampTreble, 5.0f },
         { id::ampLevel, 0.0f }, { id::cabSlot, 0.0f }, { id::cabOn, 1.0f }, { id::cabHighPass, 20.0f }, { id::cabLowPass, 20000.0f },
         { id::cabLevel, 0.0f },
     };
