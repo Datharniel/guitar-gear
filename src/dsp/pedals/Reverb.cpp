@@ -1,6 +1,8 @@
 #include "dsp/pedals/PedalDsp.h"
 #include "dsp/pedals/Pedals.h"
 
+#include <signalsmith-stretch/signalsmith-stretch.h>
+
 namespace dsg::pedals
 {
 
@@ -306,9 +308,198 @@ private:
     float decay = 0.5f;
 };
 
+
 //==============================================================================
 /**
-    Reverb pedal: Room, Hall or Plate, with Decay (0.2 to 10 s), Pre-Delay,
+    Spring: two springs (left and right, different lengths), each a delay
+    loop with a long chain of first-order all-passes in it. The chain delays
+    the lows more than the highs, so every echo arrives as a falling "chirp"
+    and each trip round the loop smears it further: the drip and boing of a
+    spring tank. Band-limited like the real thing (no deep lows, highs rolled
+    off by Damping).
+*/
+class SpringTank
+{
+public:
+    static constexpr int stages = 72;
+
+    void prepare(double newSampleRate)
+    {
+        sampleRate = newSampleRate;
+        const double scale = sampleRate / 48000.0;
+        const double lengthsMs[] { 33.7, 41.3 };
+
+        for (size_t k = 0; k < 2; ++k)
+        {
+            auto& spring = springs[k];
+            spring.length = std::max(8, (int) std::lround(lengthsMs[k] * 0.001 * sampleRate));
+            spring.line.prepare(spring.length + 8);
+            spring.wobble.prepare(sampleRate);
+            spring.wobble.setRate(k == 0 ? 0.7f : 0.9f);
+            spring.dcBlock.setCutoff(sampleRate, 40.0);
+        }
+
+        // The same dispersion at any rate: a stronger coefficient at higher rates keeps the chirp in the same place.
+        coefficient = (float) -std::clamp(0.68 + 0.08 * std::log2(scale), 0.55, 0.8);
+        wobbleDepth = (float) (0.0002 * sampleRate);
+        inputHighPass.setCutoff(sampleRate, 180.0);
+        clear();
+    }
+
+    void clear() noexcept
+    {
+        for (auto& spring : springs)
+        {
+            spring.line.clear();
+            spring.chain.fill(0.0f);
+            spring.damping.reset();
+            spring.dcBlock.reset();
+            spring.feedback = 0.0f;
+        }
+
+        inputHighPass.reset();
+    }
+
+    void setDecay(double seconds, double dampingHz) noexcept
+    {
+        for (auto& spring : springs)
+        {
+            // Each trip spreads the echo out in time, so the level heard drops faster than the loop gain alone
+            // says: a longer target (x1.4, measured with an impulse) puts the decay heard on the Decay control.
+            const double loopSeconds = (spring.length + stages * 2.0) / sampleRate;
+            spring.gain = (float) std::pow(10.0, -3.0 * loopSeconds / (1.4 * seconds));
+            spring.damping.setCutoff(sampleRate, dampingHz);
+        }
+    }
+
+    void process(float input, float& left, float& right) noexcept
+    {
+        const float x = inputHighPass.highPass(input);
+        float outs[2] {};
+
+        for (size_t k = 0; k < 2; ++k)
+        {
+            auto& spring = springs[k];
+            float v = x + spring.feedback;
+
+            // The dispersive chain: y = a*v + s; s = v - a*y (first-order all-pass, transposed direct form II).
+            for (auto& state : spring.chain)
+            {
+                const float y = coefficient * v + state;
+                state = v - coefficient * y;
+                v = y;
+            }
+
+            const float modulation = wobbleDepth * Lfo::sine(spring.wobble.advance());
+            const float delayed = spring.line.read((float) spring.length + modulation);
+            spring.line.push(v);
+
+            spring.feedback = feedbackSaturate(spring.gain * spring.damping.lowPass(spring.dcBlock.highPass(delayed)));
+            outs[k] = delayed;
+        }
+
+        // A little of each spring in the other side, as one tank with two springs.
+        left = outs[0] + 0.25f * outs[1];
+        right = outs[1] + 0.25f * outs[0];
+    }
+
+private:
+    struct Spring
+    {
+        DelayLine line;
+        std::array<float, stages> chain {};
+        OnePole damping, dcBlock;
+        Lfo wobble;
+        int length = 1600;
+        float gain = 0.5f, feedback = 0.0f;
+    };
+
+    double sampleRate = 48000.0;
+    std::array<Spring, 2> springs;
+    OnePole inputHighPass;
+    float coefficient = -0.68f, wobbleDepth = 10.0f;
+};
+
+//==============================================================================
+/**
+    The shimmer's octave: the reverb's own output, shifted up an octave by
+    Signalsmith Stretch and fed back into the tank, so the tail climbs
+    through the octaves and fades as Damping and the decay take the highs.
+    The stretcher's ~0.14 s delay just becomes part of the loop. It runs a
+    block behind: each block's tank output is shifted at the start of the
+    next one, through a small FIFO (block sizes may vary).
+*/
+class OctaveFeed
+{
+public:
+    void prepare(double sampleRate, int maxBlockSize)
+    {
+        stretch.presetCheaper(1, (float) sampleRate); // allocates: prepare only
+        stretch.setTransposeSemitones(12.0f, (float) (8000.0 / sampleRate));
+        capacity = std::max(maxBlockSize, 64);
+        fresh.assign((size_t) capacity, 0.0f);
+        shifted.assign((size_t) capacity, 0.0f);
+        fifo.assign((size_t) capacity * 4, 0.0f);
+        clear();
+    }
+
+    void clear() noexcept
+    {
+        stretch.reset();
+        std::fill(fifo.begin(), fifo.end(), 0.0f);
+        freshCount = 0;
+        fifoRead = fifoWrite = fifoCount = 0;
+    }
+
+    /** Start of a block: shifts what the tank produced in the last block. */
+    void beginBlock() noexcept
+    {
+        if (freshCount == 0)
+            return;
+
+        float* in[] { fresh.data() };
+        float* out[] { shifted.data() };
+        stretch.process(in, freshCount, out, freshCount);
+
+        for (int i = 0; i < freshCount && fifoCount < (int) fifo.size(); ++i)
+        {
+            fifo[(size_t) fifoWrite] = shifted[(size_t) i];
+            fifoWrite = (fifoWrite + 1) % (int) fifo.size();
+            ++fifoCount;
+        }
+
+        freshCount = 0;
+    }
+
+    /** The next shifted sample (silence if there is none yet). */
+    float next() noexcept
+    {
+        if (fifoCount == 0)
+            return 0.0f;
+
+        const float v = fifo[(size_t) fifoRead];
+        fifoRead = (fifoRead + 1) % (int) fifo.size();
+        --fifoCount;
+        return v;
+    }
+
+    /** The tank's output, to be shifted at the next block. */
+    void push(float tankOutput) noexcept
+    {
+        if (freshCount < capacity)
+            fresh[(size_t) freshCount++] = tankOutput;
+    }
+
+private:
+    signalsmith::stretch::SignalsmithStretch<float> stretch;
+    std::vector<float> fresh, shifted, fifo;
+    int capacity = 0, freshCount = 0, fifoRead = 0, fifoWrite = 0, fifoCount = 0;
+};
+
+//==============================================================================
+/**
+    Reverb pedal: Room, Hall, Plate, Shimmer (a hall whose tail climbs an
+    octave at a time) or Spring, with Decay (0.2 to 10 s), Pre-Delay,
     Damping (how much faster the highs die away) and Mix. The low end is
     trimmed before the tank so long reverbs stay clear. Changing the mode
     crossfades between the two tanks. Trails.
@@ -321,7 +512,7 @@ public:
     bool isFinished() const noexcept override { return trails.isFinished(); }
     double getTailSeconds() const noexcept override { return 10.0 + maxPreDelayMs * 0.001; }
 
-    void prepare(double newSampleRate, int) override
+    void prepare(double newSampleRate, int maxBlockSize) override
     {
         sampleRate = newSampleRate;
         trails.prepare(sampleRate);
@@ -335,6 +526,12 @@ public:
                                    { 173, 241, 359, 499 }, 0.7f,
                                    { 9.1f, 14.7f, 21.3f, 28.9f, 35.2f, 43.6f } });
         plate.prepare(sampleRate);
+        shimmerHall.prepare(sampleRate, { { 2113, 2399, 2689, 2953, 3251, 3517, 3821, 4093 },
+                                          { 181, 263, 383, 521 }, 0.7f,
+                                          { 11.3f, 17.9f, 24.1f, 31.7f, 38.3f, 47.9f } });
+        octaveFeed.prepare(sampleRate, maxBlockSize);
+        shimmerTone.setCutoff(sampleRate, 6000.0);
+        spring.prepare(sampleRate);
 
         lowCut.setCutoff(sampleRate, 90.0);
         fadeLength = (int) (0.1 * sampleRate);
@@ -353,7 +550,7 @@ public:
 
     void setParameters(const float* v) noexcept override
     {
-        const int newMode = std::clamp((int) std::lround(v[0]), 0, 2);
+        const int newMode = std::clamp((int) std::lround(v[0]), 0, numModes - 1);
 
         if (newMode != mode)
         {
@@ -385,6 +582,8 @@ public:
             room.setDecay(decaySeconds, highRatio);
             hall.setDecay(decaySeconds, highRatio);
             plate.setDecay(decaySeconds, plateDamping);
+            shimmerHall.setDecay(decaySeconds, highRatio);
+            spring.setDecay(decaySeconds, expMap(1.0f - damping, 2000.0f, 7000.0f));
 
             // A longer decay piles up more energy: trim it partly, so long reverbs do not get much louder.
             decayCompensation = std::clamp(std::pow(2.0f / decaySeconds, 0.3f), 0.6f, 1.6f);
@@ -392,6 +591,10 @@ public:
 
         const float samplesPerMs = (float) (sampleRate * 0.001);
         float wetPeak = 0.0f;
+        const bool shimmering = mode == shimmer || previousMode == shimmer;
+
+        if (shimmering)
+            octaveFeed.beginBlock();
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -408,8 +611,14 @@ public:
             const float delayed = preDelay.read(std::max(3.0f, preDelayMs.next() * samplesPerMs));
             preDelay.push(input);
 
+            // Shimmer: the tail, an octave up, goes back into its own tank.
+            const float octave = shimmering ? shimmerTone.lowPass(octaveFeed.next()) : 0.0f;
+
             float left = 0.0f, right = 0.0f;
-            engineFor(mode).process(delayed, left, right);
+            engineFor(mode).process(delayed + (mode == shimmer ? shimmerAmount * octave : 0.0f), left, right);
+
+            if (mode == shimmer)
+                octaveFeed.push(0.5f * (left + right));
             left *= wetScale(mode) * decayCompensation;
             right *= wetScale(mode) * decayCompensation;
 
@@ -417,7 +626,10 @@ public:
             {
                 // The old tank rings on, fading out, with no new input.
                 float oldLeft = 0.0f, oldRight = 0.0f;
-                engineFor(previousMode).process(0.0f, oldLeft, oldRight);
+                engineFor(previousMode).process(previousMode == shimmer ? shimmerAmount * octave : 0.0f, oldLeft, oldRight);
+
+                if (previousMode == shimmer)
+                    octaveFeed.push(0.5f * (oldLeft + oldRight));
                 const float t = (float) fade / (float) fadeLength;
                 left = left * (1.0f - t) + oldLeft * wetScale(previousMode) * decayCompensation * t;
                 right = right * (1.0f - t) + oldRight * wetScale(previousMode) * decayCompensation * t;
@@ -451,24 +663,31 @@ private:
         {
             if (which == 0) owner.room.process(in, l, r);
             else if (which == 1) owner.hall.process(in, l, r);
-            else owner.plate.process(in, l, r);
+            else if (which == 2) owner.plate.process(in, l, r);
+            else if (which == shimmer) owner.shimmerHall.process(in, l, r);
+            else owner.spring.process(in, l, r);
         }
 
         void clearAll() noexcept
         {
             if (which == 0) owner.room.clear();
             else if (which == 1) owner.hall.clear();
-            else owner.plate.clear();
+            else if (which == 2) owner.plate.clear();
+            else if (which == shimmer) { owner.shimmerHall.clear(); owner.octaveFeed.clear(); }
+            else owner.spring.clear();
         }
     };
 
     EngineRef engineFor(int which) noexcept { return { *this, which }; }
 
-    /** Roughly equal wet loudness across the three modes. */
+    static constexpr int numModes = 5, shimmer = 3;
+    static constexpr float shimmerAmount = 0.45f;
+
+    /** Roughly equal wet loudness across the modes. */
     static float wetScale(int which) noexcept
     {
-        constexpr float scales[] { 0.66f, 1.0f, 1.55f }; // measured with noise at Mix 100%
-        return scales[std::clamp(which, 0, 2)];
+        constexpr float scales[] { 0.66f, 1.0f, 1.55f, 0.85f, 1.0f }; // measured with noise at Mix 100%
+        return scales[std::clamp(which, 0, numModes - 1)];
     }
 
     void clearBuffers() noexcept
@@ -477,6 +696,10 @@ private:
         room.clear();
         hall.clear();
         plate.clear();
+        shimmerHall.clear();
+        octaveFeed.clear();
+        shimmerTone.reset();
+        spring.clear();
         lowCut.reset();
         fade = 0;
     }
@@ -486,8 +709,11 @@ private:
     DelayLine preDelay;
     LinearSmoother preDelayMs;
     OnePole lowCut;
-    FeedbackDelayNetwork room, hall;
+    FeedbackDelayNetwork room, hall, shimmerHall;
     Plate plate;
+    OctaveFeed octaveFeed;
+    OnePole shimmerTone;
+    SpringTank spring;
 
     int mode = 1, previousMode = -1;
     int fade = 0, fadeLength = 4800;

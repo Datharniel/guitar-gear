@@ -55,29 +55,6 @@ public:
             x += width + gap;
         }
 
-        // Milestone 7 preview: the whammy-style pitch shifter (looks only; no sound yet).
-        {
-            PedalLook yowl;
-            yowl.name = "Yowl";
-            yowl.icon = PedalIcon::yowl;
-            yowl.form = PedalForm::expression;
-            yowl.finish = { juce::Colour(0xffff2e93), juce::Colour(0xff141216), 0.5f, 403 };
-            yowl.knobs = { { "Mix", 1.0f } };
-            yowl.toggles = { { "Interval", "+1 Oct", 0, 3 } };
-            yowl.treadle = 0.35f;
-
-            if (x + w * 1.45f + gap > (float) getWidth() - 20.0f)
-            {
-                x = 30.0f;
-                y += h + 26.0f;
-            }
-
-            drawPedal(g, { x, y, w * 1.45f, h }, yowl);
-            g.setColour(theme.dimText);
-            g.setFont(font(12.0f, Weight::medium, 0.08f));
-            g.drawText("Yowl  (Pitch Shifter, milestone 7)", juce::Rectangle<float>(x, y + h - 14.0f, w * 1.45f, 16.0f), juce::Justification::centred);
-        }
-
         // Close-ups: knob, stomp switch, LEDs.
         y += h + 30.0f;
         drawPedalKnob(g, { 120.0f, y + 60.0f }, 52.0f, 0.62f);

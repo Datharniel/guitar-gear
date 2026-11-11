@@ -323,11 +323,145 @@ private:
     float envelopeRelease = 0.999f, wetStep = 0.001f;
 };
 
+
+/**
+    Yowl (whammy). A monophonic pitch shifter with low latency, built the way
+    hardware whammies are: the guitar goes into a short delay line and two
+    read heads sweep through it faster (up) or slower (down) than it is
+    written, each fading out as it wraps around. The tracker sizes that
+    window to an even number of periods of the note being played, so every
+    splice joins two copies of the wave in phase: clean on single notes,
+    the usual warble on chords. The shifted sound trails the guitar by half
+    a window: about 6 ms on high notes, up to 25 ms on a low E1 (2 periods). Heel down
+    (position 0) is the dry guitar with no delay at all.
+*/
+class PitchShifter final : public Pedal
+{
+public:
+    static constexpr float intervals[] { 24.0f, 12.0f, 7.0f, 5.0f, -2.0f, -5.0f, -7.0f, -12.0f, -24.0f };
+
+    void prepare(double newSampleRate, int) override
+    {
+        sampleRate = newSampleRate;
+        position.prepare(sampleRate, 0.03); // the treadle glides a little, as a real one
+        mix.prepare(sampleRate, knobSmoothingSeconds);
+        semitones.prepare(sampleRate, 0.03);
+        minimumWindow = 0.012 * sampleRate;
+        maximumWindow = 0.07 * sampleRate;
+        windowFollow = 1.0 / (0.02 * sampleRate);
+
+        for (auto& v : voices)
+        {
+            v.tracker.prepare(sampleRate);
+            v.delay.prepare((int) (maximumWindow + 16.0));
+        }
+
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        position.snap();
+        mix.snap();
+        semitones.snap();
+
+        for (auto& v : voices)
+        {
+            v.tracker.reset();
+            v.delay.clear();
+            v.phase = 0.0;
+            v.window = 0.03 * sampleRate;
+        }
+    }
+
+    void setParameters(const float* v) noexcept override
+    {
+        position.setTarget(std::clamp(v[0], 0.0f, 100.0f) * 0.01f);
+        const int index = std::clamp((int) std::lround(v[1]), 0, (int) std::size(intervals) - 1);
+        interval = intervals[(size_t) index];
+        mix.setTarget(std::clamp(v[2], 0.0f, 100.0f) * 0.01f);
+    }
+
+    void process(float* const* ch, int numChannels, int numSamples, const PedalContext&) noexcept override
+    {
+        constexpr int step = 16;
+
+        for (int start = 0; start < numSamples; start += step)
+        {
+            const int n = std::min(step, numSamples - start);
+            semitones.setTarget(interval * position.skip(n));
+            const float semis = semitones.skip(n);
+            const double ratio = std::pow(2.0, semis / 12.0);
+            const float wetMix = mix.skip(n);
+
+            // Within a quarter of a semitone of the played note: fade to the plain guitar (no delay, no colour).
+            const float shifted = std::clamp(std::abs(semis) / 0.25f, 0.0f, 1.0f) * wetMix;
+
+            for (int c = 0; c < std::min(numChannels, maxChannels); ++c)
+            {
+                auto& v = voices[(size_t) c];
+                const double period = v.tracker.getPeriod();
+
+                // An even number of periods (the two heads sit half a window apart, so they stay in phase),
+                // at least 12 ms, at most 70 ms.
+                double target = 0.03 * sampleRate;
+
+                if (v.tracker.isVoiced() && period > 0.0)
+                {
+                    double periods = std::max(2.0, std::ceil(minimumWindow / period));
+                    periods += std::fmod(periods, 2.0);
+
+                    while (periods > 2.0 && period * periods > maximumWindow)
+                        periods -= 2.0;
+
+                    target = period * periods;
+                }
+
+                for (int i = start; i < start + n; ++i)
+                {
+                    const float x = ch[c][i];
+                    v.tracker.push(x);
+                    v.window += (target - v.window) * windowFollow;
+
+                    v.phase -= (ratio - 1.0) / v.window;
+                    v.phase -= std::floor(v.phase);
+                    const double other = v.phase + 0.5 - std::floor(v.phase + 0.5);
+
+                    // Raised-cosine gains, sin^2 + cos^2 = 1: each head is silent where it wraps.
+                    const float g1 = (float) std::pow(std::sin(std::numbers::pi * v.phase), 2.0);
+                    const float wet = g1 * v.delay.read((float) (v.phase * v.window)) + (1.0f - g1) * v.delay.read((float) (other * v.window));
+                    v.delay.push(x);
+
+                    ch[c][i] = x + shifted * (wet - x);
+                }
+            }
+        }
+    }
+
+private:
+    struct Voice
+    {
+        FundamentalTracker tracker;
+        DelayLine delay;
+        double phase = 0.0, window = 1440.0;
+    };
+
+    double sampleRate = 48000.0, minimumWindow = 576.0, maximumWindow = 3360.0, windowFollow = 0.001;
+    LinearSmoother position, mix, semitones;
+    float interval = 12.0f;
+    std::array<Voice, maxChannels> voices;
+};
+
 } // namespace
 
 std::unique_ptr<Pedal> makeOctaver()
 {
     return std::make_unique<Octaver>();
+}
+
+std::unique_ptr<Pedal> makePitchShifter()
+{
+    return std::make_unique<PitchShifter>();
 }
 
 } // namespace dsg::pedals

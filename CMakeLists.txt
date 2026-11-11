@@ -40,6 +40,16 @@ include(cmake/Sanitizers.cmake)
 add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
 include(cmake/NamCore.cmake)
 
+# Signalsmith Stretch (pitch shifting, milestone 7) and its Linear dependency, header-only, pinned submodules.
+# Linear first, so Stretch finds its target and never fetches anything. Included as system headers (their warnings are not ours).
+add_subdirectory(external/signalsmith-linear EXCLUDE_FROM_ALL)
+add_subdirectory(external/signalsmith-stretch EXCLUDE_FROM_ALL)
+
+foreach(target signalsmith-linear signalsmith-stretch)
+    get_target_property(includes ${target} INTERFACE_INCLUDE_DIRECTORIES)
+    set_target_properties(${target} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${includes}")
+endforeach()
+
 # ------------------------------------------------------------------------------
 # Generated identity header, so our code never depends on JucePlugin_* macros
 # and the same sources build in the tests and tools.
@@ -148,6 +158,7 @@ target_include_directories(dsg_shared INTERFACE
 target_link_libraries(dsg_shared INTERFACE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam_core>"   # keeps every NAM architecture registered
     nam_resampler
+    signalsmith-stretch
     dsg_assets
     juce::juce_audio_utils
     juce::juce_cryptography     # SHA-256 for the OAuth PKCE challenge (part of JUCE)

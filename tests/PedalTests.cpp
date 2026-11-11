@@ -449,7 +449,7 @@ TEST_CASE("Tap tempo averages the last taps and restarts after a pause", "[pedal
 
 TEST_CASE("Reverb decay time matches the Decay control in every mode", "[pedals]")
 {
-    for (int mode = 0; mode < 3; ++mode)
+    for (int mode = 0; mode < 5; ++mode)
     {
         for (float decay : { 1.0f, 3.0f })
         {
@@ -475,7 +475,11 @@ TEST_CASE("Reverb decay time matches the Decay control in every mode", "[pedals]
 
             const double t60 = (crossing(25.0) - crossing(5.0)) * 3.0;
             std::cout << "  reverb mode " << mode << " decay " << decay << ": measured T60 " << t60 << " s\n";
-            REQUIRE(t60 == Catch::Approx(decay).epsilon(0.35));
+
+            if (mode == 3)
+                REQUIRE(t60 == Catch::Approx(decay).epsilon(0.6)); // shimmer: the octave fed back lengthens the tail a little
+            else
+                REQUIRE(t60 == Catch::Approx(decay).epsilon(0.35));
         }
     }
 }
@@ -489,9 +493,9 @@ TEST_CASE("Reverb modes have similar wet levels", "[pedals]")
     for (auto& v : in)
         v = noise(random);
 
-    std::array<float, 3> levels {};
+    std::array<float, 5> levels {};
 
-    for (int mode = 0; mode < 3; ++mode)
+    for (int mode = 0; mode < 5; ++mode)
     {
         const auto out = runPedal(PedalType::reverb, in, defaults(PedalType::reverb, { { "reverb_mode", (float) mode }, { "reverb_mix", 100.0f } }));
         levels[(size_t) mode] = dsg::test::rmsDb(out, 48000) - dsg::test::rmsDb(in, 48000);
@@ -650,4 +654,78 @@ TEST_CASE("Octaver: follows note changes (legato) and an octave up doubles the n
     const double upDb = 10.0 * std::log10(toneEnergy(up, 9600, 48000, 220.0) / std::max(toneEnergy(up, 9600, 48000, 110.0), 1.0e-12));
     INFO("octave up: " << upDb << " dB");
     REQUIRE(upDb > 6.0); // rectified, like the classic octave-up pedals: some of the played note stays
+}
+
+TEST_CASE("Pitch shifter (whammy): toe down shifts by the interval from E1 up; heel down is the dry guitar", "[pedals][pitch]")
+{
+    struct Case
+    {
+        double frequency;
+        float intervalIndex, semitones;
+    };
+
+    // Interval choices: 0 "+2 Oct", 1 "+1 Oct", 2 "+5th", 3 "+4th", 4 "-2nd", 5 "-4th", 6 "-5th", 7 "-1 Oct", 8 "-2 Oct".
+    for (const auto& c : { Case { 41.2, 1, 12 }, Case { 46.25, 1, 12 }, Case { 41.2, 2, 7 }, Case { 82.41, 7, -12 }, Case { 82.41, 1, 12 },
+                           Case { 110.0, 0, 24 }, Case { 196.0, 6, -7 }, Case { 329.6, 4, -2 }, Case { 523.3, 1, 12 } })
+    {
+        std::vector<float> input(57600, 0.0f);
+        addString(input, c.frequency, 0, 1.2);
+        const auto out = runPedal(PedalType::pitchShifter, input,
+                                  defaults(PedalType::pitchShifter, { { "yowl_position", 100.0f }, { "yowl_interval", c.intervalIndex } }));
+        REQUIRE(dsg::test::allFinite(out));
+
+        const double target = c.frequency * std::pow(2.0, c.semitones / 12.0);
+        const double atTarget = toneEnergy(out, 9600, 57600, target);
+        const double played = toneEnergy(out, 9600, 57600, c.frequency);
+        const double nearby = std::max(toneEnergy(out, 9600, 57600, target * std::pow(2.0, 1.0 / 24.0)),
+                                       toneEnergy(out, 9600, 57600, target * std::pow(2.0, -1.0 / 24.0)));
+        const double overPlayed = 10.0 * std::log10(atTarget / std::max(played, 1.0e-12));
+        const double overNearby = 10.0 * std::log10(atTarget / std::max(nearby, 1.0e-12));
+        std::cout << "  whammy " << c.frequency << " Hz " << c.semitones << " st: " << overPlayed << " dB over the played note, "
+                  << overNearby << " dB over a quarter-tone either side\n";
+        INFO(c.frequency << " Hz, " << c.semitones << " st");
+
+        if (c.semitones < -12.0f || target < 30.0)
+            continue; // below 30 Hz the result is felt more than heard; just keep it finite
+
+        // A whole octave down puts the string's second harmonic right on the played note, so that check means nothing there.
+        if (c.semitones != -12.0f)
+            REQUIRE(overPlayed > 15.0);
+
+        REQUIRE(overNearby > 10.0);
+    }
+
+    // Heel down: the guitar itself, with no delay.
+    std::vector<float> input(24000, 0.0f);
+    addString(input, 82.41, 0, 0.5);
+    const auto heel = runPedal(PedalType::pitchShifter, input, defaults(PedalType::pitchShifter, { { "yowl_position", 0.0f } }));
+    REQUIRE(dsg::test::maxAbsDifference(heel, input) < 1.0e-6f);
+}
+
+TEST_CASE("Shimmer reverb: the tail climbs an octave", "[pedals][pitch]")
+{
+    // A 330 Hz note for half a second, then the tail.
+    std::vector<float> input(48000 * 4, 0.0f);
+
+    for (size_t i = 0; i < 24000; ++i)
+        input[i] = 0.2f * (float) std::sin(2.0 * std::numbers::pi * 330.0 * (double) i / 48000.0);
+
+    const auto settings = [](float mode)
+    {
+        return defaults(PedalType::reverb, { { "reverb_mode", mode }, { "reverb_decay", 4.0f }, { "reverb_mix", 100.0f }, { "reverb_damping", 2.0f } });
+    };
+
+    const auto hall = runPedal(PedalType::reverb, input, settings(1.0f));
+    const auto shimmer = runPedal(PedalType::reverb, input, settings(3.0f));
+    REQUIRE(dsg::test::allFinite(shimmer));
+
+    // In the tail (1 to 3 s): the octave above, against the note, compared with the plain hall.
+    const auto octaveOverNote = [](const std::vector<float>& x)
+    {
+        return 10.0 * std::log10(toneEnergy(x, 48000, 144000, 660.0) / std::max(toneEnergy(x, 48000, 144000, 330.0), 1.0e-12));
+    };
+
+    std::cout << "  hall: octave " << octaveOverNote(hall) << " dB against the note; shimmer: " << octaveOverNote(shimmer) << " dB\n";
+    REQUIRE(octaveOverNote(shimmer) > octaveOverNote(hall) + 15.0);
+    REQUIRE(octaveOverNote(shimmer) > -6.0);
 }

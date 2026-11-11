@@ -407,6 +407,7 @@ void SceneBar::showSceneMenu(int scene)
 
     addTarget(expression, "wah_position", "Wah Position");
     addTarget(expression, "vol_volume", "Volume");
+    addTarget(expression, "yowl_position", "Whammy Position");
     expression.addSeparator();
 
     juce::PopupMenu chain;

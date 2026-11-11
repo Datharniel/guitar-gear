@@ -9,3 +9,9 @@
 [submodule "external/NeuralAmpModelerCore"]
 	path = external/NeuralAmpModelerCore
 	url = https://github.com/sdatkinson/NeuralAmpModelerCore.git
+[submodule "external/signalsmith-stretch"]
+	path = external/signalsmith-stretch
+	url = https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+[submodule "external/signalsmith-linear"]
+	path = external/signalsmith-linear
+	url = https://github.com/Signalsmith-Audio/linear.git

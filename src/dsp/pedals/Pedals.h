@@ -37,5 +37,6 @@ std::unique_ptr<Pedal> makeReverb();
 
 // Pitch.cpp (milestone 7)
 std::unique_ptr<Pedal> makeOctaver();
+std::unique_ptr<Pedal> makePitchShifter();
 
 } // namespace dsg::pedals

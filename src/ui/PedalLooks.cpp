@@ -38,9 +38,17 @@ Style styleFor(PedalType type)
         case PedalType::graphicEq: return { 0xfff1eef0, 0xffd1006f, PedalIcon::stripes, 0.35f, "Stripes" };
         case PedalType::volume: return { 0xff141316, 0xfff6f1f3, PedalIcon::tiptoe, 0.5f, "Tiptoe" };
         case PedalType::octaver: return { 0xff9c2a5f, 0xfff6f1f3, PedalIcon::litter, 0.5f, "Litter" };
+        case PedalType::pitchShifter: return { 0xffff2e93, 0xff141216, PedalIcon::yowl, 0.5f, "Yowl" };
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };
+}
+
+/** The control the treadle moves, on the expression-pedal pedals. */
+bool isTreadle(PedalType type, const juce::String& id)
+{
+    return (type == PedalType::wah && id == "wah_position") || (type == PedalType::volume && id == "vol_volume")
+        || (type == PedalType::pitchShifter && id == "yowl_position");
 }
 
 float normalised(const PedalParameterSpec& spec, float plain)
@@ -80,7 +88,7 @@ PedalControls controlsFor(PedalType type)
     {
         const juce::String id(spec.id);
 
-        if ((type == PedalType::wah && id == "wah_position") || (type == PedalType::volume && id == "vol_volume"))
+        if (isTreadle(type, id))
             controls.treadle = id;
         else if (spec.kind != PedalParameterSpec::Kind::number)
             controls.toggles.push_back(id);
@@ -103,7 +111,7 @@ PedalLook lookFor(PedalType type, const float* values, bool on)
     look.icon = style.icon;
     look.finish = { juce::Colour(style.paint), juce::Colour(style.ink), style.wear, 101u + (juce::uint32) type * 17u };
     look.on = on;
-    look.form = type == PedalType::wah || type == PedalType::volume ? PedalForm::expression : PedalForm::stomp;
+    look.form = type == PedalType::wah || type == PedalType::volume || type == PedalType::pitchShifter ? PedalForm::expression : PedalForm::stomp;
 
     for (size_t k = 0; k < descriptor.parameters.size(); ++k)
     {
@@ -111,7 +119,7 @@ PedalLook lookFor(PedalType type, const float* values, bool on)
         const float plain = values != nullptr ? values[k] : spec.defaultValue;
 
         // The treadle is the expression pedal's position control.
-        if ((type == PedalType::wah && juce::String(spec.id) == "wah_position") || (type == PedalType::volume && juce::String(spec.id) == "vol_volume"))
+        if (isTreadle(type, spec.id))
         {
             look.treadle = normalised(spec, plain);
             continue;
@@ -158,7 +166,7 @@ PedalLook lookFor(PedalType type, const float* values, bool on)
 
 float widthFactor(PedalType type)
 {
-    return type == PedalType::wah || type == PedalType::volume ? 1.45f : 1.0f;
+    return type == PedalType::wah || type == PedalType::volume || type == PedalType::pitchShifter ? 1.45f : 1.0f;
 }
 
 } // namespace dsg::ui

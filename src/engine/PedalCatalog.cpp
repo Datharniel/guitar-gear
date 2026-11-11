@@ -47,7 +47,8 @@ constexpr const char* syncChoices[] { "Free", "1/2", "1/4", "1/4 dotted", "1/4 t
 constexpr const char* wahModes[] { "Expression", "Auto" };
 constexpr const char* phaserStages[] { "4", "6", "8", "10", "12" };
 constexpr const char* tremoloWaves[] { "Sine", "Triangle", "Square" };
-constexpr const char* reverbModes[] { "Room", "Hall", "Plate" };
+constexpr const char* whammyIntervals[] { "+2 Oct", "+1 Oct", "+5th", "+4th", "-2nd", "-4th", "-5th", "-1 Oct", "-2 Oct" };
+constexpr const char* reverbModes[] { "Room", "Hall", "Plate", "Shimmer", "Spring" }; // new modes only at the end
 
 // Each list is in the order the pedal's setParameters() expects.
 constexpr Spec compressor[] {
@@ -171,6 +172,12 @@ constexpr Spec octaver[] {
     percent("oct_dry", "Dry", 100.0f),
 };
 
+constexpr Spec pitchShifter[] {
+    percent("yowl_position", "Position", 0.0f), // the treadle: heel = the guitar, toe = the interval
+    choice("yowl_interval", "Interval", whammyIntervals, 1),
+    percent("yowl_mix", "Mix", 100.0f),
+};
+
 const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::compressor, "compressor", "Compressor", "Velvet Paw", "comp_on", PedalZone::pre, compressor },
     { PedalType::boost, "boost", "Boost", "Pounce Boost", "boost_on", PedalZone::pre, boost },
@@ -190,6 +197,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::graphicEq, "graphicEq", "Graphic EQ", "Stripes", "geq_on", PedalZone::post, graphicEq },
     { PedalType::volume, "volume", "Volume", "Tiptoe", "vol_on", PedalZone::post, volume },
     { PedalType::octaver, "octaver", "Octaver", "Litter", "oct_on", PedalZone::pre, octaver, 3 },
+    { PedalType::pitchShifter, "pitchShifter", "Pitch Shifter", "Yowl", "yowl_on", PedalZone::pre, pitchShifter, 3 },
 } };
 } // namespace
 
@@ -229,6 +237,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::graphicEq: return pedals::makeGraphicEq();
         case PedalType::volume: return pedals::makeVolume();
         case PedalType::octaver: return pedals::makeOctaver();
+        case PedalType::pitchShifter: return pedals::makePitchShifter();
     }
 
     return nullptr;
