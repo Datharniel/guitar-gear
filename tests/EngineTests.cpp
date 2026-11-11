@@ -287,22 +287,24 @@ TEST_CASE("Engine reports bad and missing files and keeps the previous sound", "
     REQUIRE(status.error.isNotEmpty());
 
     // A saved state pointing at files that are gone: reported, never fatal.
+    // (An absolute path on every system: "/no/such" is not absolute on Windows.)
+    const auto gone = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("no-such-folder").getChildFile("capture.nam");
     juce::ValueTree slots(dsg::Engine::slotsTreeType);
     juce::ValueTree slot("Slot");
     slot.setProperty("kind", "amp", nullptr);
     slot.setProperty("index", 1, nullptr);
-    slot.setProperty("path", "/no/such/capture.nam", nullptr);
+    slot.setProperty("path", gone.getFullPathName(), nullptr);
     slots.appendChild(slot, nullptr);
     engine.restoreSlots(slots);
 
     status = engine.getSlotStatus(dsg::SlotKind::amp, 1);
     REQUIRE(status.state == Status::missing);
-    REQUIRE(status.error.contains("/no/such/capture.nam"));
+    REQUIRE(status.error.contains(gone.getFullPathName()));
 
     // The missing path is kept, so saving does not lose it.
     const auto saved = engine.saveSlots();
     REQUIRE(saved.getNumChildren() == 1);
-    REQUIRE(saved.getChild(0).getProperty("path").toString() == "/no/such/capture.nam");
+    REQUIRE(saved.getChild(0).getProperty("path").toString() == gone.getFullPathName());
 }
 
 TEST_CASE("Changing the session rate re-prepares loaded captures", "[engine]")
