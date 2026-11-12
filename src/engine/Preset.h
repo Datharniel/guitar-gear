@@ -16,6 +16,7 @@ struct SlotFile
 {
     juce::String path;
     juce::String toneId, modelId; // TONE3000 identifiers (milestone 5), empty for files from disk
+    juce::String look;            // how the gear is drawn ("4x12", "head", "combo 2x12"), chosen by the player; empty = guessed
 
     bool isEmpty() const { return path.isEmpty(); }
     bool operator==(const SlotFile&) const = default;

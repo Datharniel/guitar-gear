@@ -208,8 +208,8 @@ TEST_CASE("MIDI settings survive a JSON round trip", "[midi]")
 TEST_CASE("Presets survive a JSON round trip", "[preset]")
 {
     auto preset = dsg::Preset::starterRig();
-    preset.amps[0] = { "/captures/high gain.nam", "123", "456" };
-    preset.cabs[2] = { "/irs/4x12.wav", {}, {} };
+    preset.amps[0] = { "/captures/high gain.nam", "123", "456", {} };
+    preset.cabs[2] = { "/irs/4x12.wav", {}, {}, {} };
     preset.scenes[3].name = "Lead";
     preset.scenes[3].values[dsg::params::id::ampGain] = 6.5f;
 
