@@ -148,11 +148,11 @@ void ChainStrip::paint(juce::Graphics& g)
     // The cable running through the chain: black, with a highlight along it.
     const float x0 = items.front().bounds.getCentreX(), x1 = items.back().bounds.getCentreX();
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.fillRoundedRectangle(x0, midY - 1.0f, x1 - x0, 5.0f, 2.5f);
-    g.setColour(juce::Colour(0xff17161a));
+    g.fillRoundedRectangle(x0, midY - 0.5f, x1 - x0, 5.5f, 2.5f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff34323a), 0.0f, midY - 2.5f, juce::Colour(0xff09080a), 0.0f, midY + 2.5f, false)); // round: lit on top
     g.fillRoundedRectangle(x0, midY - 2.5f, x1 - x0, 5.0f, 2.5f);
-    g.setColour(juce::Colours::white.withAlpha(0.14f));
-    g.fillRect(x0, midY - 1.8f, x1 - x0, 1.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.16f));
+    g.fillRect(x0, midY - 1.6f, x1 - x0, 0.8f);
 
     for (const auto& item : items)
     {
@@ -163,12 +163,12 @@ void ChainStrip::paint(juce::Graphics& g)
             case Item::Kind::input:
             case Item::Kind::output:
             {
-                // A chrome jack nut, its label under it.
+                // A jack socket (washer, hex nut, sleeve, bore), its label engraved under it.
                 const auto c = r.getCentre().translated(0.0f, -6.0f);
-                g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff0f0f4), c.x - 8.0f, c.y - 8.0f, juce::Colour(0xff45454c), c.x + 8.0f, c.y + 8.0f, false));
-                g.fillEllipse(c.x - 11.0f, c.y - 11.0f, 22.0f, 22.0f);
-                g.setColour(juce::Colour(0xff0a0a0c));
-                g.fillEllipse(c.x - 5.0f, c.y - 5.0f, 10.0f, 10.0f);
+                ui::drawJackSocket(g, c, 10.0f);
+                g.setFont(ui::font(9.5f, ui::Weight::bold, 0.14f));
+                g.setColour(juce::Colours::black.withAlpha(0.8f));
+                g.drawText(item.kind == Item::Kind::input ? "IN" : "OUT", r.withTop(c.y + 11.0f).withHeight(14.0f), juce::Justification::centred);
                 g.setColour(juce::Colour(0xff9a97a3));
                 g.setFont(ui::font(9.5f, ui::Weight::bold, 0.14f));
                 g.drawText(item.kind == Item::Kind::input ? "IN" : "OUT", r.withTop(c.y + 12.0f).withHeight(14.0f), juce::Justification::centred);
@@ -308,12 +308,16 @@ void ChainStrip::paint(juce::Graphics& g)
             case Item::Kind::addPre:
             case Item::Kind::addPost:
             {
-                const auto circle = r.withSizeKeepingCentre(26.0f, 26.0f);
-                g.setColour(theme.raised);
-                g.fillEllipse(circle);
+                // A round rubber push button in a chrome bezel, a pink plus moulded into its cap.
+                const auto centre = r.getCentre();
+                ui::drawPushButton(g, centre, 13.0f);
+                juce::Path plus;
+                plus.addRoundedRectangle(centre.x - 5.0f, centre.y - 1.0f, 10.0f, 2.0f, 1.0f);
+                plus.addRoundedRectangle(centre.x - 1.0f, centre.y - 5.0f, 2.0f, 10.0f, 1.0f);
+                g.setColour(theme.accent.withAlpha(0.25f));
+                g.strokePath(plus, juce::PathStrokeType(2.5f));
                 g.setColour(theme.accentText);
-                g.setFont(ui::font(20.0f, ui::Weight::medium));
-                g.drawText("+", circle.translated(0.0f, -1.0f), juce::Justification::centred);
+                g.fillPath(plus);
                 break;
             }
         }

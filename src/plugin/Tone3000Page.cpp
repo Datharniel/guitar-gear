@@ -86,12 +86,12 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
 
     list.setModel(this);
     list.setRowHeight(rowHeight);
-    list.setColour(juce::ListBox::backgroundColourId, colours::surface());
+    list.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); // paint() mills a pocket for it
 
     description.setMultiLine(true, true);
     description.setReadOnly(true);
     description.setScrollbarsShown(true);
-    description.setColour(juce::TextEditor::backgroundColourId, colours::surface());
+    description.setColour(juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack); // on the floor of the detail tray
     description.setColour(juce::TextEditor::textColourId, colours::dimText());
     description.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
 
@@ -507,7 +507,6 @@ void Tone3000Page::paintListBoxItem(int row, juce::Graphics& g, int width, int h
 
     const auto& tone = tones.getReference(row);
     const auto& theme = ui::currentTheme();
-    g.fillAll(colours::surface());
 
     // Each tone on its own card; the selected one lit, with a pink edge.
     const auto card = juce::Rectangle<float>(4.0f, 3.0f, (float) width - 8.0f, (float) height - 6.0f);
@@ -845,12 +844,12 @@ void Tone3000Page::paint(juce::Graphics& g)
     g.setFont(uiFont(12.5f));
     g.drawText("Powered by TONE3000", website.getBounds().translated(-136, 0).withWidth(130), juce::Justification::centredRight);
 
-    // Detail panel
+    // The list and the detail panel each sit in a tray milled into the panel.
+    if (list.isVisible())
+        ui::drawRecess(g, list.getBounds().toFloat().expanded(1.0f), 8.0f);
+
     const auto detailArea = getLocalBounds().reduced(14).withTrimmedTop(96).withTrimmedLeft(560);
-    g.setColour(colours::raised());
-    g.fillRoundedRectangle(detailArea.toFloat(), 8.0f);
-    g.setColour(juce::Colour(0xffff2e93).withAlpha(0.15f));
-    g.drawRoundedRectangle(detailArea.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    ui::drawRecess(g, detailArea.toFloat(), 8.0f);
 
     auto inner = detailArea.reduced(14);
     auto top = inner.removeFromTop(imageSize);

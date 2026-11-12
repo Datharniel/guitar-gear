@@ -244,34 +244,38 @@ public:
     {
         const auto& machine = owner.processor.getDrumMachine();
         const auto now = juce::Time::getMillisecondCounter();
-        bool changed = false;
         const int step = machine.getPart() == owner.shownPart ? machine.getStep() : -1;
 
+        // The playhead: only the column it left and the one it reached.
         if (step != shownStep)
         {
+            repaintStep(shownStep);
             shownStep = step;
-            changed = true;
+            repaintStep(shownStep);
         }
 
-        for (int v = 0; v < numDrumVoices; ++v)
+        // The hit lights: only that lane's name.
+        for (int row = 0; row < numDrumVoices; ++row)
         {
+            const auto v = (size_t) laneOrder[(size_t) row];
             const int hits = machine.getHitCount((DrumVoice) v);
+            bool changed = false;
 
-            if (hits != lastHits[(size_t) v])
+            if (hits != lastHits[v])
             {
-                lastHits[(size_t) v] = hits;
-                flashUntil[(size_t) v] = now + 90;
+                lastHits[v] = hits;
+                changed = flashUntil[v] == 0;
+                flashUntil[v] = now + 90;
+            }
+            else if (flashUntil[v] != 0 && now > flashUntil[v])
+            {
+                flashUntil[v] = 0;
                 changed = true;
             }
-            else if (flashUntil[(size_t) v] != 0 && now > flashUntil[(size_t) v])
-            {
-                flashUntil[(size_t) v] = 0;
-                changed = true;
-            }
+
+            if (changed)
+                repaint(laneArea(row).withWidth(labelWidth).toNearestInt());
         }
-
-        if (changed)
-            repaint();
     }
 
     void paint(juce::Graphics& g) override
@@ -279,20 +283,19 @@ public:
         const auto& p = owner.processor.getDrums().getCurrent().pattern;
         const int numSteps = p.numSteps();
         const auto area = getLocalBounds().toFloat();
+        const auto shown = [&g](juce::Rectangle<float> r) { return g.clipRegionIntersects(r.expanded(5.0f).toNearestInt()); };
 
-        // The recessed well the pads sit in.
-        g.setColour(juce::Colour(0xff09080b));
-        g.fillRoundedRectangle(area, 10.0f);
-        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.7f), 0.0f, area.getY(), juce::Colours::transparentBlack, 0.0f,
-                                               area.getY() + 14.0f, false));
-        g.fillRoundedRectangle(area, 10.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.07f));
-        g.drawLine(area.getX() + 10.0f, area.getBottom() - 0.5f, area.getRight() - 10.0f, area.getBottom() - 0.5f, 1.0f);
+        // The well the pads sit in, milled into the body.
+        ui::drawRecess(g, area, 10.0f, true);
 
         // Beat numbers and the step LEDs along the top.
         for (int s = 0; s < numSteps; ++s)
         {
             const auto column = padColumn(s, p);
+
+            if (! shown(column.withHeight(ledRowHeight + 4.0f)))
+                continue;
+
             const bool beatStart = s % p.stepsPerBeat == 0;
             const float ledY = area.getY() + ledRowHeight * 0.5f + 3.0f;
 
@@ -305,7 +308,23 @@ public:
             }
 
             const bool lit = s == shownStep;
-            ui::drawJewelLed(g, { column.getCentreX(), ledY + 3.0f }, 3.0f, lit, beatStart ? amber : pink);
+            ui::drawJewelLed(g, { column.getCentreX(), ledY + 3.0f }, 3.2f, lit, beatStart ? amber : pink);
+        }
+
+        // The name plate down the left: dark brushed metal standing in the well, a groove between lanes.
+        const auto plate = juce::Rectangle<float>(7.0f, laneArea(0).getY() + 1.0f, labelWidth - 17.0f, laneArea(numDrumVoices - 1).getBottom() - laneArea(0).getY() - 2.0f);
+
+        if (shown(plate))
+        {
+            ui::drawCastShadow(g, plate, 5.0f, 3.0f, 0.9f);
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2b292f), plate.getX(), plate.getY(), juce::Colour(0xff17161a), plate.getX(), plate.getBottom(), false));
+            g.fillRoundedRectangle(plate, 5.0f);
+            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.05f), plate.getX(), 0.0f, juce::Colours::transparentWhite, plate.getRight(), 0.0f, false));
+            g.fillRoundedRectangle(plate, 5.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.13f));
+            g.drawLine(plate.getX() + 5.0f, plate.getY() + 1.0f, plate.getRight() - 5.0f, plate.getY() + 1.0f, 1.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.85f));
+            g.drawRoundedRectangle(plate, 5.0f, 1.0f);
         }
 
         // Lanes.
@@ -315,17 +334,30 @@ public:
             const auto rowArea = laneArea(row);
 
             // The name, with a light that flashes on every hit.
-            const auto label = rowArea.withWidth(labelWidth).reduced(8.0f, 3.0f);
-            const bool flashing = flashUntil[(size_t) voice] != 0;
-            ui::drawJewelLed(g, { label.getX() + 8.0f, label.getCentreY() }, 3.5f, flashing, pink);
-            g.setFont(ui::font(12.5f, ui::Weight::semibold, 0.06f));
-            g.setColour(juce::Colours::black.withAlpha(0.7f));
-            g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(20.0f).translated(0.0f, 1.0f), juce::Justification::centredLeft);
-            g.setColour(flashing ? juce::Colours::white : juce::Colour(0xffd9d6de));
-            g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(20.0f), juce::Justification::centredLeft);
+            if (shown(rowArea.withWidth(labelWidth)))
+            {
+                const auto label = rowArea.withWidth(labelWidth).reduced(8.0f, 3.0f);
+                const bool flashing = flashUntil[(size_t) voice] != 0;
+
+                if (row > 0)
+                {
+                    g.setColour(juce::Colours::black.withAlpha(0.55f));
+                    g.fillRect(plate.getX() + 6.0f, rowArea.getY() - 0.5f, plate.getWidth() - 12.0f, 1.0f);
+                    g.setColour(juce::Colours::white.withAlpha(0.06f));
+                    g.fillRect(plate.getX() + 6.0f, rowArea.getY() + 0.5f, plate.getWidth() - 12.0f, 1.0f);
+                }
+
+                ui::drawJewelLed(g, { label.getX() + 10.0f, label.getCentreY() }, 3.5f, flashing, pink);
+                g.setFont(ui::font(12.5f, ui::Weight::semibold, 0.06f));
+                g.setColour(juce::Colours::black.withAlpha(0.7f));
+                g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(22.0f).translated(0.0f, 1.0f), juce::Justification::centredLeft);
+                g.setColour(flashing ? juce::Colours::white : juce::Colour(0xffd9d6de));
+                g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(22.0f), juce::Justification::centredLeft);
+            }
 
             for (int s = 0; s < numSteps; ++s)
-                drawPad(g, padArea(row, s, p), p.at(owner.shownPart, voice, s), s % p.stepsPerBeat == 0, s == shownStep);
+                if (const auto pad = padArea(row, s, p); shown(pad))
+                    drawPad(g, pad, p.at(owner.shownPart, voice, s), s % p.stepsPerBeat == 0, s == shownStep);
         }
     }
 
@@ -442,67 +474,107 @@ private:
         return -1;
     }
 
-    /** A rubber step pad: dark when empty (lighter on the beat), lit pink by how hard it is hit. */
+    /** Repaints the pads and the LED of one step (and the glow round them). */
+    void repaintStep(int s)
+    {
+        const auto& p = owner.processor.getDrums().getCurrent().pattern;
+
+        if (s >= 0 && s < p.numSteps())
+            repaint(padColumn(s, p).expanded(5.0f, 0.0f).toNearestInt());
+    }
+
+    /**
+        A silicone step pad standing out of its hole in the panel: the dark gap round it, its side wall
+        under the top face, a matte top lit from above. The LED under it shines through the rubber, hot
+        in the middle and deeper pink towards the thicker edges, brighter the harder the hit; its light
+        leaks out of the gap. Empty pads are dark (lighter on the beat); the step playing glows faintly.
+    */
     static void drawPad(juce::Graphics& g, juce::Rectangle<float> r, DrumHit hit, bool beatStart, bool playing)
     {
         const float corner = std::min(6.0f, r.getWidth() * 0.25f);
-
-        // Shadow under the pad.
-        g.setColour(juce::Colours::black.withAlpha(0.8f));
-        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), corner);
+        const auto face = r.withTrimmedBottom(2.5f);
 
         if (hit == DrumHit::off)
         {
-            // The step playing: the pad's LED glows faintly through the rubber.
-            auto top = beatStart ? juce::Colour(0xff34313a) : juce::Colour(0xff2a2730);
-            auto bottom = beatStart ? juce::Colour(0xff1d1b21) : juce::Colour(0xff17151a);
+            if (playing)
+            {
+                g.setColour(pink.withAlpha(0.3f));
+                g.fillRoundedRectangle(r.expanded(1.6f), corner + 1.6f);
+            }
+
+            g.setColour(juce::Colours::black);
+            g.fillRoundedRectangle(r.expanded(0.6f), corner + 0.6f);
+
+            auto top = beatStart ? juce::Colour(0xff3b3841) : juce::Colour(0xff2e2b34);
+            auto bottom = beatStart ? juce::Colour(0xff25232a) : juce::Colour(0xff1c1a20);
 
             if (playing)
             {
-                top = top.interpolatedWith(pink, 0.16f);
-                bottom = bottom.interpolatedWith(pink, 0.08f);
+                top = top.interpolatedWith(pink, 0.2f);
+                bottom = bottom.interpolatedWith(pink, 0.12f);
             }
 
-            g.setGradientFill(juce::ColourGradient(top, r.getX(), r.getY(), bottom, r.getX(), r.getBottom(), false));
-            g.fillRoundedRectangle(r, corner);
-            g.setColour(juce::Colours::white.withAlpha(playing ? 0.16f : 0.08f));
-            g.drawLine(r.getX() + corner, r.getY() + 1.0f, r.getRight() - corner, r.getY() + 1.0f, 1.0f);
-            g.setColour(playing ? pink.withAlpha(0.35f) : juce::Colours::black.withAlpha(0.9f));
-            g.drawRoundedRectangle(r, corner, 1.0f);
+            g.setColour(bottom.darker(0.9f));
+            g.fillRoundedRectangle(r, corner); // the wall
+            g.setGradientFill(juce::ColourGradient(top, face.getX(), face.getY(), bottom, face.getX(), face.getBottom(), false));
+            g.fillRoundedRectangle(face, corner);
+
+            // Matte rubber: a soft light along the top edge, the face rolling off into shade at the bottom.
+            g.setColour(juce::Colours::white.withAlpha(playing ? 0.2f : 0.11f));
+            g.drawLine(face.getX() + corner, face.getY() + 1.0f, face.getRight() - corner, face.getY() + 1.0f, 1.0f);
+            g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, face.getX(), face.getBottom() - face.getHeight() * 0.35f,
+                                                   juce::Colours::black.withAlpha(0.3f), face.getX(), face.getBottom(), false));
+            g.fillRoundedRectangle(face, corner);
+            g.setColour(juce::Colours::black.withAlpha(0.55f));
+            g.drawRoundedRectangle(face, corner, 0.8f);
             return;
         }
 
-        // Lit: the LED under the rubber shines through, brighter for harder hits.
-        const float strength = hit == DrumHit::accent ? 1.0f : hit == DrumHit::normal ? 0.72f : 0.36f;
-        const auto core = (hit == DrumHit::accent ? juce::Colour(0xffff4fa6) : pink).withMultipliedBrightness(0.45f + 0.55f * strength);
+        const float strength = hit == DrumHit::accent ? 1.0f : hit == DrumHit::normal ? 0.7f : 0.3f;
+        const float boost = playing ? 0.25f : 0.0f;
 
-        if (hit != DrumHit::ghost)
-        {
-            g.setColour(pink.withAlpha(0.22f * strength + (playing ? 0.15f : 0.0f)));
-            g.fillRoundedRectangle(r.expanded(3.0f), corner + 3.0f); // glow around it
-        }
+        // Light leaking out of the gap and onto the well round the pad.
+        g.setColour(pink.withAlpha(juce::jlimit(0.0f, 1.0f, 0.16f * strength + boost * 0.5f)));
+        g.fillRoundedRectangle(r.expanded(4.0f), corner + 4.0f);
+        g.setColour(pink.withAlpha(juce::jlimit(0.0f, 1.0f, 0.45f * strength + boost)));
+        g.fillRoundedRectangle(r.expanded(1.4f), corner + 1.4f);
 
-        g.setGradientFill(juce::ColourGradient(core.brighter(0.35f + (playing ? 0.4f : 0.0f)), r.getCentreX(), r.getY() + r.getHeight() * 0.35f,
-                                               core.darker(0.5f), r.getCentreX(), r.getBottom() + r.getHeight() * 0.3f, true));
-        g.fillRoundedRectangle(r, corner);
+        // The LED through the rubber: hot in the middle, deeper towards the edges.
+        const auto hot = (hit == DrumHit::accent ? juce::Colour(0xffffd9ea) : hit == DrumHit::normal ? juce::Colour(0xffff86c2) : juce::Colour(0xffa83273))
+                             .brighter(boost);
+        const auto body = hit == DrumHit::accent ? juce::Colour(0xffff4fa6) : hit == DrumHit::normal ? pink : juce::Colour(0xff7a1f52);
+        const auto edge = hit == DrumHit::accent ? juce::Colour(0xffc41a70) : hit == DrumHit::normal ? juce::Colour(0xffa3155c) : juce::Colour(0xff451230);
 
-        // Specular light along the top of the rubber, and the outline.
-        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.35f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getX(),
-                                               r.getY() + r.getHeight() * 0.45f, false));
-        g.fillRoundedRectangle(r.reduced(1.5f).withHeight(r.getHeight() * 0.45f), corner - 1.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.6f));
-        g.drawRoundedRectangle(r, corner, 1.0f);
+        g.setColour(edge.darker(0.8f));
+        g.fillRoundedRectangle(r, corner); // the wall, lit from inside
+        juce::ColourGradient glow(hot, face.getCentreX(), face.getCentreY(), edge, face.getCentreX() + std::max(face.getWidth(), face.getHeight()) * 0.62f,
+                                  face.getCentreY(), true);
+        glow.addColour(0.45, body);
+        g.setGradientFill(glow);
+        g.fillRoundedRectangle(face, corner);
 
+        // The rubber's own surface: a soft light along the top edge, shade at the bottom.
+        g.setColour(juce::Colours::white.withAlpha(0.32f));
+        g.drawLine(face.getX() + corner, face.getY() + 1.0f, face.getRight() - corner, face.getY() + 1.0f, 1.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, face.getX(), face.getBottom() - face.getHeight() * 0.3f,
+                                               juce::Colours::black.withAlpha(0.22f), face.getX(), face.getBottom(), false));
+        g.fillRoundedRectangle(face, corner);
+        g.setColour(edge.darker(1.2f).withAlpha(0.8f));
+        g.drawRoundedRectangle(face, corner, 0.8f);
+
+        // The marks moulded into the pad: a dot for a ghost note, a bar for an accent.
         if (hit == DrumHit::ghost)
         {
-            g.setColour(juce::Colours::white.withAlpha(0.55f));
-            g.fillEllipse(r.getCentreX() - 2.5f, r.getCentreY() - 2.5f, 5.0f, 5.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.6f));
+            g.fillEllipse(face.getCentreX() - 2.5f, face.getCentreY() - 2.5f, 5.0f, 5.0f);
         }
         else if (hit == DrumHit::accent)
         {
-            g.setColour(juce::Colours::white.withAlpha(0.85f));
-            const float w = std::min(14.0f, r.getWidth() * 0.5f);
-            g.fillRoundedRectangle(r.getCentreX() - w * 0.5f, r.getBottom() - 6.0f, w, 2.5f, 1.2f); // a bar: accent
+            const float w = std::min(14.0f, face.getWidth() * 0.5f);
+            g.setColour(juce::Colour(0xff7a0f45).withAlpha(0.55f));
+            g.fillRoundedRectangle(face.getCentreX() - w * 0.5f, face.getBottom() - 6.5f, w, 2.5f, 1.2f);
+            g.setColour(juce::Colours::white.withAlpha(0.95f));
+            g.fillRoundedRectangle(face.getCentreX() - w * 0.5f, face.getBottom() - 7.0f, w, 2.5f, 1.2f); // a bar: accent
         }
     }
 
@@ -861,58 +933,91 @@ void DrumsPage::saveAs()
 }
 
 //==============================================================================
-void DrumsPage::paint(juce::Graphics& g)
+void DrumsPage::paintBody(juce::Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat();
+    const auto area = getLocalBounds().toFloat().withTrimmedBottom(7.0f).withTrimmedRight(3.0f); // room for its shadow
+    constexpr float corner = 16.0f;
 
-    // The body: dark anodised metal with fine brushing (cached), a lit top edge and a leopard trim.
-    if (bodyCache.getWidth() != getWidth() || bodyCache.getHeight() != getHeight())
-    {
-        bodyCache = juce::Image(juce::Image::ARGB, juce::jmax(1, getWidth()), juce::jmax(1, getHeight()), true);
-        juce::Graphics c(bodyCache);
-        const auto body = area.reduced(1.0f);
-        c.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a282e), 0.0f, body.getY(), juce::Colour(0xff121115), 0.0f, body.getBottom(), false));
-        c.fillRoundedRectangle(body, 16.0f);
-
-        juce::Random random(0x5eed);
-        c.reduceClipRegion(body.toNearestInt());
-
-        for (float y = body.getY() + 2.0f; y < body.getBottom(); y += 1.0f)
-        {
-            c.setColour(juce::Colours::white.withAlpha(0.006f + 0.014f * random.nextFloat()));
-            c.fillRect(body.getX(), y, body.getWidth(), 1.0f);
-        }
-    }
-
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillRoundedRectangle(area.translated(0.0f, 3.0f), 16.0f);
-    g.setOpacity(1.0f); // images are drawn with the last colour's opacity (the shadow's)
-    g.drawImageAt(bodyCache, 0, 0);
-    g.setColour(juce::Colours::white.withAlpha(0.12f));
-    g.drawLine(area.getX() + 16.0f, area.getY() + 1.5f, area.getRight() - 16.0f, area.getY() + 1.5f, 1.0f);
-    g.setColour(juce::Colours::black);
-    g.drawRoundedRectangle(area.reduced(0.5f), 16.0f, 1.0f);
+    // The body stands on the chassis: dark anodised metal with fine brushing, its edge chamfered (lit
+    // along the top and left, dark along the bottom and right).
+    ui::drawCastShadow(g, area, corner, 6.0f, 1.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2c2a30), 0.0f, area.getY(), juce::Colour(0xff121115), 0.0f, area.getBottom(), false));
+    g.fillRoundedRectangle(area, corner);
 
     {
         juce::Graphics::ScopedSaveState state(g);
-        const auto trim = juce::Rectangle<float>(area.getX() + 16.0f, area.getY() + 5.0f, area.getWidth() - 32.0f, 5.0f);
-        g.reduceClipRegion(trim.toNearestInt());
-        ui::drawLeopard(g, trim, ui::LeopardVariant::classic, ui::Theme::dark(), 41, 0.3f);
+        juce::Path clip;
+        clip.addRoundedRectangle(area, corner);
+        g.reduceClipRegion(clip);
+        juce::Random random(0x5eed);
+
+        for (float y = area.getY() + 2.0f; y < area.getBottom(); y += 1.0f)
+        {
+            for (int streak = 0; streak < 2; ++streak)
+            {
+                const float length = area.getWidth() * (0.25f + 0.75f * random.nextFloat());
+                const float x = area.getX() + random.nextFloat() * area.getWidth() - length * 0.3f;
+                g.setColour(streak == 0 ? juce::Colours::white.withAlpha(0.006f + 0.016f * random.nextFloat())
+                                        : juce::Colours::black.withAlpha(0.03f + 0.07f * random.nextFloat()));
+                g.fillRect(x, y, length, 1.0f);
+            }
+        }
+
+        // The sheen of brushed metal: the light stretched into a broad vertical band.
+        juce::ColourGradient sheen(juce::Colours::transparentWhite, area.getX(), 0.0f, juce::Colours::transparentWhite, area.getRight(), 0.0f, false);
+        sheen.addColour(0.26, juce::Colours::white.withAlpha(0.05f));
+        sheen.addColour(0.55, juce::Colours::transparentWhite);
+        sheen.addColour(0.88, juce::Colours::black.withAlpha(0.07f));
+        g.setGradientFill(sheen);
+        g.fillRect(area);
+
+        // The leopard inlay along the top, under lacquer, with a chrome bead and its shadow under it.
+        const auto trim = juce::Rectangle<float>(area.getX(), area.getY() + 1.0f, area.getWidth(), 9.0f);
+        {
+            juce::Graphics::ScopedSaveState inlay(g);
+            g.reduceClipRegion(trim.toNearestInt());
+            ui::drawLeopard(g, trim, ui::LeopardVariant::classic, ui::Theme::dark(), 41, 0.34f);
+        }
+
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.4f), 0.0f, trim.getY(), juce::Colours::white.withAlpha(0.0f), 0.0f, trim.getY() + 5.0f, false));
+        g.fillRect(trim.withHeight(5.0f));
+        g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, 0.0f, trim.getCentreY(), juce::Colours::black.withAlpha(0.4f), 0.0f, trim.getBottom(), false));
+        g.fillRect(trim.withTop(trim.getCentreY()));
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff4f4f8), 0.0f, trim.getBottom() - 0.5f, juce::Colour(0xff3c3c44), 0.0f, trim.getBottom() + 1.5f, false));
+        g.fillRect(area.getX(), trim.getBottom() - 0.5f, area.getWidth(), 2.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a282e).withAlpha(0.0f), 0.0f, trim.getBottom() + 9.0f, juce::Colours::black.withAlpha(0.7f), 0.0f,
+                                               trim.getBottom() + 1.5f, false));
+        g.fillRect(area.getX(), trim.getBottom() + 1.5f, area.getWidth(), 7.5f);
     }
 
-    for (const auto& corner : { juce::Point<float>(14.0f, 22.0f), juce::Point<float>(area.getRight() - 14.0f, 22.0f),
-                                juce::Point<float>(14.0f, area.getBottom() - 14.0f), juce::Point<float>(area.getRight() - 14.0f, area.getBottom() - 14.0f) })
-        ui::drawScrew(g, corner, 5.0f, (juce::uint32) (corner.x * 7.0f + corner.y));
+    {
+        juce::ColourGradient chamfer(juce::Colours::white.withAlpha(0.22f), area.getX(), area.getY(), juce::Colours::black.withAlpha(0.6f),
+                                     area.getX() + area.getHeight() * 0.35f, area.getBottom(), false);
+        chamfer.addColour(0.1, juce::Colours::white.withAlpha(0.06f));
+        chamfer.addColour(0.8, juce::Colours::black.withAlpha(0.25f));
+        g.setGradientFill(chamfer);
+        g.drawRoundedRectangle(area.reduced(1.25f), corner - 1.0f, 1.5f);
+        g.setColour(juce::Colours::black);
+        g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+    }
 
-    // The name plate.
-    const auto plate = juce::Rectangle<float>(30.0f, 22.0f, 200.0f, 96.0f);
-    ui::drawSigil(g, { plate.getX() + 26.0f, plate.getCentreY() - 2.0f }, 22.0f, pink.withAlpha(0.6f));
-    g.setFont(ui::font(23.0f, ui::Weight::bold, 0.04f));
-    g.setColour(juce::Colours::black.withAlpha(0.7f));
-    g.drawText("Purrcussion", plate.withTrimmedLeft(56.0f).withTrimmedBottom(36.0f).translated(0.0f, 1.0f), juce::Justification::bottomLeft);
-    g.setColour(pink);
-    g.drawText("Purrcussion", plate.withTrimmedLeft(56.0f).withTrimmedBottom(36.0f), juce::Justification::bottomLeft);
-    engrave(g, "DRUM MACHINE", plate.withTrimmedLeft(57.0f).withTrimmedTop(62.0f).withHeight(14.0f), juce::Justification::centredLeft, 10.0f);
+    for (const auto& screw : { juce::Point<float>(15.0f, 26.0f), juce::Point<float>(area.getRight() - 15.0f, 26.0f),
+                               juce::Point<float>(15.0f, area.getBottom() - 15.0f), juce::Point<float>(area.getRight() - 15.0f, area.getBottom() - 15.0f) })
+        ui::drawScrew(g, screw, 5.0f, (juce::uint32) (screw.x * 7.0f + screw.y));
+
+    // The name plate: brushed rose gold, like the amp's faceplate, with our sigil and the name in dark ink.
+    const auto plate = juce::Rectangle<float>(34.0f, 38.0f, 192.0f, 70.0f);
+    ui::drawRoseGoldPlate(g, plate, 29u);
+    ui::drawSigil(g, { plate.getX() + 36.0f, plate.getCentreY() }, 21.0f, ui::plateInk().withAlpha(0.85f));
+    const auto nameArea = plate.withTrimmedLeft(64.0f).withTrimmedRight(8.0f);
+    g.setFont(ui::font(19.0f, ui::Weight::bold, 0.03f));
+    g.setColour(juce::Colours::white.withAlpha(0.35f)); // stamped: light on the lower edge of the letters
+    g.drawText("Purrcussion", nameArea.withTrimmedBottom(31.0f).translated(0.0f, 1.0f), juce::Justification::bottomLeft);
+    g.setColour(ui::plateInk());
+    g.drawText("Purrcussion", nameArea.withTrimmedBottom(31.0f), juce::Justification::bottomLeft);
+    g.setFont(ui::font(9.0f, ui::Weight::bold, 0.2f));
+    g.setColour(ui::plateInk().withAlpha(0.8f));
+    g.drawText("DRUM MACHINE", nameArea.withTrimmedTop(42.0f).withHeight(12.0f).translated(1.0f, 0.0f), juce::Justification::centredLeft);
 
     // Engraved labels over the controls.
     const auto labelAbove = [&g](juce::Component& c, const juce::String& text, float width = 0.0f)
@@ -927,9 +1032,31 @@ void DrumsPage::paint(juce::Graphics& g)
     labelAbove(grooveBar, "EDIT", 200.0f);
     labelAbove(saveKey, "STORE", 200.0f);
 
-    // The swing knob's name and value (the level knob draws its own).
     const auto sw = swing.getBounds().toFloat();
     engrave(g, "SWING", sw.withY(sw.getY() - 17.0f).withHeight(14.0f), juce::Justification::centred);
+}
+
+void DrumsPage::paint(juce::Graphics& g)
+{
+    // The body is drawn once, at the pixel scale it is shown at, and kept.
+    const auto area = getLocalBounds().toFloat();
+    const float scale = juce::jlimit(1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const int width = juce::jmax(1, juce::roundToInt(area.getWidth() * scale)), height = juce::jmax(1, juce::roundToInt(area.getHeight() * scale));
+
+    if (bodyCache.getWidth() != width || bodyCache.getHeight() != height || std::abs(scale - bodyScale) > 0.001f)
+    {
+        bodyCache = juce::Image(juce::Image::ARGB, width, height, true);
+        bodyScale = scale;
+        juce::Graphics cache(bodyCache);
+        cache.addTransform(juce::AffineTransform::scale((float) width / area.getWidth(), (float) height / area.getHeight()));
+        paintBody(cache);
+    }
+
+    g.setOpacity(1.0f); // images are drawn with the last colour's opacity
+    g.drawImage(bodyCache, area);
+
+    // The swing knob's value (the level knob draws its own).
+    const auto sw = swing.getBounds().toFloat();
     const auto& p = processor.getDrums().getCurrent().pattern;
     g.setFont(ui::font(11.5f, ui::Weight::semibold));
     g.setColour(swingApplies(p) ? juce::Colours::white : juce::Colour(0xff6c6873));

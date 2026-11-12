@@ -9,11 +9,30 @@
 #include "ui/Painters.h"
 #include "ui/Theme.h"
 
+#include <array>
+
 namespace dsg
 {
 
+namespace
+{
+/** The level each LED of the meter lights above, bottom to top (finer near the top, where it matters). */
+constexpr std::array<float, 12> meterSteps { -54.0f, -48.0f, -42.0f, -36.0f, -30.0f, -24.0f, -18.0f, -12.0f, -9.0f, -6.0f, -3.0f, -1.0f };
+
+int segmentsAbove(float db)
+{
+    int count = 0;
+
+    for (const float step : meterSteps)
+        count += db > step ? 1 : 0;
+
+    return count;
+}
+} // namespace
+
 void VerticalMeter::push(float linearPeak)
 {
+    const int litBefore = segmentsAbove(shownDb), heldBefore = segmentsAbove(heldDb);
     const float db = juce::Decibels::gainToDecibels(linearPeak, -100.0f);
     shownDb = std::max(db, shownDb - 0.7f);
 
@@ -27,27 +46,41 @@ void VerticalMeter::push(float linearPeak)
         heldDb = shownDb;
     }
 
-    repaint();
+    // Only when an LED changes (the level itself moves all the time).
+    if (segmentsAbove(shownDb) != litBefore || segmentsAbove(heldDb) != heldBefore)
+        repaint();
 }
 
 void VerticalMeter::paint(juce::Graphics& g)
 {
-    const auto& theme = ui::currentTheme();
+    // A ladder of LEDs in the slot the header mills for it: pink, amber from -12 dB, red for the last
+    // decibel. Unlit LEDs stay visible, dark; the peak holds on its own LED.
     const auto area = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xff050506));
-    g.fillRoundedRectangle(area, 2.5f);
-    g.setColour(juce::Colours::white.withAlpha(0.08f));
-    g.drawRoundedRectangle(area.expanded(0.5f), 3.0f, 1.0f);
+    const float pitch = area.getHeight() / (float) meterSteps.size();
+    const int lit = segmentsAbove(shownDb);
+    const int held = heldDb > meterSteps.front() ? segmentsAbove(heldDb) - 1 : -1;
 
-    const auto proportion = [](float db) { return juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f); };
-    const float h = area.getHeight() * proportion(shownDb);
-    g.setColour(shownDb > -1.0f ? theme.bad : shownDb > -12.0f ? theme.warning : theme.accent);
-    g.fillRoundedRectangle(area.withTop(area.getBottom() - h), 2.5f);
-
-    if (heldDb > -60.0f)
+    for (int i = 0; i < (int) meterSteps.size(); ++i)
     {
-        g.setColour(juce::Colours::white);
-        g.fillRect(area.getX(), area.getBottom() - area.getHeight() * proportion(heldDb), area.getWidth(), 1.5f);
+        const auto led = juce::Rectangle<float>(area.getX() + 1.0f, area.getBottom() - (float) (i + 1) * pitch + 0.5f, area.getWidth() - 2.0f, pitch - 1.0f);
+        const auto colour = meterSteps[(size_t) i] >= -1.0f ? juce::Colour(0xffff4d4d) : meterSteps[(size_t) i] >= -12.0f ? juce::Colour(0xffffc23d) : juce::Colour(0xffff2e93);
+
+        if (i < lit || i == held)
+        {
+            g.setColour(colour.withAlpha(0.3f));
+            g.fillRoundedRectangle(led.expanded(1.0f), 1.5f); // its light on the slot's walls
+            g.setColour(colour);
+            g.fillRoundedRectangle(led, 1.0f);
+            g.setColour(juce::Colours::white.withAlpha(i == held ? 0.7f : 0.4f)); // the hot die in the middle
+            g.fillRect(led.getX() + 1.0f, led.getCentreY() - 0.5f, led.getWidth() - 2.0f, 1.0f);
+        }
+        else
+        {
+            g.setColour(juce::Colour(0xff0e0b0d).interpolatedWith(colour, 0.16f));
+            g.fillRoundedRectangle(led, 1.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.06f));
+            g.fillRect(led.getX() + 1.0f, led.getY() + 0.3f, led.getWidth() - 2.0f, 0.6f);
+        }
     }
 }
 
@@ -417,14 +450,132 @@ void HeaderBar::update()
     const bool showFault = juce::Time::getMillisecondCounter() < faultUntil;
     const double rate = processor.getSampleRate();
     const auto text = "CPU " + juce::String(processor.getCpuLoad() * 100.0, 1) + "%\n"
-                    + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz  |  latency " + juce::String(processor.getLatencySamples()) : juce::String());
+                    + (rate > 0.0 ? juce::String(rate / 1000.0, 1) + " kHz\nlatency " + juce::String(processor.getLatencySamples()) : juce::String());
 
     if (text != status || showFault != fault)
     {
         status = text;
         fault = showFault;
-        repaint();
+        repaint(statusScreen().toNearestInt());
     }
+}
+
+juce::Rectangle<float> HeaderBar::statusScreen() const
+{
+    return { (float) getWidth() - 108.0f, 27.0f, 90.0f, 46.0f };
+}
+
+void HeaderBar::paintPanel(juce::Graphics& g) const
+{
+    const auto& theme = ui::currentTheme();
+    const auto area = getLocalBounds().toFloat();
+    const juce::Colour pink(0xffff2e93);
+    constexpr float strip = 8.0f; // the leopard inlay along the top edge
+
+    // A rack panel: dark anodised aluminium (in both themes), brushed along its length.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff242328), 0.0f, area.getY(), juce::Colour(0xff0d0c0f), 0.0f, area.getBottom(), false));
+    g.fillRect(area);
+    juce::Random random(41);
+
+    for (float y = strip; y < area.getBottom(); y += 1.0f)
+    {
+        for (int streak = 0; streak < 2; ++streak)
+        {
+            const float length = area.getWidth() * (0.25f + 0.75f * random.nextFloat());
+            const float x = random.nextFloat() * area.getWidth() - length * 0.3f;
+            g.setColour(streak == 0 ? juce::Colours::white.withAlpha(0.006f + 0.018f * random.nextFloat())
+                                    : juce::Colours::black.withAlpha(0.04f + 0.08f * random.nextFloat()));
+            g.fillRect(x, y, length, 1.0f);
+        }
+    }
+
+    // The sheen of brushed metal: the light stretched into broad vertical bands.
+    {
+        juce::ColourGradient sheen(juce::Colours::transparentWhite, 0.0f, 0.0f, juce::Colours::transparentWhite, area.getRight(), 0.0f, false);
+        sheen.addColour(0.2, juce::Colours::white.withAlpha(0.05f));
+        sheen.addColour(0.45, juce::Colours::transparentWhite);
+        sheen.addColour(0.7, juce::Colours::white.withAlpha(0.028f));
+        sheen.addColour(0.9, juce::Colours::black.withAlpha(0.08f));
+        g.setGradientFill(sheen);
+        g.fillRect(area);
+    }
+
+    // The lower edge: a light chamfer, then the gap under the panel.
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
+    g.fillRect(area.getX(), area.getBottom() - 3.0f, area.getWidth(), 1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.9f));
+    g.fillRect(area.getX(), area.getBottom() - 2.0f, area.getWidth(), 2.0f);
+
+    // The leopard inlay (decoration only: never behind text or knobs), under lacquer: gloss along its top,
+    // rolling off into shade, a chrome bead under it and the bead's shadow on the panel.
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(area.withHeight(strip).toNearestInt());
+        ui::drawLeopard(g, area.withHeight(strip), ui::LeopardVariant::classic, theme, 23, 0.35f);
+    }
+
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.4f), 0.0f, 0.0f, juce::Colours::white.withAlpha(0.0f), 0.0f, strip * 0.55f, false));
+    g.fillRect(area.withHeight(strip * 0.55f));
+    g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, 0.0f, strip * 0.45f, juce::Colours::black.withAlpha(0.4f), 0.0f, strip, false));
+    g.fillRect(area.withTop(strip * 0.45f).withHeight(strip * 0.55f));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff4f4f8), 0.0f, strip - 0.5f, juce::Colour(0xff3c3c44), 0.0f, strip + 1.5f, false));
+    g.fillRect(area.getX(), strip - 0.5f, area.getWidth(), 2.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.6f), 0.0f, strip + 1.5f, juce::Colours::transparentBlack, 0.0f, strip + 9.0f, false));
+    g.fillRect(area.getX(), strip + 1.5f, area.getWidth(), 7.5f);
+
+    // The sigil, faint, behind the name.
+    ui::drawSigil(g, { 118.0f, area.getCentreY() + 4.0f }, 34.0f, pink.withAlpha(0.09f));
+
+    // Rack screws at the ends, each in a black cup washer.
+    juce::uint32 seed = 11;
+
+    for (const float x : { 8.0f, area.getRight() - 8.0f })
+        for (const float y : { area.getY() + 24.0f, area.getBottom() - 16.0f })
+        {
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a383f), x - 4.0f, y - 5.0f, juce::Colour(0xff09080a), x + 4.0f, y + 6.0f, false));
+            g.fillEllipse(x - 6.5f, y - 6.5f, 13.0f, 13.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.8f));
+            g.drawEllipse(x - 6.5f, y - 6.5f, 13.0f, 13.0f, 0.8f);
+            ui::drawScrew(g, { x, y }, 4.2f, seed += 53u);
+        }
+
+    // The name: enamel pink, lighter at the top, with its shadow on the metal; the line under it engraved.
+    auto logo = area.withTrimmedTop(strip).removeFromLeft(222.0f).reduced(18.0f, 0.0f);
+    const auto nameArea = logo.withTrimmedBottom(18.0f);
+    const auto name = juce::String::fromUTF8(identity::pluginName);
+    g.setFont(ui::font(25.0f, ui::Weight::bold, 0.02f));
+    g.setColour(juce::Colours::black.withAlpha(0.75f));
+    g.drawText(name, nameArea.translated(0.8f, 1.6f), juce::Justification::bottomLeft);
+    g.setColour(pink.withAlpha(0.1f));
+
+    for (const auto offset : { juce::Point<float>(-1.5f, 0.0f), juce::Point<float>(1.5f, 0.0f), juce::Point<float>(0.0f, -1.5f) })
+        g.drawText(name, nameArea.translated(offset.x, offset.y), juce::Justification::bottomLeft);
+
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff7dbd), 0.0f, nameArea.getBottom() - 26.0f, pink, 0.0f, nameArea.getBottom() - 6.0f, false));
+    g.drawText(name, nameArea, juce::Justification::bottomLeft);
+
+    const auto tagline = juce::String::fromUTF8("AMPS \xc2\xb7 PEDALS \xc2\xb7 SCENES");
+    const auto taglineArea = logo.withTrimmedTop(logo.getHeight() - 22.0f);
+    g.setFont(ui::font(11.0f, ui::Weight::medium, 0.14f));
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawText(tagline, taglineArea.translated(0.0f, -1.0f), juce::Justification::topLeft);
+    g.setColour(juce::Colour(0xff9a97a3));
+    g.drawText(tagline, taglineArea, juce::Justification::topLeft);
+
+    // Grooves between the groups: dark inside, light on the far edge.
+    for (const int x : { 222, 342, 530, 744, 1050, 1162 })
+    {
+        g.setColour(juce::Colours::black.withAlpha(0.65f));
+        g.fillRect((float) x - 1.0f, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.09f));
+        g.fillRect((float) x, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
+    }
+
+    // The slots the level meters sit in, and the status screen.
+    for (const auto* meter : { &inputMeter, &outputMeter })
+        ui::drawRecess(g, meter->getBounds().toFloat().expanded(2.5f, 3.0f), 3.0f, true);
+
+    ui::drawGlassScreen(g, statusScreen(), 5.0f);
 }
 
 void HeaderBar::paint(juce::Graphics& g)
@@ -432,62 +583,38 @@ void HeaderBar::paint(juce::Graphics& g)
     const auto& theme = ui::currentTheme();
     const auto area = getLocalBounds().toFloat();
 
-    // A rack panel: dark brushed metal (in both themes), a bevel and rack screws at the ends.
+    // The panel is drawn once, at the pixel scale it is shown at, and kept: the meters repaint over it
+    // many times a second, and the leopard and the brushing are not cheap.
+    const float scale = juce::jlimit(1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const int width = juce::jmax(1, juce::roundToInt(area.getWidth() * scale)), height = juce::jmax(1, juce::roundToInt(area.getHeight() * scale));
+
+    if (panel.getWidth() != width || panel.getHeight() != height || std::abs(scale - panelScale) > 0.001f || panelTheme != theme.name)
     {
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1f1e23), 0.0f, area.getY(), juce::Colour(0xff0c0b0e), 0.0f, area.getBottom(), false));
-        g.fillRect(area);
-        juce::Random random(41);
-
-        for (float y = area.getY() + 8.0f; y < area.getBottom(); y += 2.0f)
-        {
-            g.setColour(juce::Colours::white.withAlpha(0.008f + 0.016f * random.nextFloat()));
-            g.fillRect(area.getX(), y, area.getWidth(), 1.0f);
-        }
-
-        g.setColour(juce::Colours::black.withAlpha(0.8f));
-        g.fillRect(area.getX(), area.getBottom() - 2.0f, area.getWidth(), 2.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.06f));
-        g.fillRect(area.getX(), area.getBottom() - 3.0f, area.getWidth(), 1.0f);
-
-        // The sigil, faint, behind the name.
-        ui::drawSigil(g, { 118.0f, area.getCentreY() + 4.0f }, 34.0f, juce::Colour(0xffff2e93).withAlpha(0.09f));
-
-        for (const float x : { 8.0f, area.getRight() - 8.0f })
-            for (const float y : { area.getY() + 22.0f, area.getBottom() - 16.0f })
-            {
-                g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd8d8de), x - 2.0f, y - 2.0f, juce::Colour(0xff3c3c44), x + 3.0f, y + 3.0f, true));
-                g.fillEllipse(x - 4.0f, y - 4.0f, 8.0f, 8.0f);
-                g.setColour(juce::Colour(0xff1a1a1e));
-                g.drawLine(x - 2.6f, y - 1.5f, x + 2.6f, y + 1.5f, 1.2f);
-            }
+        panel = juce::Image(juce::Image::RGB, width, height, true);
+        panelScale = scale;
+        panelTheme = theme.name;
+        juce::Graphics cache(panel);
+        cache.addTransform(juce::AffineTransform::scale((float) width / area.getWidth(), (float) height / area.getHeight()));
+        paintPanel(cache);
     }
 
-    // A leopard band along the top edge (decoration only: never behind text or knobs).
+    g.setOpacity(1.0f);
+    g.drawImage(panel, area);
+
+    // The status screen: CPU, then the sample rate and the latency (or the fault, for a few seconds).
+    const juce::Colour screenPink(0xffff4fa6), red(0xffff5a5a);
+    const auto lines = juce::StringArray::fromLines(fault ? juce::String("INVALID AUDIO\nWAS SILENCED") : status.trim());
+    constexpr float lineHeight = 12.5f;
+    auto text = statusScreen().reduced(6.0f, 0.0f);
+    text = text.withSizeKeepingCentre(text.getWidth(), lineHeight * (float) lines.size());
+
+    for (int i = 0; i < lines.size(); ++i)
     {
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(area.withHeight(8.0f).toNearestInt());
-        ui::drawLeopard(g, area.withHeight(8.0f), ui::LeopardVariant::classic, theme, 23, 0.35f);
+        const bool main = i == 0 && ! fault;
+        g.setFont(ui::font(fault ? 10.5f : main ? 11.5f : 10.0f, main || fault ? ui::Weight::bold : ui::Weight::semibold, fault ? 0.02f : 0.04f));
+        ui::drawScreenText(g, lines[i], text.removeFromTop(lineHeight), juce::Justification::centred, fault ? red : main ? screenPink : screenPink.withAlpha(0.6f),
+                           main || fault);
     }
-
-    auto logo = area.withTrimmedTop(8.0f).removeFromLeft(222.0f).reduced(18.0f, 0.0f);
-    g.setColour(juce::Colour(0xffff2e93));
-    g.setFont(ui::font(25.0f, ui::Weight::bold, 0.02f));
-    g.drawText(juce::CharPointer_UTF8(identity::pluginName), logo.withTrimmedBottom(18.0f), juce::Justification::bottomLeft);
-    g.setColour(juce::Colour(0xff9a97a3));
-    g.setFont(ui::font(11.0f, ui::Weight::medium, 0.14f));
-    g.drawText(juce::String::fromUTF8("AMPS \xc2\xb7 PEDALS \xc2\xb7 SCENES"), logo.withTrimmedTop(logo.getHeight() - 22.0f),
-               juce::Justification::topLeft);
-
-    auto right = area.withTrimmedTop(8.0f).removeFromRight(112.0f).reduced(8.0f, 14.0f);
-    g.setColour(fault ? theme.bad : juce::Colour(0xff9a97a3));
-    g.setFont(ui::font(11.5f, ui::Weight::medium));
-    g.drawFittedText(fault ? "Invalid audio\nwas silenced" : status, right.toNearestInt(), juce::Justification::centredRight, 2);
-
-    // Separators between the groups.
-    g.setColour(juce::Colours::white.withAlpha(0.08f));
-
-    for (const int x : { 222, 342, 530, 744, 1050, 1162 })
-        g.fillRect((float) x, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
 }
 
 void HeaderBar::resized()

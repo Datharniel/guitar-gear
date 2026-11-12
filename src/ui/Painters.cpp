@@ -542,18 +542,27 @@ void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Th
 
 void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corner, bool pixelRows)
 {
-    // The bezel: a dark lip set into the panel, lit from above.
+    // The bezel: a dark lip standing off the panel (its shadow falls down and to the right), lit along its
+    // top edge.
     g.setColour(juce::Colours::black.withAlpha(0.5f));
-    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.0f, 1.0f), corner + 3.0f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3540), area.getX(), area.getY() - 3.0f, juce::Colour(0xff121014), area.getX(),
-                                           area.getBottom() + 3.0f, false));
+    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.5f, 1.2f), corner + 3.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a4550), area.getX(), area.getY() - 2.0f, juce::Colour(0xff121014), area.getX(),
+                                           area.getBottom() + 2.0f, false));
     g.fillRoundedRectangle(area.expanded(2.0f), corner + 2.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.10f));
+    g.drawLine(area.getX() + corner, area.getY() - 1.5f, area.getRight() - corner, area.getY() - 1.5f, 0.8f);
 
-    // The glass.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff060407), area.getX(), area.getY(), juce::Colour(0xff140b11), area.getX(), area.getBottom(), false));
+    // The glass, a little below the bezel: the bezel's top and left walls shade it.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff060407), area.getX(), area.getY(), juce::Colour(0xff150b12), area.getX(), area.getBottom(), false));
     g.fillRoundedRectangle(area, corner);
-    g.setColour(juce::Colours::black);
-    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+
+    const float wall = std::min(6.0f, area.getHeight() * 0.25f);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.75f), area.getX(), area.getY(), juce::Colours::transparentBlack, area.getX(),
+                                           area.getY() + wall, false));
+    g.fillRoundedRectangle(area, corner);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), area.getX(), area.getY(), juce::Colours::transparentBlack,
+                                           area.getX() + wall, area.getY(), false));
+    g.fillRoundedRectangle(area, corner);
 
     if (pixelRows)
     {
@@ -563,11 +572,40 @@ void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corne
             g.fillRect(area.getX() + 2.0f, y, area.getWidth() - 4.0f, 0.6f);
     }
 
-    juce::Path reflection;
-    reflection.addRoundedRectangle(area.reduced(2.0f).withHeight(std::min(area.getHeight() * 0.42f, 60.0f)), corner);
+    // Reflections on the glass: the room's light across the top, and (on screens big enough to show it) a
+    // soft diagonal streak, as a window would leave.
+    const float sheen = std::min(area.getHeight() * 0.42f, 60.0f);
     g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.055f), area.getX(), area.getY(), juce::Colours::white.withAlpha(0.0f),
-                                           area.getX(), area.getY() + std::min(area.getHeight() * 0.42f, 60.0f), false));
-    g.fillPath(reflection);
+                                           area.getX(), area.getY() + sheen, false));
+    g.fillRoundedRectangle(area.reduced(2.0f).withHeight(sheen), corner);
+
+    if (area.getWidth() >= 90.0f && area.getHeight() >= 26.0f)
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(area.reduced(1.5f).toNearestInt());
+        const float lean = area.getHeight() * 0.55f;
+
+        for (const auto [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.03f }, std::tuple { 0.9f, 0.035f, 0.022f } })
+        {
+            const float x = area.getX() + area.getWidth() * at;
+            const float w = std::min(area.getWidth() * width, 90.0f);
+            juce::Path streak;
+            streak.startNewSubPath(x, area.getY());
+            streak.lineTo(x + w, area.getY());
+            streak.lineTo(x + w - lean, area.getBottom());
+            streak.lineTo(x - lean, area.getBottom());
+            streak.closeSubPath();
+            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(alpha), x, area.getY(), juce::Colours::white.withAlpha(0.0f), x - lean,
+                                                   area.getBottom(), false));
+            g.fillPath(streak);
+        }
+    }
+
+    // The glass edge, and light on the bezel's lower inner lip.
+    g.setColour(juce::Colours::black);
+    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.07f));
+    g.drawLine(area.getX() + corner, area.getBottom() + 0.6f, area.getRight() - corner, area.getBottom() + 0.6f, 0.8f);
 }
 
 void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification justification,
@@ -587,17 +625,127 @@ void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle
 
 void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, juce::uint32 seed)
 {
-    // A recess, the domed head, then the slot at a random angle.
+    // The countersink: light on its lower right lip, shadow inside.
+    g.setColour(juce::Colours::white.withAlpha(0.10f));
+    g.fillEllipse(circle(c.translated(0.5f, 0.7f), r + 1.1f));
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.fillEllipse(circle(c.translated(0.0f, 0.1f), r + 1.0f));
+
+    // The domed head: bright towards the light, falling off to the far rim.
+    const auto hot = c.translated(-r * 0.4f, -r * 0.45f);
+    juce::ColourGradient head(juce::Colour(0xfff4f4f8), hot.x, hot.y, juce::Colour(0xff2e2e36), hot.x + r * 1.9f, hot.y, true);
+    head.addColour(0.45, juce::Colour(0xffa2a2ac));
+    g.setGradientFill(head);
+    g.fillEllipse(circle(c, r));
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.drawEllipse(circle(c, r - 0.2f), 0.5f);
+
+    // The slot at its own angle: dark inside, its far wall (the one facing the light) lit.
+    const float angle = (float) (seed % 180u) * pi / 180.0f;
+    const auto d = juce::Point<float>(std::cos(angle), std::sin(angle)) * (r * 0.78f);
+    auto n = juce::Point<float>(-std::sin(angle), std::cos(angle));
+
+    if (n.x * 0.6f + n.y * 0.8f < 0.0f)
+        n = n * -1.0f;
+
+    g.setColour(juce::Colours::white.withAlpha(0.4f));
+    g.drawLine(c.x - d.x + n.x * r * 0.2f, c.y - d.y + n.y * r * 0.2f, c.x + d.x + n.x * r * 0.2f, c.y + d.y + n.y * r * 0.2f, std::max(0.5f, r * 0.14f));
+    g.setColour(juce::Colour(0xff121215));
+    g.drawLine(c.x - d.x, c.y - d.y, c.x + d.x, c.y + d.y, std::max(0.8f, r * 0.34f));
+}
+
+void drawCastShadow(juce::Graphics& g, juce::Rectangle<float> part, float corner, float height, float strength)
+{
+    // Three layers: wide and faint further out, tight and dark where the part meets the surface.
+    for (const auto [t, alpha] : { std::pair { 1.0f, 0.10f }, std::pair { 0.55f, 0.18f }, std::pair { 0.2f, 0.34f } })
+    {
+        g.setColour(juce::Colours::black.withAlpha(juce::jlimit(0.0f, 1.0f, alpha * strength)));
+        g.fillRoundedRectangle(part.translated(height * 0.45f * t, height * t).expanded(height * 0.35f * t), corner + height * 0.35f * t);
+    }
+}
+
+void drawRecess(juce::Graphics& g, juce::Rectangle<float> area, float corner, bool hardware)
+{
+    const bool dark = hardware || currentTheme().name == "Dark";
+
+    // Light catches the lip under the pocket; its top lip is in its own shadow.
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.08f : 0.95f));
+    g.fillRoundedRectangle(area.translated(0.0f, 1.0f), corner);
+
+    // The floor.
+    g.setGradientFill(juce::ColourGradient(dark ? juce::Colour(0xff0b0a0d) : juce::Colour(0xffeadfe5), area.getX(), area.getY(),
+                                           dark ? juce::Colour(0xff17161b) : juce::Colour(0xfff8f1f5), area.getX(), area.getBottom(), false));
+    g.fillRoundedRectangle(area, corner);
+
+    // The shadows of the top wall and (fainter) the left wall.
+    const float depth = std::min(12.0f, std::min(area.getHeight(), area.getWidth()) * 0.3f);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.7f : 0.16f), area.getX(), area.getY(), juce::Colours::transparentBlack,
+                                           area.getX(), area.getY() + depth, false));
+    g.fillRoundedRectangle(area, corner);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.4f : 0.08f), area.getX(), area.getY(), juce::Colours::transparentBlack,
+                                           area.getX() + depth * 0.7f, area.getY(), false));
+    g.fillRoundedRectangle(area, corner);
+
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.85f : 0.16f));
+    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+}
+
+void drawJackSocket(juce::Graphics& g, juce::Point<float> c, float r)
+{
+    // Shadow on the panel, then the serrated washer under the nut.
     g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillEllipse(c.x - r - 0.8f, c.y - r - 0.3f, (r + 0.8f) * 2.0f, (r + 0.8f) * 2.0f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe4e4ea), c.x - r * 0.6f, c.y - r * 0.6f, juce::Colour(0xff3a3a42), c.x + r, c.y + r, true));
-    g.fillEllipse(c.x - r, c.y - r, r * 2.0f, r * 2.0f);
-    const float angle = (float) (seed % 180u) * juce::MathConstants<float>::pi / 180.0f;
-    const auto d = juce::Point<float>(std::cos(angle), std::sin(angle)) * (r * 0.72f);
-    g.setColour(juce::Colour(0xff17171b));
-    g.drawLine(c.x - d.x, c.y - d.y, c.x + d.x, c.y + d.y, r * 0.34f);
-    g.setColour(juce::Colours::white.withAlpha(0.25f));
-    g.drawLine(c.x - d.x, c.y - d.y + r * 0.2f, c.x + d.x, c.y + d.y + r * 0.2f, r * 0.12f);
+    g.fillEllipse(circle(c.translated(r * 0.1f, r * 0.2f), r * 1.2f));
+
+    const float washer = r * 1.14f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff9a9aa4), c.x - washer, c.y - washer, juce::Colour(0xff2a2a30), c.x + washer, c.y + washer, false));
+    g.fillEllipse(circle(c, washer));
+    g.setColour(juce::Colours::black.withAlpha(0.4f));
+
+    for (int i = 0; i < 20; ++i)
+    {
+        const float a = twoPi * (float) i / 20.0f;
+        g.drawLine(juce::Line<float>(polar(c, washer * 0.86f, a), polar(c, washer, a)), std::max(0.5f, r * 0.06f));
+    }
+
+    // The hex nut: each facet shaded by how it faces the light, a bright chamfer on the lit edges.
+    for (int i = 0; i < 6; ++i)
+    {
+        const float a0 = (float) i * pi / 3.0f, a1 = a0 + pi / 3.0f;
+        const float facing = 0.5f + 0.5f * std::cos((a0 + a1) * 0.5f - lightAngle);
+        juce::Path facet;
+        facet.startNewSubPath(c);
+        facet.lineTo(polar(c, r, a0));
+        facet.lineTo(polar(c, r, a1));
+        facet.closeSubPath();
+        g.setColour(juce::Colour(0xff3e3e46).interpolatedWith(juce::Colour(0xffe8e8ee), facing * facing));
+        g.fillPath(facet);
+        g.setColour(juce::Colours::white.withAlpha(0.5f * facing * facing));
+        g.drawLine(juce::Line<float>(polar(c, r * 0.96f, a0), polar(c, r * 0.96f, a1)), std::max(0.5f, r * 0.05f));
+    }
+
+    // The threaded sleeve standing out of the nut.
+    const float sleeve = r * 0.66f;
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+    g.fillEllipse(circle(c.translated(r * 0.04f, r * 0.08f), sleeve * 1.06f));
+    juce::ColourGradient chrome(juce::Colour(0xfffafafc), c.x - sleeve * 0.5f, c.y - sleeve * 0.55f, juce::Colour(0xff3c3c44), c.x + sleeve, c.y + sleeve, true);
+    chrome.addColour(0.5, juce::Colour(0xffb0b0ba));
+    g.setGradientFill(chrome);
+    g.fillEllipse(circle(c, sleeve));
+    g.setColour(juce::Colours::black.withAlpha(0.28f));
+
+    for (const float k : { 0.9f, 0.76f })
+        g.drawEllipse(circle(c, sleeve * k), std::max(0.4f, r * 0.04f));
+
+    // The bore: dark, darkest under its top left rim, with a glint on the contact inside.
+    const float bore = r * 0.4f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff020203), c.x - bore * 0.5f, c.y - bore * 0.5f, juce::Colour(0xff1f1e24), c.x + bore, c.y + bore, true));
+    g.fillEllipse(circle(c, bore));
+    juce::Path glint;
+    glint.addCentredArc(c.x, c.y, bore * 0.72f, bore * 0.72f, 0.0f, 0.55f * pi, 0.95f * pi, true);
+    g.setColour(juce::Colours::white.withAlpha(0.3f));
+    g.strokePath(glint, juce::PathStrokeType(std::max(0.5f, bore * 0.16f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(juce::Colours::white.withAlpha(0.55f));
+    g.drawEllipse(circle(c.translated(-0.2f, -0.2f), bore), std::max(0.4f, r * 0.03f));
 }
 
 namespace
@@ -620,13 +768,16 @@ juce::Image brushedGrain(int width, int height, bool dark)
 
     for (int y = 0; y < height; ++y)
     {
-        // Streaks of varying length and brightness, like a satin finish.
-        for (int streak = 0; streak < 3; ++streak)
+        // Streaks of varying length and brightness, like a satin finish: light and dark ones, so the
+        // metal keeps its tone (the light theme's satin is finer than the dark one's).
+        for (int streak = 0; streak < 4; ++streak)
         {
             const float x = random.nextFloat() * (float) width;
-            const float length = (float) width * (0.2f + 0.8f * random.nextFloat());
-            const float alpha = (dark ? 0.008f : 0.004f) + random.nextFloat() * (dark ? 0.014f : 0.008f);
-            g.setColour((dark ? juce::Colours::white : juce::Colours::black).withAlpha(alpha));
+            const float length = (float) width * (0.15f + 0.85f * random.nextFloat());
+            const bool light = streak % 2 == 0;
+            const float alpha = dark ? (light ? 0.006f + random.nextFloat() * 0.016f : 0.03f + random.nextFloat() * 0.07f)
+                                     : (light ? 0.10f + random.nextFloat() * 0.25f : 0.003f + random.nextFloat() * 0.009f);
+            g.setColour((light ? juce::Colours::white : juce::Colours::black).withAlpha(alpha));
             g.fillRect(x - length * 0.5f, (float) y, length, 1.0f);
         }
     }
@@ -634,7 +785,46 @@ juce::Image brushedGrain(int width, int height, bool dark)
     cache[key] = image;
     return image;
 }
+
+/** A tile of powder coat: fine light and dark speckles. */
+juce::Image powderTile(bool dark)
+{
+    static juce::Image tiles[2];
+    auto& tile = tiles[dark ? 0 : 1];
+
+    if (tile.isValid())
+        return tile;
+
+    constexpr int size = 128;
+    tile = juce::Image(juce::Image::ARGB, size, size, true);
+    juce::Image::BitmapData pixels(tile, juce::Image::BitmapData::writeOnly);
+    juce::Random random(dark ? 0x0c0a7 : 0x0c0a8);
+
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x)
+        {
+            // Mostly nothing; now and then a grain catching the light, or the pit beside one.
+            const float roll = random.nextFloat();
+            const float strength = random.nextFloat();
+            juce::Colour colour = juce::Colours::transparentBlack;
+
+            if (roll < 0.22f)
+                colour = juce::Colours::white.withAlpha((dark ? 0.035f : 0.5f) * strength);
+            else if (roll < 0.44f)
+                colour = juce::Colours::black.withAlpha((dark ? 0.22f : 0.035f) * strength);
+
+            pixels.setPixelColour(x, y, colour);
+        }
+
+    return tile;
+}
 } // namespace
+
+void drawPowderCoat(juce::Graphics& g, juce::Rectangle<float> area, const Theme& theme)
+{
+    g.setTiledImageFill(powderTile(theme.name == "Dark"), 0, 0, 1.0f);
+    g.fillRect(area);
+}
 
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float corner)
 {
@@ -642,10 +832,11 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::Strin
     const bool dark = theme.name == "Dark";
     const juce::Colour pink(0xffff2e93);
 
-    // Shadow, then the surface with a slight fall-off towards the bottom.
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.4f : 0.08f));
-    g.fillRoundedRectangle(area.translated(0.0f, 3.0f), corner);
-    g.setGradientFill(juce::ColourGradient(theme.surface.brighter(dark ? 0.06f : 0.0f), area.getX(), area.getY(), theme.surface.darker(dark ? 0.12f : 0.02f),
+    // The plate stands off the chassis: its shadow falls down and to the right.
+    drawCastShadow(g, area, corner, 6.0f, dark ? 1.0f : 0.3f);
+
+    // The surface, with a slight fall-off towards the bottom.
+    g.setGradientFill(juce::ColourGradient(theme.surface.brighter(dark ? 0.08f : 0.0f), area.getX(), area.getY(), theme.surface.darker(dark ? 0.16f : 0.035f),
                                            area.getX(), area.getBottom(), false));
     g.fillRoundedRectangle(area, corner);
 
@@ -657,52 +848,74 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::Strin
         g.reduceClipRegion(clip);
         g.setOpacity(1.0f);
         g.drawImageAt(brushedGrain((int) area.getWidth(), (int) area.getHeight(), dark), (int) area.getX(), (int) area.getY());
-
-        // A soft light from above, fading into the panel.
-        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(dark ? 0.035f : 0.25f), area.getCentreX(), area.getY(),
-                                               juce::Colours::transparentWhite, area.getCentreX(), area.getY() + std::min(140.0f, area.getHeight() * 0.5f), false));
-        g.fillRect(area);
     }
 
-    // Bevel: a lit top edge and a dark bottom edge.
-    g.setColour(juce::Colours::white.withAlpha(dark ? 0.08f : 0.7f));
-    g.drawLine(area.getX() + corner, area.getY() + 1.0f, area.getRight() - corner, area.getY() + 1.0f, 1.0f);
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.06f));
-    g.drawLine(area.getX() + corner, area.getBottom() - 1.0f, area.getRight() - corner, area.getBottom() - 1.0f, 1.0f);
-    g.setColour(dark ? juce::Colours::black.withAlpha(0.5f) : pink.withAlpha(0.12f));
+    // A soft light from above, fading into the panel; and the sheen of brushed metal: the light
+    // stretches across the brushing into a broad vertical band, left of centre.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(dark ? 0.04f : 0.3f), area.getCentreX(), area.getY(), juce::Colours::transparentWhite,
+                                           area.getCentreX(), area.getY() + std::min(140.0f, area.getHeight() * 0.5f), false));
+    g.fillRoundedRectangle(area, corner);
+
+    {
+        juce::ColourGradient sheen(juce::Colours::transparentWhite, area.getX(), area.getY(), juce::Colours::transparentWhite, area.getRight(), area.getY(), false);
+        sheen.addColour(0.3, juce::Colours::white.withAlpha(dark ? 0.045f : 0.35f));
+        sheen.addColour(0.62, juce::Colours::transparentWhite);
+        sheen.addColour(0.88, juce::Colours::black.withAlpha(dark ? 0.06f : 0.012f));
+        g.setGradientFill(sheen);
+        g.fillRoundedRectangle(area, corner);
+    }
+
+    // The chamfered edge: lit along the top and left, dark along the bottom and right.
+    {
+        juce::ColourGradient chamfer(juce::Colours::white.withAlpha(dark ? 0.2f : 1.0f), area.getX(), area.getY(), juce::Colours::black.withAlpha(dark ? 0.6f : 0.13f),
+                                     area.getX() + area.getHeight() * 0.35f, area.getBottom(), false);
+        chamfer.addColour(0.12, juce::Colours::white.withAlpha(dark ? 0.05f : 0.5f));
+        chamfer.addColour(0.8, juce::Colours::black.withAlpha(dark ? 0.25f : 0.04f));
+        g.setGradientFill(chamfer);
+        g.drawRoundedRectangle(area.reduced(1.25f), corner - 1.0f, 1.5f);
+    }
+
+    g.setColour(dark ? juce::Colours::black.withAlpha(0.75f) : juce::Colour(0xffb98aa3).withAlpha(0.55f));
     g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
 
     // A screw in each corner (each slot at its own angle).
     if (area.getWidth() > 80.0f && area.getHeight() > 60.0f)
     {
-        const float inset = 9.0f;
+        const float inset = 10.0f;
         juce::uint32 seed = (juce::uint32) (area.getX() * 13.0f + area.getY() * 7.0f);
 
         for (const auto corner2 : { area.getTopLeft(), area.getTopRight(), area.getBottomLeft(), area.getBottomRight() })
         {
             const juce::Point<float> c { corner2.x + (corner2.x > area.getCentreX() ? -inset : inset), corner2.y + (corner2.y > area.getCentreY() ? -inset : inset) };
-            drawScrew(g, c, 3.2f, seed += 47u);
+            drawScrew(g, c, 3.6f, seed += 47u);
         }
     }
 
     if (title.isEmpty())
         return;
 
+    // The title: a small pink light pipe, then the name engraved in the metal, and a groove under it.
     auto row = area.reduced(18.0f, 14.0f).removeFromTop(18.0f);
-    g.setColour(pink);
-    g.fillRoundedRectangle(row.removeFromLeft(4.0f).reduced(0.0f, 2.0f), 2.0f);
-    g.setColour(pink.withAlpha(0.25f));
-    g.fillRoundedRectangle(row.withWidth(4.0f).translated(-4.0f, 0.0f).expanded(2.0f, 0.0f).reduced(0.0f, 1.0f), 3.0f); // the bar's glow
+    const auto pipe = row.removeFromLeft(4.0f).reduced(0.0f, 2.0f);
+    g.setColour(pink.withAlpha(0.22f));
+    g.fillRoundedRectangle(pipe.expanded(3.0f, 2.0f), 4.0f); // its glow on the metal
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.7f : 0.2f));
+    g.fillRoundedRectangle(pipe.expanded(1.0f), 3.0f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff8cc4), pipe.getX(), pipe.getY(), pink, pipe.getX(), pipe.getBottom(), false));
+    g.fillRoundedRectangle(pipe, 2.0f);
     row.removeFromLeft(9.0f);
     g.setFont(font(13.0f, Weight::bold, 0.18f));
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.08f)); // engraved: a shadow under the letters
-    g.drawText(title.toUpperCase(), row.translated(0.0f, 1.0f), juce::Justification::centredLeft);
+    g.setColour(dark ? juce::Colours::black.withAlpha(0.7f) : juce::Colours::white.withAlpha(0.9f)); // engraved: shade above (dark), light below
+    g.drawText(title.toUpperCase(), row.translated(0.0f, dark ? -1.0f : 1.0f), juce::Justification::centredLeft);
     g.setColour(theme.accentText);
     g.drawText(title.toUpperCase(), row, juce::Justification::centredLeft);
 
-    // A rule under the title, fading out to the right.
+    // A groove under the title, fading out to the right: dark, with pink light on its lower edge.
     const float y = area.getY() + 40.0f;
-    g.setGradientFill(juce::ColourGradient(pink.withAlpha(0.35f), area.getX() + 18.0f, y, pink.withAlpha(0.0f), area.getRight() - 18.0f, y, false));
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f), area.getX() + 18.0f, y, juce::Colours::transparentBlack,
+                                           area.getRight() - 18.0f, y, false));
+    g.fillRect(area.getX() + 18.0f, y - 1.0f, area.getWidth() - 36.0f, 1.0f);
+    g.setGradientFill(juce::ColourGradient(pink.withAlpha(0.45f), area.getX() + 18.0f, y, pink.withAlpha(0.0f), area.getRight() - 18.0f, y, false));
     g.fillRect(area.getX() + 18.0f, y, area.getWidth() - 36.0f, 1.0f);
 }
 

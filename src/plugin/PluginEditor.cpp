@@ -12,6 +12,7 @@
 #include "plugin/Tone3000Page.h"
 #include "plugin/TunerViews.h"
 #include "ui/Fonts.h"
+#include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
@@ -76,16 +77,23 @@ public:
 
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override
     {
+        // A key like the page keys beside it: its wall below, a body lit from above, sinking when pressed.
         const auto& theme = ui::currentTheme();
-        auto area = getLocalBounds().toFloat().reduced(1.0f);
-        g.setColour(theme.surface);
-        g.fillRoundedRectangle(area, 8.0f);
+        const bool dark = theme.name == "Dark";
+        auto area = getLocalBounds().toFloat().reduced(1.0f, 1.5f).withTrimmedBottom(1.5f);
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.18f));
+        g.fillRoundedRectangle(area.translated(0.0f, 2.0f), 8.0f);
 
-        if (highlighted || down)
-        {
-            g.setColour(theme.accent.withAlpha(down ? 0.9f : 0.6f));
-            g.drawRoundedRectangle(area.reduced(0.5f), 8.0f, 1.2f);
-        }
+        if (down)
+            area = area.translated(0.0f, 1.0f);
+
+        g.setGradientFill(juce::ColourGradient((dark ? juce::Colour(0xff2a282e) : juce::Colour(0xfffbf8fa)).brighter(highlighted ? 0.08f : 0.0f), area.getX(),
+                                               area.getY(), dark ? juce::Colour(0xff151418) : juce::Colour(0xffe9e4e8), area.getX(), area.getBottom(), false));
+        g.fillRoundedRectangle(area, 8.0f);
+        g.setColour(juce::Colours::white.withAlpha(dark ? 0.1f : 0.8f));
+        g.drawLine(area.getX() + 8.0f, area.getY() + 1.0f, area.getRight() - 8.0f, area.getY() + 1.0f, 1.0f);
+        g.setColour(highlighted || down ? theme.accent.withAlpha(down ? 0.9f : 0.6f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.14f));
+        g.drawRoundedRectangle(area, 8.0f, highlighted || down ? 1.2f : 1.0f);
 
         // Corner brackets pointing out.
         const auto icon = area.withSizeKeepingCentre(16.0f, 14.0f);
@@ -262,11 +270,14 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto& theme = ui::currentTheme();
-        g.fillAll(theme.background);
-
-        // A faint pink haze from above and darker corners, so the pages feel lit rather than flat.
         const auto area = getLocalBounds().toFloat();
         const bool dark = theme.name == "Dark";
+
+        // The chassis: powder-coated steel (black, or off-white in the light theme) with a fine speckle.
+        g.fillAll(dark ? theme.background : juce::Colour(0xfff1ecef));
+        ui::drawPowderCoat(g, area, theme);
+
+        // A faint pink haze from above and darker corners, so the pages feel lit rather than flat.
         g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff2e93).withAlpha(dark ? 0.06f : 0.04f), area.getCentreX(), area.getY() + 90.0f,
                                                juce::Colour(0xffff2e93).withAlpha(0.0f), area.getCentreX(), area.getBottom(), true));
         g.fillRect(area);
@@ -275,14 +286,7 @@ public:
         g.fillRect(area);
 
         // The page keys sit in a recessed rail: darker inside, a shadow along its top edge, light along the bottom.
-        const auto rail = tabArea().toFloat().expanded(4.0f);
-        g.setColour(dark ? juce::Colour(0xff0b0a0d) : theme.surface.darker(0.06f));
-        g.fillRoundedRectangle(rail, 12.0f);
-        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f), rail.getX(), rail.getY(),
-                                               juce::Colours::transparentBlack, rail.getX(), rail.getY() + 8.0f, false));
-        g.fillRoundedRectangle(rail, 12.0f);
-        g.setColour(juce::Colours::white.withAlpha(dark ? 0.06f : 0.7f));
-        g.drawLine(rail.getX() + 12.0f, rail.getBottom() - 0.5f, rail.getRight() - 12.0f, rail.getBottom() - 0.5f, 1.0f);
+        ui::drawRecess(g, tabArea().toFloat().expanded(4.0f), 12.0f);
     }
 
     void resized() override

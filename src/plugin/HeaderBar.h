@@ -13,7 +13,7 @@ namespace dsg
 
 class PluginProcessor;
 
-/** A thin vertical peak meter with a peak hold, -60 to 0 dBFS. */
+/** A thin vertical peak meter with a peak hold, -60 to 0 dBFS: a ladder of LEDs (pink, amber from -12, red at the top). */
 class VerticalMeter final : public juce::Component
 {
 public:
@@ -102,7 +102,14 @@ public:
     void resized() override;
 
 private:
+    /** The rack panel itself (metal, leopard inlay, screws, engraving): everything that never changes. */
+    void paintPanel(juce::Graphics& g) const;
+    juce::Rectangle<float> statusScreen() const;
+
     PluginProcessor& processor;
+    juce::Image panel; // paintPanel() at the size and pixel scale it was last shown at
+    float panelScale = 0.0f;
+    juce::String panelTheme;
     ui::LookAndFeel rackLook { ui::Theme::dark() }; // the rack panel is dark in both themes
     ParameterKnob input, gateThreshold, output;
     VerticalMeter inputMeter, outputMeter;

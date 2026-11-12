@@ -39,6 +39,7 @@ PresetsPage::PresetsPage(PluginProcessor& processorToUse)
 {
     list.setModel(this);
     list.setRowHeight(40);
+    list.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); // paint() mills a pocket for it
     load.onClick = [this] { loadSelected(); };
     saveAs.onClick = [this]
     {
@@ -164,6 +165,7 @@ void PresetsPage::paint(juce::Graphics& g)
     drawCard(g, area.removeFromLeft(480), "Presets");
     area.removeFromLeft(16);
     drawCard(g, area, "MIDI");
+    ui::drawRecess(g, list.getBounds().toFloat().expanded(1.0f), 8.0f); // the list sits in a pocket in the panel
 
     if (message.isNotEmpty())
     {

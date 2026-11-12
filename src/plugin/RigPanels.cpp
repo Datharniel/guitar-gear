@@ -170,10 +170,59 @@ PresetBar::PresetBar(PluginProcessor& processorToUse)
         refresh();
     };
 
-    for (auto* c : { &previous, &next, &name, &save })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &next, &name, &save })
         addAndMakeVisible(c);
 
     refresh();
+}
+
+void PresetDisplay::show(const juce::String& numberText, const juce::String& nameText, bool isModified)
+{
+    if (numberText == number && nameText == title && isModified == modified)
+        return;
+
+    number = numberText;
+    title = nameText;
+    modified = isModified;
+    repaint();
+}
+
+void PresetDisplay::paintButton(juce::Graphics& g, bool highlighted, bool down)
+{
+    // The unit's display: the program number small on the left, the name glowing in the middle, and an
+    // amber star after it while there are changes to save.
+    const juce::Colour screenPink(0xffff4fa6), amber(0xffffc23d);
+    const auto screen = getLocalBounds().toFloat().reduced(3.0f, 3.0f);
+    ui::drawGlassScreen(g, screen, 5.0f, false);
+    auto text = screen.reduced(9.0f, 0.0f);
+    const float brightness = down ? 0.8f : highlighted ? 1.0f : 0.92f;
+
+    if (number.isNotEmpty())
+    {
+        g.setFont(ui::font(11.0f, ui::Weight::bold, 0.1f));
+        ui::drawScreenText(g, number.paddedLeft('0', 2), text.removeFromLeft(24.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.55f), false);
+    }
+
+    text.removeFromRight(number.isNotEmpty() ? 24.0f : 0.0f); // keeps the name centred on the screen
+    auto nameFont = ui::font(14.5f, ui::Weight::bold, 0.02f);
+    const float starWidth = modified ? 14.0f : 0.0f;
+    float width = juce::GlyphArrangement::getStringWidth(nameFont, title);
+
+    if (width > text.getWidth() - starWidth)
+    {
+        nameFont = nameFont.withHeight(std::max(10.0f, nameFont.getHeight() * (text.getWidth() - starWidth) / width));
+        width = std::min(text.getWidth() - starWidth, juce::GlyphArrangement::getStringWidth(nameFont, title));
+    }
+
+    const auto nameArea = text.withSizeKeepingCentre(width + 2.0f, text.getHeight()).translated(-starWidth * 0.5f, 0.0f);
+    g.setFont(nameFont);
+    ui::drawScreenText(g, title, nameArea, juce::Justification::centred, screenPink.withMultipliedBrightness(brightness));
+
+    if (modified)
+    {
+        g.setFont(ui::font(15.0f, ui::Weight::bold));
+        ui::drawScreenText(g, "*", { nameArea.getRight() + 2.0f, text.getY() + 2.0f, 12.0f, text.getHeight() }, juce::Justification::centred, amber);
+    }
 }
 
 void PresetBar::refresh()
@@ -181,9 +230,9 @@ void PresetBar::refresh()
     auto& rig = processor.getRig();
     const bool modified = rig.isModified();
     const auto& preset = rig.getPreset();
-    const auto number = preset.number >= 0 ? juce::String(preset.number + (rig.getMidiSettings().programNumbersStartAtOne ? 1 : 0)) + "  " : juce::String();
+    const auto number = preset.number >= 0 ? juce::String(preset.number + (rig.getMidiSettings().programNumbersStartAtOne ? 1 : 0)) : juce::String();
 
-    name.setButtonText(number + preset.name + (modified ? "  *" : ""));
+    name.show(number, preset.name, modified);
     name.setTooltip(modified ? "Unsaved changes: SAVE keeps them" : "Click for the preset list");
     save.setButtonText(modified ? "SAVE" : "Saved");
     save.setColour(juce::TextButton::buttonColourId, modified ? rackTheme().accent : rackTheme().raised);
@@ -242,8 +291,8 @@ void PresetBar::saveAsNew()
 
 void PresetBar::paint(juce::Graphics& g)
 {
-    g.setColour(rackTheme().surface.darker(0.3f));
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), 8.0f);
+    // The keys and the display sit in a tray milled into the rack panel (dark in both themes).
+    ui::drawRecess(g, getLocalBounds().toFloat().withTrimmedBottom(1.0f), 8.0f, true);
 }
 
 void PresetBar::resized()
@@ -584,7 +633,7 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
 
     list.setModel(this);
     list.setRowHeight(20);
-    list.setColour(juce::ListBox::backgroundColourId, theme().raised);
+    list.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); // paint() mills a tray for it
 
     remove.onClick = [this]
     {
@@ -640,16 +689,15 @@ void MidiPanel::refresh()
 
 void MidiPanel::paint(juce::Graphics& g)
 {
+    // The mappings sit in a tray milled into the panel.
+    const auto area = list.getBounds().toFloat();
+    const auto& t = theme();
+    ui::drawRecess(g, area.expanded(1.0f), 8.0f);
+
     if (list.isVisible())
         return;
 
     // No mappings yet: how to make one, with a footswitch drawn in the middle.
-    const auto area = list.getBounds().toFloat();
-    const auto& t = theme();
-    g.setColour(t.text.withAlpha(0.04f));
-    g.fillRoundedRectangle(area, 10.0f);
-    g.setColour(t.text.withAlpha(0.08f));
-    g.drawRoundedRectangle(area.reduced(0.5f), 10.0f, 1.0f);
 
     const auto centre = area.getCentre().translated(0.0f, -22.0f);
     ui::drawStompSwitch(g, centre, 24.0f, false);
@@ -839,10 +887,9 @@ void SetupWizard::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colours::black.withAlpha(0.75f));
     const auto panel = getLocalBounds().withSizeKeepingCentre(760, 380).toFloat();
-    g.setColour(theme().surface);
-    g.fillRoundedRectangle(panel, 14.0f);
-    g.setColour(theme().accent);
-    g.drawRoundedRectangle(panel, 14.0f, 2.0f);
+    ui::drawPanel(g, panel, {}, 14.0f); // the same brushed plate as the pages' panels
+    g.setColour(theme().accent.withAlpha(0.8f));
+    g.drawRoundedRectangle(panel.expanded(1.0f), 15.0f, 1.2f);
 
     auto text = panel.reduced(32.0f, 24.0f);
     g.setColour(theme().accentText);
