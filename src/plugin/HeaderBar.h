@@ -25,9 +25,22 @@ private:
     int holdFrames = 0;
 };
 
+/** A small dark hardware key with a jewel LED (lit when `lit`); right-click calls onRightClick. */
+class HardwareKey final : public juce::Button
+{
+public:
+    explicit HardwareKey(const juce::String& text) : juce::Button(text) {}
+    bool lit = false;
+    juce::Colour ledColour { 0xffff2e93 };
+    std::function<void()> onRightClick;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override;
+};
+
 /**
     The metronome block in the header: a glass screen with the tempo and a dot for every beat of the
-    bar (the beat lit as it clicks), a Click key (on/off) and a TAP key.
+    bar (the beat lit as it clicks), a Click key (on/off) and a TAP key; beside them the drum machine's
+    Drums key (start/stop) and Fill key (lit while a fill is coming or playing).
     - Change the tempo on the screen: drag up or down (Shift: fine), the mouse wheel, or double-click
       to type it. While the tempo comes from the host, the screen says HOST and follows it.
     - Right-click the screen: level, accent, MIDI Learn. Right-click TAP: MIDI Learn.
@@ -50,24 +63,14 @@ public:
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
 private:
-    /** A small hardware key with a jewel LED. */
-    class Key final : public juce::Button
-    {
-    public:
-        explicit Key(const juce::String& text) : juce::Button(text) {}
-        bool lit = false;
-        std::function<void()> onRightClick;
-        void mouseDown(const juce::MouseEvent& e) override;
-        void paintButton(juce::Graphics& g, bool highlighted, bool down) override;
-    };
-
+    static constexpr float keysWidth = 150.0f;
     juce::Rectangle<float> screenArea() const;
     void showMenu();
     void setTempo(double bpm);
     double tempoParameter() const;
 
     PluginProcessor& processor;
-    Key click { "Click" }, tap { "TAP" };
+    HardwareKey click { "Click" }, tap { "TAP" }, drums { "Drums" }, fill { "Fill" };
     juce::TextEditor typing;
     double dragStartTempo = 120.0;
     bool dragging = false;

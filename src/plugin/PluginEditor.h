@@ -38,7 +38,8 @@ public:
         rig,
         presets,
         tone3000,
-        settings
+        settings,
+        drums // milestone 11; its tab sits between Presets and TONE3000
     };
 
     explicit PluginEditor(PluginProcessor& processor);

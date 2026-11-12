@@ -53,7 +53,7 @@ void VerticalMeter::paint(juce::Graphics& g)
 
 //==============================================================================
 //==============================================================================
-void MetronomePanel::Key::mouseDown(const juce::MouseEvent& e)
+void HardwareKey::mouseDown(const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
     {
@@ -66,10 +66,10 @@ void MetronomePanel::Key::mouseDown(const juce::MouseEvent& e)
     juce::Button::mouseDown(e);
 }
 
-void MetronomePanel::Key::paintButton(juce::Graphics& g, bool highlighted, bool down)
+void HardwareKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 {
     // A dark metal key: rounded, lit from above, pressed down a little when held; a jewel LED and its name.
-    const juce::Colour pink(0xffff2e93);
+    const juce::Colour pink = ledColour;
     auto r = getLocalBounds().toFloat().reduced(0.5f, 1.0f);
     g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 6.0f);
@@ -118,6 +118,29 @@ MetronomePanel::MetronomePanel(PluginProcessor& processorToUse)
         showMidiLearnMenu(processor, target, &tap);
     };
 
+    drums.setTooltip("Drum machine: start or stop (the pattern is on the Drums page). Right-click: MIDI Learn");
+    drums.onClick = [this]
+    {
+        processor.toggleDrums();
+        update();
+    };
+    drums.onRightClick = [this]
+    {
+        MidiTarget target;
+        target.kind = MidiTarget::Kind::drumsStartStop;
+        showMidiLearnMenu(processor, target, &drums);
+    };
+
+    fill.ledColour = juce::Colour(0xffffc23d);
+    fill.setTooltip("Drum fill: from the next step to the end of the bar (the whole next bar in the last beat), then a crash. Right-click: MIDI Learn");
+    fill.onClick = [this] { processor.drumsFill(); };
+    fill.onRightClick = [this]
+    {
+        MidiTarget target;
+        target.kind = MidiTarget::Kind::drumsFill;
+        showMidiLearnMenu(processor, target, &fill);
+    };
+
     // Double-click the screen to type a tempo.
     typing.setJustification(juce::Justification::centred);
     typing.setInputRestrictions(5, "0123456789.");
@@ -137,6 +160,8 @@ MetronomePanel::MetronomePanel(PluginProcessor& processorToUse)
 
     addAndMakeVisible(click);
     addAndMakeVisible(tap);
+    addAndMakeVisible(drums);
+    addAndMakeVisible(fill);
     addChildComponent(typing);
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
 }
@@ -155,14 +180,19 @@ void MetronomePanel::setTempo(double bpm)
 
 juce::Rectangle<float> MetronomePanel::screenArea() const
 {
-    return getLocalBounds().toFloat().withTrimmedRight(100.0f).reduced(2.0f, 6.0f);
+    return getLocalBounds().toFloat().withTrimmedRight(keysWidth + 8.0f).reduced(2.0f, 6.0f);
 }
 
 void MetronomePanel::resized()
 {
-    auto keys = getLocalBounds().removeFromRight(92).withSizeKeepingCentre(92, 66);
-    click.setBounds(keys.removeFromTop(31));
-    tap.setBounds(keys.removeFromBottom(31));
+    // Two columns of keys: the metronome's (Click, TAP) and the drums' (Drums, Fill).
+    auto keys = getLocalBounds().removeFromRight((int) keysWidth).withSizeKeepingCentre((int) keysWidth, 66);
+    auto metronomeKeys = keys.removeFromLeft(keys.getWidth() / 2 - 2);
+    keys.removeFromLeft(4);
+    click.setBounds(metronomeKeys.removeFromTop(31));
+    tap.setBounds(metronomeKeys.removeFromBottom(31));
+    drums.setBounds(keys.removeFromTop(31));
+    fill.setBounds(keys.removeFromBottom(31));
     typing.setBounds(screenArea().reduced(10.0f, 12.0f).toNearestInt());
 }
 
@@ -197,6 +227,18 @@ void MetronomePanel::update()
     fromHost = host;
     click.lit = on;
     click.repaint();
+
+    const auto& machine = processor.getDrumMachine();
+    const bool drumsOn = processor.getParameters().getRawParameterValue(params::id::drumsOn)->load() > 0.5f;
+    const bool fillComing = machine.isFillComing();
+
+    if (drums.lit != drumsOn || fill.lit != fillComing)
+    {
+        drums.lit = drumsOn;
+        fill.lit = fillComing;
+        drums.repaint();
+        fill.repaint();
+    }
 
     if (changed)
         repaint();
@@ -444,7 +486,7 @@ void HeaderBar::paint(juce::Graphics& g)
     // Separators between the groups.
     g.setColour(juce::Colours::white.withAlpha(0.08f));
 
-    for (const int x : { 222, 342, 530, 768, 1050, 1162 })
+    for (const int x : { 222, 342, 530, 744, 1050, 1162 })
         g.fillRect((float) x, area.getY() + 22.0f, 1.0f, area.getHeight() - 36.0f);
 }
 
@@ -462,13 +504,13 @@ void HeaderBar::resized()
     gateThreshold.setBounds(gateArea.removeFromLeft(84).reduced(0, 4));
 
     // The tuner: its switch and the note screen, now with room to breathe.
-    auto tunerArea = column(540, 760);
+    auto tunerArea = column(540, 736);
     tuner.setBounds(tunerArea.removeFromLeft(80).withSizeKeepingCentre(76, 40));
     tunerArea.removeFromLeft(8);
     miniTuner.setBounds(tunerArea.withSizeKeepingCentre(tunerArea.getWidth(), 60));
 
-    // The metronome: tempo screen, Click and TAP.
-    metronome.setBounds(column(776, 1042).withSizeKeepingCentre(266, 80));
+    // The metronome and the drums: tempo screen, Click and TAP, Drums and Fill.
+    metronome.setBounds(column(752, 1044).withSizeKeepingCentre(292, 80));
 
     auto out = column(1060, 1156);
     output.setBounds(out.removeFromLeft(80).reduced(0, 4));

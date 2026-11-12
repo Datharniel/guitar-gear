@@ -127,6 +127,23 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         play(300);
     }
 
+    // The drums page: playing, 1.2 bars in (the playhead and the beat on the screen show).
+    if (page.startsWith("drums"))
+    {
+        processor.getParameters().getParameter(dsg::params::id::drumsOn)->setValueNotifyingHost(1.0f);
+        processor.getParameters().getParameter(dsg::params::id::tempoFollowsHost)->setValueNotifyingHost(0.0f);
+        juce::AudioBuffer<float> audio(2, 128);
+        juce::MidiBuffer midi;
+
+        for (int block = 0; block < 450; ++block) // 1.2 s: in the third beat at 120 BPM
+        {
+            audio.clear();
+            processor.processBlock(audio, midi);
+        }
+
+        processor.updateFromEngine();
+    }
+
     // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
     if (page.startsWith("tuner"))
     {
@@ -169,6 +186,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         if (name == "presets") ours->showPage(Page::presets);
         else if (name == "tone3000") ours->showPage(Page::tone3000);
         else if (name == "settings") ours->showPage(Page::settings);
+        else if (name == "drums") ours->showPage(Page::drums);
         else
         {
             ours->showPage(Page::rig);
@@ -258,8 +276,8 @@ int main(int argc, char** argv)
 
     const juce::StringArray args(argv + 1, argc - 1);
 
-    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd, each with an optional "-light".
-    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper" }
+    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums, each with an optional "-light".
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);

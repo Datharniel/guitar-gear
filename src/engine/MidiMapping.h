@@ -13,6 +13,13 @@
 namespace dsg
 {
 
+/** What a footswitch asks of the drum machine. */
+enum class DrumCommand : std::uint8_t
+{
+    startStop,
+    fill
+};
+
 /** Which incoming messages a mapping listens to. */
 struct MidiSource
 {
@@ -53,7 +60,9 @@ struct MidiTarget
         looperRecord, // milestone 10: the looper's record / play / overdub footswitch
         looperStop,
         looperUndo,
-        looperClear
+        looperClear,
+        drumsStartStop, // milestone 11: the drum machine
+        drumsFill
     };
 
     Kind kind = Kind::scene;
@@ -153,7 +162,8 @@ public:
             toggleTuner,
             setTuner,         // value 0 or 1
             tapTempo,
-            looper            // index = LooperCommand
+            looper,           // index = LooperCommand
+            drums             // index = DrumCommand
         };
 
         Type type = Type::selectScene;
@@ -305,6 +315,13 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
             case MidiTarget::Kind::looperClear:
                 if (fire)
                     act(Action { Action::Type::looper, (int) entry.kind - (int) MidiTarget::Kind::looperRecord, 0.0f });
+                break;
+
+            case MidiTarget::Kind::drumsStartStop:
+            case MidiTarget::Kind::drumsFill:
+                if (fire)
+                    act(Action { Action::Type::drums,
+                                 (int) (entry.kind == MidiTarget::Kind::drumsFill ? DrumCommand::fill : DrumCommand::startStop), 0.0f });
                 break;
 
             case MidiTarget::Kind::tuner:

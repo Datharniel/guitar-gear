@@ -20,7 +20,13 @@
 // options except --gain, --tail and --loop are ignored then. --gain sets the
 // input level. Set DSG_SUPPORT_FOLDER to a scratch folder to keep the user's
 // settings untouched.
+//
+// --drums "Rock Beat" [--bars 8] [--tempo 120] renders the drum machine alone (no --in): the
+// pattern by name, with its fill on every fourth bar; --drums all renders every factory pattern
+// into the folder given by --out; --drums kit plays every piece of the kit once, loud then soft.
 
+#include "dsp/drums/DrumMachine.h"
+#include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
 #include "dsp/Biquad.h"
 #include "engine/PedalCatalog.h"
@@ -48,6 +54,9 @@ struct Options
     double tailSeconds = -1.0; // -1 = 3 s when a delay or the reverb is on, otherwise none
     int loops = 1;
     bool simpleCab = false;
+    juce::String drums; // a pattern name, "all" or "kit"
+    int bars = 8;
+    double tempo = 120.0;
 };
 
 /** A rough 4x12-like response from filters: not a real cab, only for quick renders. */
@@ -97,6 +106,9 @@ std::optional<Options> parse(const juce::StringArray& args)
         else if (key == "--gate") o.gateDb = value.getFloatValue();
         else if (key == "--rate") o.rate = value.getDoubleValue();
         else if (key == "--tail") o.tailSeconds = value.getDoubleValue();
+        else if (key == "--drums") o.drums = value;
+        else if (key == "--bars") o.bars = juce::jlimit(1, 256, value.getIntValue());
+        else if (key == "--tempo") o.tempo = juce::jlimit(40.0, 300.0, value.getDoubleValue());
         else if (key == "--pedal")
         {
             const auto unit = dsg::pedalUnitFromKey(value); // "overdrive", or a copy: "overdrive_2"
@@ -114,7 +126,7 @@ std::optional<Options> parse(const juce::StringArray& args)
         else return std::nullopt;
     }
 
-    if (o.input == juce::File() || o.output == juce::File())
+    if (o.output == juce::File() || (o.input == juce::File() && o.drums.isEmpty()))
         return std::nullopt;
 
     return o;
@@ -172,6 +184,90 @@ bool writeOutput(const juce::File& output, const juce::AudioBuffer<float>& audio
 
     std::cout << "Wrote " << output.getFullPathName() << std::endl;
     return true;
+}
+
+/** The drum machine alone: a pattern for some bars (a fill every fourth bar), or every piece of the kit. */
+int renderDrums(const Options& options)
+{
+    const double rate = options.rate > 0.0 ? options.rate : 48000.0;
+    constexpr int block = 128;
+
+    const auto render = [&](const dsg::NamedDrumPattern* named, const juce::File& output)
+    {
+        dsg::DrumMachine machine;
+        machine.prepare(rate);
+        dsg::Metronome::Transport transport;
+        transport.bpm = options.tempo;
+        int total = 0;
+
+        if (named != nullptr)
+        {
+            machine.setPattern(named->pattern);
+            const double barSeconds = 60.0 / options.tempo * named->pattern.beatsPerBar;
+            total = (int) ((options.bars * barSeconds + 2.0) * rate);
+        }
+        else
+        {
+            total = (int) (2 * dsg::numDrumVoices * 0.8 * rate + rate);
+        }
+
+        juce::AudioBuffer<float> audio(2, total);
+        audio.clear();
+        const int playSamples = named != nullptr ? (int) (options.bars * 60.0 / options.tempo * named->pattern.beatsPerBar * rate) : 0;
+        int lastBar = -1;
+
+        for (int position = 0; position < total; position += block)
+        {
+            const int n = std::min(block, total - position);
+
+            if (named != nullptr)
+            {
+                // Ask for a fill during the third bar of every four (it plays from there to the bar's end).
+                const int bar = (int) (position / rate / (60.0 / options.tempo * named->pattern.beatsPerBar));
+
+                if (bar != lastBar)
+                {
+                    lastBar = bar;
+
+                    if (bar % 4 == 3)
+                        machine.requestFill();
+                }
+            }
+            else if (position % (int) (0.8 * rate) < block)
+            {
+                const int hit = position / (int) (0.8 * rate);
+
+                if (hit < 2 * dsg::numDrumVoices)
+                    machine.audition((dsg::DrumVoice) (hit % dsg::numDrumVoices), hit < dsg::numDrumVoices ? dsg::DrumHit::accent : dsg::DrumHit::ghost);
+            }
+
+            machine.process(audio.getWritePointer(0, position), audio.getWritePointer(1, position), n, position < playSamples, transport, 1.0f);
+        }
+
+        printLevels(named != nullptr ? named->name.toRawUTF8() : "Kit", audio);
+        return writeOutput(output, audio, rate);
+    };
+
+    if (options.drums == "kit")
+        return render(nullptr, options.output) ? 0 : 1;
+
+    if (options.drums == "all")
+    {
+        options.output.createDirectory();
+        bool ok = true;
+
+        for (const auto& named : dsg::factoryDrumPatterns())
+            ok = render(&named, options.output.getChildFile(named.style + " - " + named.name.replace("/", "-") + ".wav")) && ok;
+
+        return ok ? 0 : 1;
+    }
+
+    for (const auto& named : dsg::factoryDrumPatterns())
+        if (named.name.equalsIgnoreCase(options.drums))
+            return render(&named, options.output) ? 0 : 1;
+
+    std::cerr << "Unknown drum pattern: " << options.drums << std::endl;
+    return 1;
 }
 
 /** The input through a whole preset and scene, with the plugin itself. */
@@ -257,9 +353,13 @@ int main(int argc, char** argv)
         std::cerr << "Usage: dsg_render --in clean.wav --out result.wav [--amp capture.nam] [--cab ir.wav]\n"
                      "                  [--gain dB] [--level dB] [--gate thresholdDb] [--rate 48000]\n"
                      "                  [--pedal overdrive] [--set od_drive=6] [--tail seconds] [--loop times]\n"
-                     "       dsg_render --in clean.wav --out result.wav --preset file.dsgpreset [--scene 1-8] [--gain dB]" << std::endl;
+                     "       dsg_render --in clean.wav --out result.wav --preset file.dsgpreset [--scene 1-8] [--gain dB]\n"
+                     "       dsg_render --drums \"Rock Beat\"|all|kit --out drums.wav [--bars 8] [--tempo 120]" << std::endl;
         return 2;
     }
+
+    if (options->drums.isNotEmpty())
+        return renderDrums(*options);
 
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();

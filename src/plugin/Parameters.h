@@ -59,7 +59,14 @@ inline constexpr const char* tunerReference = "tuner_reference";
 inline constexpr const char* metronomeOn = "metro_on";
 inline constexpr const char* metronomeLevel = "metro_level";
 inline constexpr const char* metronomeAccent = "metro_accent";
+
+// Drum machine (milestone 11): rig scope, and always stopped when the plugin opens
+inline constexpr const char* drumsOn = "drum_on";
+inline constexpr const char* drumsLevel = "drum_level";
 } // namespace id
+
+/** Version hint for the drum machine's parameters (milestone 11). */
+inline constexpr int drumsVersionHint = 6;
 
 /** Metronome accent choices: none, or every 2 to 7 beats. */
 inline const juce::StringArray metronomeAccents { "None", "Every 2", "Every 3", "Every 4", "Every 5", "Every 6", "Every 7" };

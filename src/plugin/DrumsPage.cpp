@@ -1,0 +1,872 @@
+#include "plugin/DrumsPage.h"
+
+#include "engine/DrumLibrary.h"
+#include "plugin/Parameters.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/RigPanels.h"
+#include "ui/AmpArt.h"
+#include "ui/Fonts.h"
+#include "ui/Painters.h"
+#include "ui/PedalArt.h"
+
+#include <optional>
+
+namespace dsg
+{
+
+namespace
+{
+const juce::Colour pink(0xffff2e93), screenPink(0xffff4fa6), amber(0xffffc23d), engraving(0xff8e8a96);
+
+/** The lanes from top to bottom, as on a drum machine: cymbals up, kick at the bottom. */
+constexpr std::array<DrumVoice, numDrumVoices> laneOrder { DrumVoice::crash,   DrumVoice::china,   DrumVoice::ride,     DrumVoice::openHat,
+                                                           DrumVoice::closedHat, DrumVoice::highTom, DrumVoice::midTom, DrumVoice::floorTom,
+                                                           DrumVoice::snare,   DrumVoice::kick };
+
+juce::String gridName(int stepsPerBeat)
+{
+    switch (stepsPerBeat)
+    {
+        case 1: return "Quarters";
+        case 2: return "8ths";
+        case 3: return "Triplets";
+        case 4: return "16ths";
+        case 6: return "16th triplets";
+        default: return juce::String(stepsPerBeat) + " per beat";
+    }
+}
+
+bool swingApplies(const DrumPattern& p) { return p.stepsPerBeat == 2 || p.stepsPerBeat == 4; }
+
+/** Every pattern in menu order: the factory ones by style, then the player's. */
+std::vector<NamedDrumPattern> allPatterns(DrumSession& session)
+{
+    auto all = factoryDrumPatterns();
+    session.getLibrary().reload();
+
+    for (const auto& p : session.getLibrary().getUserPatterns())
+        all.push_back(p);
+
+    return all;
+}
+
+/** Engraved text on the panel: a dark shadow under light paint. */
+void engrave(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification justification, float size = 10.5f)
+{
+    g.setFont(ui::font(size, ui::Weight::bold, 0.16f));
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawText(text, area.translated(0.0f, 1.0f), justification);
+    g.setColour(engraving);
+    g.drawText(text, area, justification);
+}
+} // namespace
+
+//==============================================================================
+/** The glass screen: pattern, style, time, the beat playing. Click for the pattern list. */
+class DrumsPage::Screen final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit Screen(DrumsPage& ownerToUse) : owner(ownerToUse)
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Click to choose a pattern");
+    }
+
+    void mouseDown(const juce::MouseEvent&) override { owner.showPatternMenu(); }
+
+    void paint(juce::Graphics& g) override
+    {
+        auto& session = owner.processor.getDrums();
+        const auto& current = session.getCurrent();
+        const auto& p = current.pattern;
+        const auto& machine = owner.processor.getDrumMachine();
+        const int playing = machine.getStep();
+
+        const auto area = getLocalBounds().toFloat();
+        ui::drawGlassScreen(g, area, 7.0f);
+        auto inner = area.reduced(16.0f, 10.0f);
+
+        // Top line: the style, and where this pattern sits in the list.
+        auto top = inner.removeFromTop(16.0f);
+        g.setFont(ui::font(11.0f, ui::Weight::bold, 0.16f));
+        const auto separator = juce::String(juce::CharPointer_UTF8("  \xc2\xb7  "));
+        ui::drawScreenText(g, current.style.toUpperCase() + (session.isModified() ? separator + "EDITED" : juce::String()), top, juce::Justification::centredLeft,
+                           session.isModified() ? amber : screenPink.withAlpha(0.7f), false);
+        ui::drawScreenText(g, playing >= 0 ? "PLAYING" : "STOPPED", top, juce::Justification::centredRight,
+                           playing >= 0 ? screenPink : screenPink.withAlpha(0.45f), false);
+
+        // The name, big.
+        auto nameArea = inner.removeFromTop(inner.getHeight() * 0.58f);
+        g.setFont(ui::font(30.0f, ui::Weight::bold, 0.01f));
+        ui::drawScreenText(g, current.name, nameArea, juce::Justification::centredLeft, screenPink);
+
+        // Bottom line: tempo, time, swing; the beats of the bar, the one playing lit; FILL.
+        auto bottom = inner;
+        const double tempo = owner.processor.getEffectiveTempo();
+        juce::String info = juce::String(juce::roundToInt(tempo)) + " BPM   " + juce::String(p.beatsPerBar) + " BEATS   " + gridName(p.stepsPerBeat).toUpperCase();
+
+        if (swingApplies(p) && p.swing > 0.001f)
+            info << "   SWING " << juce::roundToInt(50.0f + 25.0f * p.swing) << "%";
+
+        g.setFont(ui::font(11.5f, ui::Weight::semibold, 0.1f));
+        ui::drawScreenText(g, info, bottom, juce::Justification::centredLeft, screenPink.withAlpha(0.8f), false);
+
+        const bool fillComing = machine.isFillComing();
+        auto right = bottom.removeFromRight(170.0f);
+        g.setFont(ui::font(11.5f, ui::Weight::bold, 0.14f));
+        ui::drawScreenText(g, "FILL", right.removeFromRight(36.0f), juce::Justification::centredRight,
+                           fillComing ? amber : amber.withAlpha(0.15f), fillComing);
+
+        const int beatsPerBar = juce::jmax(1, p.beatsPerBar);
+        const int beat = playing >= 0 ? playing / juce::jmax(1, p.stepsPerBeat) : -1;
+        const float dot = 7.0f, gap = 6.0f;
+        float x = right.getRight() - 12.0f - (float) beatsPerBar * (dot + gap);
+
+        for (int b = 0; b < beatsPerBar; ++b)
+        {
+            const bool lit = b == beat;
+            const auto colour = b == 0 ? amber : screenPink;
+            g.setColour(lit ? colour : colour.withAlpha(0.18f));
+            g.fillEllipse(x, bottom.getCentreY() - dot * 0.5f, dot, dot);
+
+            if (lit)
+            {
+                g.setColour(colour.withAlpha(0.3f));
+                g.fillEllipse(x - 3.0f, bottom.getCentreY() - dot * 0.5f - 3.0f, dot + 6.0f, dot + 6.0f);
+            }
+
+            x += dot + gap;
+        }
+
+        // A message (saved, or why not), over the info line for a few seconds.
+        if (owner.message.isNotEmpty() && juce::Time::getMillisecondCounter() < owner.messageUntil)
+        {
+            g.setColour(juce::Colour(0xff0b0a0d));
+            g.fillRect(bottom.withTrimmedRight(-170.0f));
+            g.setFont(ui::font(11.5f, ui::Weight::semibold, 0.06f));
+            ui::drawScreenText(g, owner.message, bottom.withTrimmedRight(-170.0f), juce::Justification::centredLeft, amber, false);
+        }
+    }
+
+private:
+    DrumsPage& owner;
+};
+
+//==============================================================================
+/** The lanes and pads. */
+class DrumsPage::StepGrid final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit StepGrid(DrumsPage& ownerToUse) : owner(ownerToUse)
+    {
+        setTooltip("Click a pad: hit on or off (drag to paint). Shift-click: accent. Alt-click: ghost note. "
+                   "Right-click: hit, accent, ghost. Click a name to hear it.");
+    }
+
+    static constexpr float labelWidth = 124.0f;
+    static constexpr float ledRowHeight = 22.0f;
+
+    /** Message thread: playhead and hit lights; repaints only what changed. */
+    void update()
+    {
+        const auto& machine = owner.processor.getDrumMachine();
+        const auto now = juce::Time::getMillisecondCounter();
+        bool changed = false;
+        const int step = machine.getPart() == owner.shownPart ? machine.getStep() : -1;
+
+        if (step != shownStep)
+        {
+            shownStep = step;
+            changed = true;
+        }
+
+        for (int v = 0; v < numDrumVoices; ++v)
+        {
+            const int hits = machine.getHitCount((DrumVoice) v);
+
+            if (hits != lastHits[(size_t) v])
+            {
+                lastHits[(size_t) v] = hits;
+                flashUntil[(size_t) v] = now + 90;
+                changed = true;
+            }
+            else if (flashUntil[(size_t) v] != 0 && now > flashUntil[(size_t) v])
+            {
+                flashUntil[(size_t) v] = 0;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto& p = owner.processor.getDrums().getCurrent().pattern;
+        const int numSteps = p.numSteps();
+        const auto area = getLocalBounds().toFloat();
+
+        // The recessed well the pads sit in.
+        g.setColour(juce::Colour(0xff09080b));
+        g.fillRoundedRectangle(area, 10.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.7f), 0.0f, area.getY(), juce::Colours::transparentBlack, 0.0f,
+                                               area.getY() + 14.0f, false));
+        g.fillRoundedRectangle(area, 10.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.07f));
+        g.drawLine(area.getX() + 10.0f, area.getBottom() - 0.5f, area.getRight() - 10.0f, area.getBottom() - 0.5f, 1.0f);
+
+        // Beat numbers and the step LEDs along the top.
+        for (int s = 0; s < numSteps; ++s)
+        {
+            const auto column = padColumn(s, p);
+            const bool beatStart = s % p.stepsPerBeat == 0;
+            const float ledY = area.getY() + ledRowHeight * 0.5f + 3.0f;
+
+            if (beatStart)
+            {
+                g.setFont(ui::font(10.0f, ui::Weight::bold, 0.1f));
+                g.setColour(engraving);
+                g.drawText(juce::String(s / p.stepsPerBeat + 1), juce::Rectangle<float>(column.getX() - 2.0f, area.getY() + 2.0f, 16.0f, 12.0f),
+                           juce::Justification::centredLeft);
+            }
+
+            const bool lit = s == shownStep;
+            ui::drawJewelLed(g, { column.getCentreX(), ledY + 3.0f }, 3.0f, lit, beatStart ? amber : pink);
+        }
+
+        // Lanes.
+        for (int row = 0; row < numDrumVoices; ++row)
+        {
+            const auto voice = laneOrder[(size_t) row];
+            const auto rowArea = laneArea(row);
+
+            // The name, with a light that flashes on every hit.
+            const auto label = rowArea.withWidth(labelWidth).reduced(8.0f, 3.0f);
+            const bool flashing = flashUntil[(size_t) voice] != 0;
+            ui::drawJewelLed(g, { label.getX() + 8.0f, label.getCentreY() }, 3.5f, flashing, pink);
+            g.setFont(ui::font(12.5f, ui::Weight::semibold, 0.06f));
+            g.setColour(juce::Colours::black.withAlpha(0.7f));
+            g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(20.0f).translated(0.0f, 1.0f), juce::Justification::centredLeft);
+            g.setColour(flashing ? juce::Colours::white : juce::Colour(0xffd9d6de));
+            g.drawText(drumVoiceNames()[(int) voice], label.withTrimmedLeft(20.0f), juce::Justification::centredLeft);
+
+            for (int s = 0; s < numSteps; ++s)
+                drawPad(g, padArea(row, s, p), p.at(owner.shownPart, voice, s), s % p.stepsPerBeat == 0, s == shownStep);
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const auto& p = owner.processor.getDrums().getCurrent().pattern;
+        const int row = rowAt(e.position.y);
+
+        if (row < 0)
+            return;
+
+        const auto voice = laneOrder[(size_t) row];
+
+        // The name: hear the piece.
+        if (e.position.x < labelWidth)
+        {
+            owner.processor.auditionDrum(voice, DrumHit::accent);
+            return;
+        }
+
+        const int s = stepAt(e.position.x, p);
+
+        if (s < 0)
+            return;
+
+        const auto hit = p.at(owner.shownPart, voice, s);
+
+        if (e.mods.isPopupMenu())
+            painting = hit == DrumHit::normal ? DrumHit::accent : hit == DrumHit::accent ? DrumHit::ghost : hit == DrumHit::ghost ? DrumHit::normal : DrumHit::accent;
+        else if (e.mods.isShiftDown())
+            painting = hit == DrumHit::accent ? DrumHit::off : DrumHit::accent;
+        else if (e.mods.isAltDown())
+            painting = hit == DrumHit::ghost ? DrumHit::off : DrumHit::ghost;
+        else
+            painting = hit == DrumHit::off ? DrumHit::normal : DrumHit::off;
+
+        paintAt(row, s, true);
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (! painting || e.mods.isPopupMenu())
+            return;
+
+        const auto& p = owner.processor.getDrums().getCurrent().pattern;
+        const int row = rowAt(e.position.y);
+        const int s = stepAt(e.position.x, p);
+
+        if (row >= 0 && s >= 0)
+            paintAt(row, s, false);
+    }
+
+    void mouseUp(const juce::MouseEvent&) override { painting.reset(); }
+
+private:
+    void paintAt(int row, int s, bool first)
+    {
+        auto p = owner.processor.getDrums().getCurrent().pattern;
+        const auto voice = laneOrder[(size_t) row];
+
+        if (p.at(owner.shownPart, voice, s) == *painting)
+            return;
+
+        p.set(owner.shownPart, voice, s, *painting);
+        owner.edit(p);
+
+        // Hear what was added while stopped (only the pad clicked, not every pad painted).
+        if (first && *painting != DrumHit::off && owner.processor.getDrumMachine().getStep() < 0)
+            owner.processor.auditionDrum(voice, *painting);
+    }
+
+    float rowHeight() const { return ((float) getHeight() - ledRowHeight - 10.0f) / (float) numDrumVoices; }
+
+    juce::Rectangle<float> laneArea(int row) const
+    {
+        return { 0.0f, ledRowHeight + 4.0f + (float) row * rowHeight(), (float) getWidth(), rowHeight() };
+    }
+
+    int rowAt(float y) const
+    {
+        const int row = (int) std::floor((y - ledRowHeight - 4.0f) / rowHeight());
+        return row >= 0 && row < numDrumVoices ? row : -1;
+    }
+
+    /** The horizontal extent of a step's pads: beats are separated by a wider gap. */
+    juce::Rectangle<float> padColumn(int s, const DrumPattern& p) const
+    {
+        constexpr float stepGap = 3.0f, beatGap = 10.0f;
+        const int numSteps = p.numSteps();
+        const float left = labelWidth, right = (float) getWidth() - 10.0f;
+        const float gaps = (float) (numSteps - 1) * stepGap + (float) (p.beatsPerBar - 1) * (beatGap - stepGap);
+        const float width = (right - left - gaps) / (float) numSteps;
+        const float x = left + (float) s * (width + stepGap) + (float) (s / juce::jmax(1, p.stepsPerBeat)) * (beatGap - stepGap);
+        return { x, 0.0f, width, (float) getHeight() };
+    }
+
+    juce::Rectangle<float> padArea(int row, int s, const DrumPattern& p) const
+    {
+        const auto lane = laneArea(row);
+        const auto column = padColumn(s, p);
+        return { column.getX(), lane.getY() + 2.0f, column.getWidth(), lane.getHeight() - 4.0f };
+    }
+
+    int stepAt(float x, const DrumPattern& p) const
+    {
+        for (int s = 0; s < p.numSteps(); ++s)
+        {
+            const auto column = padColumn(s, p);
+
+            if (x >= column.getX() - 1.5f && x < column.getRight() + 1.5f)
+                return s;
+        }
+
+        return -1;
+    }
+
+    /** A rubber step pad: dark when empty (lighter on the beat), lit pink by how hard it is hit. */
+    static void drawPad(juce::Graphics& g, juce::Rectangle<float> r, DrumHit hit, bool beatStart, bool playing)
+    {
+        const float corner = std::min(6.0f, r.getWidth() * 0.25f);
+
+        // Shadow under the pad.
+        g.setColour(juce::Colours::black.withAlpha(0.8f));
+        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), corner);
+
+        if (hit == DrumHit::off)
+        {
+            // The step playing: the pad's LED glows faintly through the rubber.
+            auto top = beatStart ? juce::Colour(0xff34313a) : juce::Colour(0xff2a2730);
+            auto bottom = beatStart ? juce::Colour(0xff1d1b21) : juce::Colour(0xff17151a);
+
+            if (playing)
+            {
+                top = top.interpolatedWith(pink, 0.16f);
+                bottom = bottom.interpolatedWith(pink, 0.08f);
+            }
+
+            g.setGradientFill(juce::ColourGradient(top, r.getX(), r.getY(), bottom, r.getX(), r.getBottom(), false));
+            g.fillRoundedRectangle(r, corner);
+            g.setColour(juce::Colours::white.withAlpha(playing ? 0.16f : 0.08f));
+            g.drawLine(r.getX() + corner, r.getY() + 1.0f, r.getRight() - corner, r.getY() + 1.0f, 1.0f);
+            g.setColour(playing ? pink.withAlpha(0.35f) : juce::Colours::black.withAlpha(0.9f));
+            g.drawRoundedRectangle(r, corner, 1.0f);
+            return;
+        }
+
+        // Lit: the LED under the rubber shines through, brighter for harder hits.
+        const float strength = hit == DrumHit::accent ? 1.0f : hit == DrumHit::normal ? 0.72f : 0.36f;
+        const auto core = (hit == DrumHit::accent ? juce::Colour(0xffff4fa6) : pink).withMultipliedBrightness(0.45f + 0.55f * strength);
+
+        if (hit != DrumHit::ghost)
+        {
+            g.setColour(pink.withAlpha(0.22f * strength + (playing ? 0.15f : 0.0f)));
+            g.fillRoundedRectangle(r.expanded(3.0f), corner + 3.0f); // glow around it
+        }
+
+        g.setGradientFill(juce::ColourGradient(core.brighter(0.35f + (playing ? 0.4f : 0.0f)), r.getCentreX(), r.getY() + r.getHeight() * 0.35f,
+                                               core.darker(0.5f), r.getCentreX(), r.getBottom() + r.getHeight() * 0.3f, true));
+        g.fillRoundedRectangle(r, corner);
+
+        // Specular light along the top of the rubber, and the outline.
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.35f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getX(),
+                                               r.getY() + r.getHeight() * 0.45f, false));
+        g.fillRoundedRectangle(r.reduced(1.5f).withHeight(r.getHeight() * 0.45f), corner - 1.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.6f));
+        g.drawRoundedRectangle(r, corner, 1.0f);
+
+        if (hit == DrumHit::ghost)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.55f));
+            g.fillEllipse(r.getCentreX() - 2.5f, r.getCentreY() - 2.5f, 5.0f, 5.0f);
+        }
+        else if (hit == DrumHit::accent)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            const float w = std::min(14.0f, r.getWidth() * 0.5f);
+            g.fillRoundedRectangle(r.getCentreX() - w * 0.5f, r.getBottom() - 6.0f, w, 2.5f, 1.2f); // a bar: accent
+        }
+    }
+
+    DrumsPage& owner;
+    std::optional<DrumHit> painting;
+    int shownStep = -1;
+    std::array<int, numDrumVoices> lastHits {};
+    std::array<juce::uint32, numDrumVoices> flashUntil {};
+};
+
+//==============================================================================
+DrumsPage::DrumsPage(PluginProcessor& processorToUse)
+    : processor(processorToUse),
+      screen(std::make_unique<Screen>(*this)),
+      grid(std::make_unique<StepGrid>(*this)),
+      level(processorToUse, params::id::drumsLevel, "Level")
+{
+    level.setCompact(true);
+    level.setTextColours(juce::Colour(0xffb9b9c2), juce::Colours::white);
+
+    swing.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    swing.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    swing.setRange(0.0, 1.0, 0.01);
+    swing.setDoubleClickReturnValue(true, 0.0);
+    swing.setTooltip("Swing: every second 8th or 16th comes later (50 % straight, 67 % a triplet feel, 75 % dotted). Only on 8ths and 16ths.");
+    swing.onValueChange = [this]
+    {
+        auto p = processor.getDrums().getCurrent().pattern;
+        p.swing = (float) swing.getValue();
+        edit(p);
+    };
+
+    start.setTooltip("Start or stop the drums (the same as Drums in the header). Right-click: MIDI Learn");
+    start.onClick = [this] { processor.toggleDrums(); };
+    start.onRightClick = [this]
+    {
+        MidiTarget target;
+        target.kind = MidiTarget::Kind::drumsStartStop;
+        showMidiLearnMenu(processor, target, &start);
+    };
+
+    fill.ledColour = amber;
+    fill.setTooltip("Play the fill: from the next step to the end of the bar (the whole next bar in the last beat), then a crash. Right-click: MIDI Learn");
+    fill.onClick = [this] { processor.drumsFill(); };
+    fill.onRightClick = [this]
+    {
+        MidiTarget target;
+        target.kind = MidiTarget::Kind::drumsFill;
+        showMidiLearnMenu(processor, target, &fill);
+    };
+
+    previous.setTooltip("Previous pattern");
+    previous.onClick = [this] { step(-1); };
+    next.setTooltip("Next pattern");
+    next.onClick = [this] { step(1); };
+
+    beats.setTooltip("Beats in a bar");
+    beats.onClick = [this] { showBeatsMenu(); };
+    gridKey.setTooltip("Steps per beat: 8ths, triplets (shuffles, 12/8), 16ths or 16th-note triplets");
+    gridKey.onClick = [this] { showGridMenu(); };
+
+    grooveBar.setTooltip("Edit the groove: the bar that repeats");
+    grooveBar.onClick = [this] { setShownPart(DrumPattern::groove); };
+    fillBar.ledColour = amber;
+    fillBar.setTooltip("Edit the fill: the bar Fill plays (from where it was pressed to the end of the bar)");
+    fillBar.onClick = [this] { setShownPart(DrumPattern::fill); };
+
+    saveKey.setTooltip("Save the changes to your pattern (factory patterns: Save as)");
+    saveKey.onClick = [this] { save(); };
+    saveAsKey.setTooltip("Save as one of your patterns, under a new name");
+    saveAsKey.onClick = [this] { saveAs(); };
+    more.setTooltip("Clear a bar, copy one bar to the other, delete your pattern");
+    more.onClick = [this] { showMoreMenu(); };
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> { screen.get(), grid.get(), &start, &fill, &previous, &next, &beats, &gridKey,
+                                                                        &grooveBar, &fillBar, &saveKey, &saveAsKey, &more, &level, &swing })
+        addAndMakeVisible(c);
+
+    setLookAndFeel(&rackLook);
+    refreshControls();
+}
+
+DrumsPage::~DrumsPage()
+{
+    setLookAndFeel(nullptr);
+}
+
+void DrumsPage::edit(const DrumPattern& pattern)
+{
+    processor.getDrums().edit(pattern);
+    refreshControls();
+    screen->repaint();
+    grid->repaint();
+}
+
+void DrumsPage::setShownPart(int part)
+{
+    shownPart = part;
+    refreshControls();
+    grid->update();
+    grid->repaint();
+}
+
+void DrumsPage::refreshControls()
+{
+    auto& session = processor.getDrums();
+    const auto& p = session.getCurrent().pattern;
+    lastVersion = session.getVersion();
+
+    grooveBar.lit = shownPart == DrumPattern::groove;
+    fillBar.lit = shownPart == DrumPattern::fill;
+    saveKey.lit = session.isModified();
+    swing.setValue(p.swing, juce::dontSendNotification);
+    swing.setEnabled(swingApplies(p));
+
+    for (auto* key : { &grooveBar, &fillBar, &saveKey })
+        key->repaint();
+
+    repaint();
+}
+
+void DrumsPage::update()
+{
+    auto& session = processor.getDrums();
+
+    if (session.getVersion() != lastVersion)
+    {
+        refreshControls();
+        grid->repaint();
+    }
+
+    const auto& machine = processor.getDrumMachine();
+    const bool on = processor.getParameters().getRawParameterValue(params::id::drumsOn)->load() > 0.5f;
+
+    if (start.lit != on || fill.lit != machine.isFillComing())
+    {
+        start.lit = on;
+        fill.lit = machine.isFillComing();
+        start.repaint();
+        fill.repaint();
+    }
+
+    screen->repaint(); // the beat light, the tempo and the message
+    grid->update();
+}
+
+void DrumsPage::step(int delta)
+{
+    auto& session = processor.getDrums();
+    const auto all = allPatterns(session);
+    const auto& current = session.getCurrent();
+    int index = -1;
+
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].name == current.name && all[i].style == current.style)
+            index = (int) i;
+
+    const int count = (int) all.size();
+    const int target = index < 0 ? 0 : (index + delta + count) % count;
+    session.select(all[(size_t) target]);
+    refreshControls();
+}
+
+void DrumsPage::showPatternMenu()
+{
+    auto& session = processor.getDrums();
+    const auto all = allPatterns(session);
+    const auto& current = session.getCurrent();
+    juce::PopupMenu menu;
+
+    for (const auto& style : drumStyles())
+    {
+        bool header = false;
+
+        for (const auto& p : all)
+        {
+            if (p.style != style)
+                continue;
+
+            if (! header)
+            {
+                menu.addSectionHeader(style == NamedDrumPattern::userStyle ? juce::String("Yours") : style);
+                header = true;
+            }
+
+            menu.addItem(p.name, true, p.name == current.name && p.style == current.style, [this, p]
+            {
+                processor.getDrums().select(p);
+                refreshControls();
+            });
+        }
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(screen.get()));
+}
+
+void DrumsPage::showBeatsMenu()
+{
+    const auto& p = processor.getDrums().getCurrent().pattern;
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Beats in a bar");
+
+    for (int b = 1; b <= DrumPattern::maxBeatsPerBar; ++b)
+    {
+        menu.addItem(juce::String(b) + (b == 1 ? " beat" : " beats"), true, b == p.beatsPerBar, [this, b]
+        {
+            auto copy = processor.getDrums().getCurrent().pattern;
+            copy.resize(b, copy.stepsPerBeat);
+            edit(copy);
+        });
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&beats));
+}
+
+void DrumsPage::showGridMenu()
+{
+    const auto& p = processor.getDrums().getCurrent().pattern;
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Steps per beat");
+
+    for (const int perBeat : { 2, 3, 4, 6 })
+    {
+        menu.addItem(gridName(perBeat), true, perBeat == p.stepsPerBeat, [this, perBeat]
+        {
+            auto copy = processor.getDrums().getCurrent().pattern;
+            copy.resize(copy.beatsPerBar, perBeat);
+            edit(copy);
+        });
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&gridKey));
+}
+
+void DrumsPage::showMoreMenu()
+{
+    auto& session = processor.getDrums();
+    const bool fillShown = shownPart == DrumPattern::fill;
+    juce::PopupMenu menu;
+
+    menu.addItem(fillShown ? "Clear the fill bar" : "Clear the groove bar", [this]
+    {
+        auto p = processor.getDrums().getCurrent().pattern;
+        p.parts[(size_t) shownPart] = {};
+        edit(p);
+    });
+    menu.addItem("Copy the groove to the fill bar", [this]
+    {
+        auto p = processor.getDrums().getCurrent().pattern;
+        p.parts[(size_t) DrumPattern::fill] = p.parts[(size_t) DrumPattern::groove];
+        edit(p);
+        setShownPart(DrumPattern::fill);
+    });
+    menu.addItem("Copy the fill to the groove bar", [this]
+    {
+        auto p = processor.getDrums().getCurrent().pattern;
+        p.parts[(size_t) DrumPattern::groove] = p.parts[(size_t) DrumPattern::fill];
+        edit(p);
+        setShownPart(DrumPattern::groove);
+    });
+    menu.addSeparator();
+    menu.addItem("Revert to the saved pattern", session.isModified(), false, [this]
+    {
+        auto& s = processor.getDrums();
+        const auto current = s.getCurrent();
+
+        for (const auto& p : allPatterns(s))
+            if (p.name == current.name && p.style == current.style)
+                s.select(p);
+
+        refreshControls();
+    });
+    menu.addItem("Delete this pattern", session.getCurrent().isUser(), false, [this]
+    {
+        juce::String error;
+
+        if (processor.getDrums().removeCurrent(error))
+            message = "Deleted from your patterns (still playing until you choose another)";
+        else
+            message = error;
+
+        messageUntil = juce::Time::getMillisecondCounter() + 4000;
+        refreshControls();
+    });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&more));
+}
+
+void DrumsPage::save()
+{
+    auto& session = processor.getDrums();
+
+    if (! session.getCurrent().isUser())
+    {
+        saveAs();
+        return;
+    }
+
+    juce::String error;
+    message = session.save(error) ? juce::String("Saved") : error;
+    messageUntil = juce::Time::getMillisecondCounter() + 3000;
+    refreshControls();
+}
+
+void DrumsPage::saveAs()
+{
+    const auto& current = processor.getDrums().getCurrent();
+    const auto suggestion = current.isUser() ? current.name : current.name + " (mine)";
+
+    promptForText(prompt, "Save drum pattern", suggestion, "Save", [this](const juce::String& name)
+    {
+        juce::String error;
+        message = processor.getDrums().saveAs(name, error) ? "Saved as \"" + name.trim() + "\"" : error;
+        messageUntil = juce::Time::getMillisecondCounter() + 3000;
+        refreshControls();
+    });
+}
+
+//==============================================================================
+void DrumsPage::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+
+    // The body: dark anodised metal with fine brushing (cached), a lit top edge and a leopard trim.
+    if (bodyCache.getWidth() != getWidth() || bodyCache.getHeight() != getHeight())
+    {
+        bodyCache = juce::Image(juce::Image::ARGB, juce::jmax(1, getWidth()), juce::jmax(1, getHeight()), true);
+        juce::Graphics c(bodyCache);
+        const auto body = area.reduced(1.0f);
+        c.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a282e), 0.0f, body.getY(), juce::Colour(0xff121115), 0.0f, body.getBottom(), false));
+        c.fillRoundedRectangle(body, 16.0f);
+
+        juce::Random random(0x5eed);
+        c.reduceClipRegion(body.toNearestInt());
+
+        for (float y = body.getY() + 2.0f; y < body.getBottom(); y += 1.0f)
+        {
+            c.setColour(juce::Colours::white.withAlpha(0.006f + 0.014f * random.nextFloat()));
+            c.fillRect(body.getX(), y, body.getWidth(), 1.0f);
+        }
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillRoundedRectangle(area.translated(0.0f, 3.0f), 16.0f);
+    g.setOpacity(1.0f); // images are drawn with the last colour's opacity (the shadow's)
+    g.drawImageAt(bodyCache, 0, 0);
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.drawLine(area.getX() + 16.0f, area.getY() + 1.5f, area.getRight() - 16.0f, area.getY() + 1.5f, 1.0f);
+    g.setColour(juce::Colours::black);
+    g.drawRoundedRectangle(area.reduced(0.5f), 16.0f, 1.0f);
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        const auto trim = juce::Rectangle<float>(area.getX() + 16.0f, area.getY() + 5.0f, area.getWidth() - 32.0f, 5.0f);
+        g.reduceClipRegion(trim.toNearestInt());
+        ui::drawLeopard(g, trim, ui::LeopardVariant::classic, ui::Theme::dark(), 41, 0.3f);
+    }
+
+    for (const auto& corner : { juce::Point<float>(14.0f, 22.0f), juce::Point<float>(area.getRight() - 14.0f, 22.0f),
+                                juce::Point<float>(14.0f, area.getBottom() - 14.0f), juce::Point<float>(area.getRight() - 14.0f, area.getBottom() - 14.0f) })
+        ui::drawScrew(g, corner, 5.0f, (juce::uint32) (corner.x * 7.0f + corner.y));
+
+    // The name plate.
+    const auto plate = juce::Rectangle<float>(30.0f, 22.0f, 200.0f, 96.0f);
+    ui::drawSigil(g, { plate.getX() + 26.0f, plate.getCentreY() - 2.0f }, 22.0f, pink.withAlpha(0.6f));
+    g.setFont(ui::font(23.0f, ui::Weight::bold, 0.04f));
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.drawText("Purrcussion", plate.withTrimmedLeft(56.0f).withTrimmedBottom(36.0f).translated(0.0f, 1.0f), juce::Justification::bottomLeft);
+    g.setColour(pink);
+    g.drawText("Purrcussion", plate.withTrimmedLeft(56.0f).withTrimmedBottom(36.0f), juce::Justification::bottomLeft);
+    engrave(g, "DRUM MACHINE", plate.withTrimmedLeft(57.0f).withTrimmedTop(62.0f).withHeight(14.0f), juce::Justification::centredLeft, 10.0f);
+
+    // Engraved labels over the controls.
+    const auto labelAbove = [&g](juce::Component& c, const juce::String& text, float width = 0.0f)
+    {
+        const auto b = c.getBounds().toFloat();
+        engrave(g, text, { b.getX(), b.getY() - 17.0f, width > 0.0f ? width : b.getWidth(), 14.0f }, juce::Justification::centredLeft);
+    };
+
+    labelAbove(previous, "PATTERN", 120.0f);
+    labelAbove(start, "DRUMS", 120.0f);
+    labelAbove(beats, "TIME", 120.0f);
+    labelAbove(grooveBar, "EDIT", 200.0f);
+    labelAbove(saveKey, "STORE", 200.0f);
+
+    // The swing knob's name and value (the level knob draws its own).
+    const auto sw = swing.getBounds().toFloat();
+    engrave(g, "SWING", sw.withY(sw.getY() - 17.0f).withHeight(14.0f), juce::Justification::centred);
+    const auto& p = processor.getDrums().getCurrent().pattern;
+    g.setFont(ui::font(11.5f, ui::Weight::semibold));
+    g.setColour(swingApplies(p) ? juce::Colours::white : juce::Colour(0xff6c6873));
+    g.drawText(swingApplies(p) ? juce::String(juce::roundToInt(50.0f + 25.0f * p.swing)) + "%" : juce::String("-"),
+               sw.withY(sw.getBottom() + 2.0f).withHeight(14.0f), juce::Justification::centred);
+}
+
+void DrumsPage::resized()
+{
+    auto area = getLocalBounds().reduced(24, 0);
+    auto top = area.removeFromTop(132).withTrimmedTop(26);
+
+    // Name plate | screen | pattern keys | transport | time | swing | level
+    top.removeFromLeft(214);
+    screen->setBounds(top.removeFromLeft(430).withTrimmedBottom(10));
+    top.removeFromLeft(16);
+
+    auto patternKeys = top.removeFromLeft(92).withHeight(72).translated(0, 10);
+    previous.setBounds(patternKeys.removeFromTop(32));
+    next.setBounds(patternKeys.removeFromBottom(32));
+    top.removeFromLeft(16);
+
+    auto transport = top.removeFromLeft(104).withHeight(72).translated(0, 10);
+    start.setBounds(transport.removeFromTop(32));
+    fill.setBounds(transport.removeFromBottom(32));
+    top.removeFromLeft(16);
+
+    auto time = top.removeFromLeft(92).withHeight(72).translated(0, 10);
+    beats.setBounds(time.removeFromTop(32));
+    gridKey.setBounds(time.removeFromBottom(32));
+    top.removeFromLeft(14);
+
+    swing.setBounds(top.removeFromLeft(76).withHeight(64).translated(0, 12).reduced(4));
+    top.removeFromLeft(6);
+    level.setBounds(top.removeFromLeft(86).withHeight(96).translated(0, -6));
+
+    // Edit and store keys over the grid.
+    auto keys = area.removeFromTop(52).withTrimmedTop(14).withTrimmedBottom(4);
+    grooveBar.setBounds(keys.removeFromLeft(118));
+    keys.removeFromLeft(8);
+    fillBar.setBounds(keys.removeFromLeft(104));
+    more.setBounds(keys.removeFromRight(86));
+    keys.removeFromRight(8);
+    saveAsKey.setBounds(keys.removeFromRight(96));
+    keys.removeFromRight(8);
+    saveKey.setBounds(keys.removeFromRight(86));
+
+    area.removeFromTop(8);
+    grid->setBounds(area.withTrimmedBottom(22));
+}
+
+} // namespace dsg

@@ -54,6 +54,8 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
         case MidiTarget::Kind::looperStop:
         case MidiTarget::Kind::looperUndo:
         case MidiTarget::Kind::looperClear:
+        case MidiTarget::Kind::drumsStartStop:
+        case MidiTarget::Kind::drumsFill:
             // Fire once per press: on press only, unless the controller only ever sends value 0.
             return isProgram || zeroValue ? SwitchMode::anyMessage : SwitchMode::onOff;
 

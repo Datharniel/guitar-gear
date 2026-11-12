@@ -1,5 +1,6 @@
 #include "plugin/PluginEditor.h"
 
+#include "plugin/DrumsPage.h"
 #include "plugin/HeaderBar.h"
 #include "plugin/Pages.h"
 #include "plugin/Parameters.h"
@@ -119,17 +120,17 @@ public:
           presets(p),
           tone3000(p),
           settings(p, interfaceSettings.theme, interfaceSettings.scale),
+          drums(p),
           tunerDisplay(header.getTunerReader(), p)
     {
-        const char* names[] { "Rig", "Presets", "TONE3000", "Settings" };
-
-        for (int i = 0; i < 4; ++i)
+        for (size_t i = 0; i < tabs.size(); ++i)
         {
-            auto& tab = tabs[(size_t) i];
-            tab.setButtonText(names[i]);
+            auto& tab = tabs[i];
+            const auto tabPage = tabPages[i];
+            tab.setButtonText(tabName(tabPage));
             tab.setClickingTogglesState(false);
             tab.setRadioGroupId(31);
-            tab.onClick = [this, i] { if (onTab) onTab((Page) i); };
+            tab.onClick = [this, tabPage] { if (onTab) onTab(tabPage); };
             addAndMakeVisible(tab);
         }
 
@@ -168,7 +169,7 @@ public:
         for (juce::Component* c : std::initializer_list<juce::Component*> { &header, &scenes, &rig })
             addAndMakeVisible(c);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &tunerDisplay, &learnBanner })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &drums, &tunerDisplay, &learnBanner })
             addChildComponent(c);
 
         auto& r = processor.getRig();
@@ -195,13 +196,14 @@ public:
 
     void show(Page shown)
     {
-        for (int i = 0; i < 4; ++i)
-            tabs[(size_t) i].setToggleState((int) shown == i, juce::dontSendNotification);
+        for (size_t i = 0; i < tabs.size(); ++i)
+            tabs[i].setToggleState(tabPages[i] == shown, juce::dontSendNotification);
 
         rig.setVisible(shown == Page::rig);
         presets.setVisible(shown == Page::presets);
         tone3000.setVisible(shown == Page::tone3000);
         settings.setVisible(shown == Page::settings);
+        drums.setVisible(shown == Page::drums);
 
         if (shown == Page::presets)
             presets.refresh();
@@ -250,6 +252,9 @@ public:
 
         if (current == Page::rig)
             rig.refresh();
+
+        if (current == Page::drums)
+            drums.update();
 
         learnBanner.setVisible(processor.isLearningMidi());
     }
@@ -301,7 +306,7 @@ public:
         area.removeFromTop(10);
         const auto pageArea = area.reduced(margin, 0).withTrimmedBottom(margin);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings, &drums })
             c->setBounds(pageArea);
 
         tunerDisplay.setBounds(getLocalBounds().withTrimmedTop(headerHeight)); // over everything but the header (its Tuner button closes it too)
@@ -311,19 +316,37 @@ public:
     }
 
 private:
-    juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 480, tabsHeight - 16 }; }
+    juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 560, tabsHeight - 16 }; }
+
+    // The page keys in order (the enum keeps its values: Drums came last).
+    static constexpr std::array<Page, 5> tabPages { Page::rig, Page::presets, Page::drums, Page::tone3000, Page::settings };
+
+    static const char* tabName(Page page)
+    {
+        switch (page)
+        {
+            case Page::rig: return "Rig";
+            case Page::presets: return "Presets";
+            case Page::drums: return "Drums";
+            case Page::tone3000: return "TONE3000";
+            case Page::settings: return "Settings";
+        }
+
+        return "";
+    }
 
     PluginProcessor& processor;
     ui::LookAndFeel rackLook { ui::Theme::dark() }; // before the components that use it
     HeaderBar header;
     PresetBar presetBar;
-    std::array<TabKey, 4> tabs;
+    std::array<TabKey, 5> tabs;
     FullScreenButton fullScreen;
     SceneBar scenes;
     RigPage rig;
     PresetsPage presets;
     Tone3000Page tone3000;
     SettingsPage settings;
+    DrumsPage drums;
     TunerDisplay tunerDisplay;
     juce::TextButton learnBanner;
     std::unique_ptr<SetupWizard> wizard;

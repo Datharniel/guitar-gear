@@ -113,6 +113,8 @@ target_sources(dsg_shared INTERFACE
     src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
     src/dsp/Tuner.cpp
+    src/dsp/drums/DrumKit.cpp
+    src/dsp/drums/DrumMachine.cpp
     src/dsp/pedals/Delays.cpp
     src/dsp/pedals/Drive.cpp
     src/dsp/pedals/Dynamics.cpp
@@ -131,6 +133,7 @@ target_sources(dsg_shared INTERFACE
     src/t3k/Types.cpp
     src/engine/AmpStage.cpp
     src/engine/CapturePedal.cpp
+    src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp
     src/engine/MidiMapping.cpp
@@ -147,6 +150,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/ChainStrip.cpp
     src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
+    src/plugin/DrumsPage.cpp
     src/plugin/Pages.cpp
     src/plugin/ParameterKnob.cpp
     src/plugin/PedalComponent.cpp
@@ -307,6 +311,7 @@ if(DSG_BUILD_TESTS)
     add_executable(dsg_tests
         tests/CabTests.cpp
         tests/DspBlockTests.cpp
+        tests/DrumTests.cpp
         tests/EngineTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp

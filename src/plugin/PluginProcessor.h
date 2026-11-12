@@ -3,6 +3,8 @@
 #include "dsp/NoiseGate.h"
 #include "dsp/OutputGuard.h"
 #include "dsp/Metronome.h"
+#include "dsp/drums/DrumMachine.h"
+#include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
 #include "engine/MidiMapping.h"
 #include "engine/MidiMonitor.h"
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 
 namespace dsg
 {
@@ -109,6 +112,19 @@ public:
     bool lastMetronomeBeatWasAccent() const noexcept { return metronome.lastWasAccent(); }
     int getMetronomeBeatInBar() const noexcept { return metronome.getBeatInBar(); }
 
+    /** Message thread: the drum machine's pattern, the player's pattern library and unsaved edits. */
+    DrumSession& getDrums() noexcept { return *drums; }
+
+    /** Message thread: a fill (Fill key) or a hit to hear (a lane's name). Done at the next block. */
+    void drumsFill() { drumCommands.push({ DrumUiCommand::Type::fill, DrumVoice::kick, DrumHit::off }); }
+    void auditionDrum(DrumVoice voice, DrumHit hit) { drumCommands.push({ DrumUiCommand::Type::audition, voice, hit }); }
+
+    /** Message thread: starts or stops the drums (the Drums key). */
+    void toggleDrums();
+
+    /** Any thread: what the drum machine plays (step -1 when stopped), for the playhead and the lights. */
+    const DrumMachine& getDrumMachine() const noexcept { return drumMachine; }
+
     /** Message thread: true while the tempo comes from the host (Follow host tempo, and the host gives one). */
     bool isTempoFromHost() const noexcept;
 
@@ -191,6 +207,24 @@ private:
     Engine engine;
     Metronome metronome;
     bool metronomeWasOn = false; // audio thread
+    DrumMachine drumMachine;
+    int drumsOnIndex = -1, drumsLevelIndex = -1;
+    std::unique_ptr<DrumSession> drums;
+    SpscQueue<DrumPattern, 4> drumPatternsIn; // message thread -> audio thread (the newest wins)
+    std::optional<DrumPattern> waitingDrumPattern; // message thread: while the queue is full
+    struct DrumUiCommand
+    {
+        enum class Type : std::uint8_t
+        {
+            fill,
+            audition
+        };
+
+        Type type = Type::fill;
+        DrumVoice voice = DrumVoice::kick;
+        DrumHit hit = DrumHit::off;
+    };
+    SpscQueue<DrumUiCommand, 32> drumCommands; // message thread -> audio thread
     int metronomeOnIndex = -1, metronomeLevelIndex = -1, metronomeAccentIndex = -1;
     SafetyLimiter limiter;
     OutputGuard outputGuard;

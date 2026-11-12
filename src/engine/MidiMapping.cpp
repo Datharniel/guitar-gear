@@ -34,6 +34,8 @@ const char* kindName(MidiTarget::Kind kind)
         case MidiTarget::Kind::looperStop: return "looperStop";
         case MidiTarget::Kind::looperUndo: return "looperUndo";
         case MidiTarget::Kind::looperClear: return "looperClear";
+        case MidiTarget::Kind::drumsStartStop: return "drumsStartStop";
+        case MidiTarget::Kind::drumsFill: return "drumsFill";
     }
 
     return "scene";
@@ -134,6 +136,8 @@ juce::String MidiTarget::describe() const
         case Kind::looperStop: return "Looper: Stop";
         case Kind::looperUndo: return "Looper: Undo";
         case Kind::looperClear: return "Looper: Clear";
+        case Kind::drumsStartStop: return "Drums: Start/Stop";
+        case Kind::drumsFill: return "Drums: Fill";
     }
 
     return {};
@@ -175,7 +179,7 @@ std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
                                         MidiTarget::Kind::nextPreset, MidiTarget::Kind::previousPreset, MidiTarget::Kind::parameter,
                                         MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo,
                                         MidiTarget::Kind::looperRecord, MidiTarget::Kind::looperStop, MidiTarget::Kind::looperUndo,
-                                        MidiTarget::Kind::looperClear };
+                                        MidiTarget::Kind::looperClear, MidiTarget::Kind::drumsStartStop, MidiTarget::Kind::drumsFill };
     static constexpr std::array modes { SwitchMode::anyMessage, SwitchMode::onOff, SwitchMode::toggleEvery, SwitchMode::togglePress };
 
     if (const auto* items = list.getArray())

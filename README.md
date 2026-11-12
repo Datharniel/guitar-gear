@@ -50,6 +50,7 @@ Download the zip from the latest **Windows build** run on GitHub (Actions tab) a
 - **Tuner:** the button turns the tuner on, which mutes the output unless *Mute while tuning* is off in Settings. The big tuner covers the pages; click anywhere on it to close it.
 - **The small screen next to Tuner** always shows the note you are playing and how far off it is, without muting anything. Click it to open the big tuner.
 - **Metronome:** the tempo screen (drag, scroll or double-click to change it), **Click** and **TAP**. See *Settings page*.
+- **Drums** starts and stops the drum machine; **Fill** plays a fill (its light is on while a fill is coming). See *Drums page*.
 - **Preset bar** (beside the page tabs):
   - `<` and `>` step through presets;
   - the name opens the list (load, save as new, open the folder);
@@ -94,6 +95,27 @@ The eight footswitches under the tabs:
 ### Presets page
 
 Your presets on the left. MIDI on the right: the settings, the learned mappings and a **MIDI monitor** showing every message the plugin receives.
+
+### Drums page
+
+**Purrcussion**, a drum machine to practise with. It plays on the metronome's tempo (REAPER's beats when *Follow host tempo* is on and REAPER plays), added to the output like the metronome, and is always stopped when the plugin opens.
+
+- **The screen:** the pattern and its style, the tempo, the bar and the swing, a dot for each beat (lit as it plays) and **FILL** when a fill is coming. **Click the screen** to choose a pattern; **Prev** and **Next** step through them.
+- **Patterns:** Metal (Thrash Beat, Double Bass, Blast Beat, Gallop, Breakdown, Metalcore), Rock (Rock Beat, Ride Rock, Four on the Floor, Half-Time, Punk), Blues (Shuffle, Slow Blues 12/8, Texas Shuffle, Boogie), then yours.
+- **Start** starts and stops (the same as **Drums** in the header). On its own it starts on the first beat of the bar; following REAPER, it waits for the next step.
+- **Fill** plays the fill bar from the next step to the end of the bar, then a crash on the next bar's first beat. Pressed in the last beat of a bar, the whole next bar is the fill.
+- Right-click **Start** or **Fill** (here or in the header) to learn a footswitch. They work in every preset.
+- **Level:** the drums' volume. **Swing:** every second 8th or 16th comes later: 50% is straight, 67% a triplet feel, 75% dotted. Only on the 8ths and 16ths grids.
+- **Beats** (1 to 8 per bar) and **Grid** (8ths, triplets, 16ths, 16th triplets). Changing them keeps every hit at its time, as close as the new grid allows.
+- **The grid:** one lane per drum: crash, china, ride, open hi-hat, hi-hat, three toms, snare, kick. The light beside a name flashes on every hit; click the name to hear the drum.
+  - Click a pad to add or remove a hit; drag across pads to paint.
+  - Shift-click: an accent (a white bar on the pad). Alt-click: a ghost note (a dot). Right-click goes through hit, accent and ghost.
+  - The step playing glows, and its light above the grid is lit.
+  - A closed hi-hat cuts the open one, as a real foot on the pedal would.
+- **Groove bar / Fill bar:** which bar you edit. The groove repeats; Fill plays the fill bar.
+- **Save** keeps the changes to one of your patterns; on a factory pattern it asks for a name (**Save as**). **More:** clear the bar, copy the groove to the fill bar (a quick start for a fill) or back, revert to the saved pattern, delete your pattern.
+- Your patterns are shared by the app and every plugin instance (`DrumPatterns.json` in the support folder). The pattern playing, edited or not, is saved with the REAPER project and the app.
+- **The sound** is synthesized (no samples): it sounds like a drum machine, not a recorded kit.
 
 ### TONE3000 page
 
@@ -229,7 +251,7 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
 
 - **Default:** Program Change 0 to 7 selects scenes 1 to 8. In the MIDI panel (Presets page) you can make Program Change select presets instead, and count programs from 1.
 - **MIDI Learn:**
-  1. Right-click a knob, a switch, a pedal control, a scene or **Tap**, and choose *Learn MIDI*.
+  1. Right-click a knob, a switch, a pedal control, a scene, **Tap**, or the drums' **Start** or **Fill**, and choose *Learn MIDI*.
   2. Press the footswitch.
   3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
 - **Expression pedal** (for example plugged into the Chocolate):
@@ -242,7 +264,7 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   - Right-clicking the wah's treadle and learning it also works, but then it moves the wah in every scene and nothing else.
 - **Which presets a footswitch works in:**
   - learned on a knob or a pedal switch: **this preset only**. Another preset can use the same footswitch for something else. It is written to the preset file at once (your other unsaved changes stay unsaved);
-  - learned on a scene, *Next/Previous preset*, the tuner, **Tap** or the expression pedal: **every preset**, so you can always step to the next preset;
+  - learned on a scene, *Next/Previous preset*, the tuner, **Tap**, the drums' **Start** and **Fill**, the looper or the expression pedal: **every preset**, so you can always step to the next preset;
   - the MIDI list on the Presets page says which: *this preset* or *all presets*. Right-click a knob or switch mapping > *Only in this preset* to change it;
   - **Copy to presets...** gives other presets (one, or all of them) this preset's own mappings, replacing theirs. *Save as* keeps them in the new preset.
 - **MIDI monitor:** if nothing happens, look at the monitor on the Presets page. It shows what really arrives.

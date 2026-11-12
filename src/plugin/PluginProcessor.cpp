@@ -15,6 +15,8 @@ namespace dsg
 namespace
 {
 const juce::Identifier stateVersionProperty { "stateVersion" };
+const juce::Identifier drumsStateType { "Drums" };
+const juce::Identifier drumsJsonProperty { "json" };
 constexpr int updateHz = 50;
 } // namespace
 
@@ -72,6 +74,8 @@ PluginProcessor::PluginProcessor()
     metronomeLevelIndex = find(id::metronomeLevel);
     metronomeAccentIndex = find(id::metronomeAccent);
     tempoFollowsHostIndex = find(id::tempoFollowsHost);
+    drumsOnIndex = find(id::drumsOn);
+    drumsLevelIndex = find(id::drumsLevel);
     for (int copy = 0; copy < maxPedalCopies; ++copy)
     {
         tappedDelays[(size_t) (2 * copy)] = { find(copyParameterId("delay_time", copy)), find(copyParameterId("delay_sync", copy)) };
@@ -83,6 +87,13 @@ PluginProcessor::PluginProcessor()
     // NAM registers its architectures at static-initialisation time; if linking dropped
     // them, every capture would fail to load. Catch that build problem early.
     jassert(namArchitecturesRegistered());
+
+    drums = std::make_unique<DrumSession>(Rig::supportFolder().getChildFile("DrumPatterns.json"), [this](const DrumPattern& pattern)
+    {
+        // Only the newest matters: it waits here while the queue is full (the host stopped the audio).
+        waitingDrumPattern = pattern;
+        pushWaitingTables();
+    });
 
     rig = std::make_unique<Rig>(*this);
     rig->initialiseForNewInstance();
@@ -147,6 +158,9 @@ void PluginProcessor::pushWaitingTables()
 
     if (waitingMidiTable != nullptr && midiTablesIn.push(waitingMidiTable.get()))
         waitingMidiTable.release();
+
+    if (waitingDrumPattern && drumPatternsIn.push(*waitingDrumPattern))
+        waitingDrumPattern.reset();
 }
 
 void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
@@ -195,6 +209,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSample
     engine.prepare(sampleRate, preparedBlockSize);
     limiter.prepare(sampleRate);
     metronome.prepare(sampleRate);
+    drumMachine.prepare(sampleRate);
     loadMeasurer.reset(sampleRate, preparedBlockSize);
     samplePosition = 0;
     setLatencySamples(engine.getLatencySamples());
@@ -414,6 +429,13 @@ void PluginProcessor::handleAction(const MidiRouter::Action& action) noexcept
         case Type::looper:
             engine.getPedalboard().looperCommand((LooperCommand) action.index);
             break;
+
+        case Type::drums:
+            if ((DrumCommand) action.index == DrumCommand::fill)
+                drumMachine.requestFill();
+            else
+                setFromAudioThread(drumsOnIndex, value(drumsOnIndex) > 0.5f ? 0.0f : 1.0f);
+            break;
     }
 }
 
@@ -502,6 +524,9 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     while (auto command = looperCommands.pop())
         engine.getPedalboard().looperCommand(*command);
 
+    while (auto pattern = drumPatternsIn.pop())
+        drumMachine.setPattern(*pattern);
+
     // The scene parameter changed without us (host automation, REAPER's Learn): switch now.
     if (! overrides.isActive(idx.scene))
     {
@@ -542,6 +567,15 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 
     handleMidi(midi);
     midi.clear();
+
+    // After MIDI: a footswitch's fill counts from this block.
+    while (auto command = drumCommands.pop())
+    {
+        if (command->type == DrumUiCommand::Type::fill)
+            drumMachine.requestFill();
+        else
+            drumMachine.audition(command->voice, command->hit);
+    }
     samplePosition += numSamples;
 
     if (numSamples == 0 || numOutputs == 0 || preparedBlockSize == 0)
@@ -618,6 +652,18 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                           juce::Decibels::decibelsToGain(value(metronomeLevelIndex), -60.0f));
     }
 
+    // The drums: like the metronome, on top of everything before the limiter, on the same beat.
+    {
+        Metronome::Transport drumTransport = transport;
+        drumTransport.bpm = settings.tempoBpm;
+
+        if (! (drumTransport.ppq && value(tempoFollowsHostIndex) > 0.5f))
+            drumTransport.ppq.reset(); // not following the host: our own bars
+
+        drumMachine.process(guitar, right, numSamples, value(drumsOnIndex) > 0.5f, drumTransport,
+                            juce::Decibels::decibelsToGain(value(drumsLevelIndex), -60.0f));
+    }
+
     // Stereo in the first two outputs; anything beyond is silent.
     for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
         buffer.clear(channel, 0, numSamples);
@@ -686,6 +732,14 @@ void PluginProcessor::updateFromEngine()
     updateLatency();
 }
 
+void PluginProcessor::toggleDrums()
+{
+    auto* parameter = parameters.getParameter(params::id::drumsOn);
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost(parameter->getValue() > 0.5f ? 0.0f : 1.0f);
+    parameter->endChangeGesture();
+}
+
 void PluginProcessor::updateLatency()
 {
     const int latency = engine.getLatencySamples();
@@ -710,6 +764,11 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     state.removeChild(state.getChildWithName(Rig::stateType), nullptr);
     state.appendChild(rig->toState(), nullptr);
 
+    state.removeChild(state.getChildWithName(drumsStateType), nullptr);
+    juce::ValueTree drumState(drumsStateType);
+    drumState.setProperty(drumsJsonProperty, juce::JSON::toString(drums->toVar(), true), nullptr);
+    state.appendChild(drumState, nullptr);
+
     if (const auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -729,6 +788,11 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     state.removeChild(slots, nullptr);
     const auto rigState = state.getChildWithName(Rig::stateType);
     state.removeChild(rigState, nullptr);
+    const auto drumState = state.getChildWithName(drumsStateType);
+    state.removeChild(drumState, nullptr);
+
+    if (drumState.isValid())
+        drums->fromVar(juce::JSON::parse(drumState.getProperty(drumsJsonProperty).toString()));
 
     // The preset (with its scenes) first, so the audio thread has the right scene table
     // before it sees the restored scene parameter.
@@ -745,6 +809,10 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // The metronome is always off when a project or the app opens.
     if (auto* metronomeSwitch = parameters.getParameter(params::id::metronomeOn))
         metronomeSwitch->setValueNotifyingHost(0.0f);
+
+    // So are the drums (they would start playing over the first thing the player does).
+    if (auto* drumSwitch = parameters.getParameter(params::id::drumsOn))
+        drumSwitch->setValueNotifyingHost(0.0f);
     engine.restoreSlots(slots.isValid() ? slots : juce::ValueTree(Engine::slotsTreeType));
     rig->recoverMissingModels(); // TONE3000 models of the project that are no longer on disk
     bumpStatusVersion();

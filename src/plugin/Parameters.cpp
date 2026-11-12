@@ -207,6 +207,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     // The amp's power switch (milestone 10), after everything else.
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id::ampOn, looperVersionHint }, "Amp On", true));
 
+    // The drum machine (milestone 11), after everything else.
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id::drumsOn, drumsVersionHint }, "Drums", false));
+    layout.add(std::make_unique<Float>(juce::ParameterID { id::drumsLevel, drumsVersionHint }, "Drums Level",
+                                       juce::NormalisableRange<float>(-40.0f, 6.0f, 0.1f), -6.0f, FloatAttributes().withLabel("dB")));
+
     return layout;
 }
 
