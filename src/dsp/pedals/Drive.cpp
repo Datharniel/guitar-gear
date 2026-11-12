@@ -12,6 +12,111 @@ namespace
 constexpr int subBlock = 32;
 constexpr double knobSmoothingSeconds = 0.03;
 
+//==============================================================================
+/**
+    First-order antiderivative anti-aliasing (Parker, Zavalishin and Le Bivic, "Reducing the aliasing of
+    nonlinear waveshaping using continuous-time convolution", DAFx 2016): instead of the curve f at
+    each sample, the average of f between the last two samples, (F(x[n]) - F(x[n-1])) / (x[n] - x[n-1]),
+    where F is f's antiderivative. Hard clipping on high notes folds far less back into the audio band
+    (measured 25 to 35 dB less on a 1.3 kHz lead note, notes/research/pedal-review-2026-11-12.md), at
+    the cost of half a sample of delay at the oversampled rate (an eighth of a sample at the session rate).
+*/
+struct AdaaState
+{
+    double x1 = 0.0, antiderivative1 = 0.0;
+    void reset() noexcept { x1 = antiderivative1 = 0.0; }
+};
+
+template <typename Curve, typename Antiderivative>
+inline float adaa(AdaaState& s, double x, Curve&& f, Antiderivative&& antiderivative) noexcept
+{
+    const double value = antiderivative(x);
+    const double dx = x - s.x1;
+    const double y = std::abs(dx) > 1.0e-6 ? (value - s.antiderivative1) / dx : f(0.5 * (x + s.x1));
+    s.x1 = x;
+    s.antiderivative1 = value;
+    return (float) y;
+}
+
+/** x / (1 + |x|^n)^(1/n): smooth for small n, close to a hard clip for large n. */
+inline double softClipCurve(double x, double n) noexcept
+{
+    return x / std::pow(1.0 + std::pow(std::abs(x), n), 1.0 / n);
+}
+
+/**
+    The antiderivative of softClipCurve for a fixed n, from a table (2049 points over -32..32, cubic
+    Hermite with the curve itself as the slope; straight lines beyond, where the curve is flat).
+    Built once on first use (prepare(), never the audio thread); 32 KB.
+*/
+class SoftClipAntiderivative
+{
+public:
+    explicit SoftClipAntiderivative(double exponent) : n(exponent)
+    {
+        double sum = 0.0;
+
+        for (int i = 0; i < points; ++i)
+        {
+            const double x = low + step * i;
+            slope[(size_t) i] = softClipCurve(x, n);
+            value[(size_t) i] = sum;
+
+            // Simpson's rule over the next cell, in 16 parts.
+            const double h = step / 16.0;
+
+            for (int k = 0; k < 16; ++k)
+            {
+                const double a = x + h * k;
+                sum += h / 6.0 * (softClipCurve(a, n) + 4.0 * softClipCurve(a + 0.5 * h, n) + softClipCurve(a + h, n));
+            }
+        }
+
+        // F(0) = 0: shift so the middle point is zero.
+        const double middle = value[(size_t) (points / 2)];
+
+        for (auto& v : value)
+            v -= middle;
+    }
+
+    double operator()(double x) const noexcept
+    {
+        if (x <= low)
+            return value.front() + (x - low) * slope.front();
+
+        if (x >= -low)
+            return value.back() + (x + low) * slope.back();
+
+        const double u = (x - low) / step;
+        const auto i = std::min((size_t) u, (size_t) (points - 2));
+        const double t = u - (double) i;
+        const double t2 = t * t, t3 = t2 * t;
+        return (2.0 * t3 - 3.0 * t2 + 1.0) * value[i] + (t3 - 2.0 * t2 + t) * slope[i] * step
+             + (-2.0 * t3 + 3.0 * t2) * value[i + 1] + (t3 - t2) * slope[i + 1] * step;
+    }
+
+    double curve(double x) const noexcept { return softClipCurve(x, n); }
+
+private:
+    static constexpr int points = 2049;
+    static constexpr double low = -32.0, step = 64.0 / (points - 1);
+    double n;
+    std::array<double, points> value {}, slope {};
+};
+
+const SoftClipAntiderivative& softClipTable(double exponent)
+{
+    static const SoftClipAntiderivative overdrive(2.5), distortion(6.0);
+    return exponent < 4.0 ? overdrive : distortion;
+}
+
+/** ln(cosh(u)) without overflow. */
+inline double logCosh(double u) noexcept
+{
+    const double a = std::abs(u);
+    return a + std::log1p(std::exp(-2.0 * a)) - std::numbers::ln2;
+}
+
 /**
     Shared frame of the three clipping pedals: smoothed drive, tone and level,
     a 4x-oversampled clipping stage per channel, and filters at the session
@@ -113,10 +218,13 @@ private:
 class Overdrive final : public DrivePedal
 {
 protected:
-    float outputTrim() const noexcept override { return 0.6f; }
+    float outputTrim() const noexcept override { return 0.233f; } // Level 0 dB = bypassed loudness on the player's DI recordings
 
     void resetCircuit() noexcept override
     {
+        softClipTable(2.5); // built here, not on the audio thread
+        for (auto& s : clipState) s.reset();
+        previousClean.fill(0.0f);
         for (auto& f : branchHighPass) f.reset();
         for (auto& f : feedbackLowPass) f.reset();
         for (auto& f : toneLowPass) f.reset();
@@ -144,11 +252,19 @@ protected:
     {
         auto& hp = branchHighPass[(size_t) c];
         auto& lp = feedbackLowPass[(size_t) c];
+        auto& state = clipState[(size_t) c];
+        auto& clean = previousClean[(size_t) c];
+        const auto& table = softClipTable(2.5);
 
         for (int i = 0; i < n; ++i)
         {
             const float branch = lp.lowPass(gain * hp.highPass(x[i]));
-            x[i] = x[i] + diodeLevel * softClip(branch / diodeLevel, 2.5f);
+            const float clipped = adaa(state, branch / diodeLevel, [&table](double v) { return table.curve(v); }, table);
+
+            // The clean path gets the same half-sample delay as the anti-aliased clipper.
+            const float dry = 0.5f * (x[i] + clean);
+            clean = x[i];
+            x[i] = dry + diodeLevel * clipped;
         }
     }
 
@@ -166,6 +282,8 @@ private:
     static constexpr float diodeLevel = 0.4f;
 
     float gain = 20.0f;
+    std::array<AdaaState, maxChannels> clipState;
+    std::array<float, maxChannels> previousClean {};
     std::array<OnePole, maxChannels> branchHighPass, feedbackLowPass, toneLowPass;
     std::array<Biquad, maxChannels> fizz;
 };
@@ -183,10 +301,12 @@ private:
 class Distortion final : public DrivePedal
 {
 protected:
-    float outputTrim() const noexcept override { return 0.74f; }
+    float outputTrim() const noexcept override { return 0.110f; }
 
     void resetCircuit() noexcept override
     {
+        softClipTable(6.0); // built here, not on the audio thread
+        for (auto& s : clipState) s.reset();
         for (auto& f : lowBranch) f.reset();
         for (auto& f : highBranch) f.reset();
         for (auto& f : bandwidth) f.reset();
@@ -221,10 +341,13 @@ protected:
         auto& high = highBranch[(size_t) c];
         auto& bw = bandwidth[(size_t) c];
 
+        auto& state = clipState[(size_t) c];
+        const auto& table = softClipTable(6.0);
+
         for (int i = 0; i < n; ++i)
         {
             const float amplified = x[i] + lowGain * low.highPass(x[i]) + highGain * high.highPass(x[i]);
-            x[i] = diodeLevel * softClip(bw.lowPass(amplified) / diodeLevel, 6.0f);
+            x[i] = diodeLevel * adaa(state, bw.lowPass(amplified) / diodeLevel, [&table](double v) { return table.curve(v); }, table);
         }
     }
 
@@ -243,6 +366,7 @@ private:
     static constexpr float diodeLevel = 0.5f;
 
     float lowGain = 10.0f, highGain = 2.0f;
+    std::array<AdaaState, maxChannels> clipState;
     std::array<OnePole, maxChannels> lowBranch, highBranch, bandwidth, toneLowPass, rumble;
     std::array<Biquad, maxChannels> fizz;
 };
@@ -257,10 +381,13 @@ private:
 class Fuzz final : public DrivePedal
 {
 protected:
-    float outputTrim() const noexcept override { return 1.03f; }
+    float outputTrim() const noexcept override { return 0.149f; }
 
     void resetCircuit() noexcept override
     {
+        for (auto& s : firstStage) s.reset();
+        for (auto& s : secondStage) s.reset();
+        for (auto& f : interstageLowPass) f.reset();
         for (auto& f : inputHighPass) f.reset();
         for (auto& f : interstage) f.reset();
         for (auto& f : dcBlock) f.reset();
@@ -276,6 +403,7 @@ protected:
 
         for (auto& f : inputHighPass) f.setCutoff(sampleRate, 90.0);
         for (auto& f : interstage) f.setCutoff(oversampledRate, 120.0);
+        for (auto& f : interstageLowPass) f.setCutoff(oversampledRate, 12000.0);
         for (auto& f : dcBlock) f.setCutoff(sampleRate, 20.0);
         for (auto& f : toneLow) f.setCutoff(sampleRate, 600.0);
         for (auto& f : toneHigh) f.setCutoff(sampleRate, 1000.0);
@@ -297,10 +425,18 @@ protected:
     {
         auto& coupling = interstage[(size_t) c];
 
+        auto& firstState = firstStage[(size_t) c];
+        auto& secondState = secondStage[(size_t) c];
+        auto& smooth = interstageLowPass[(size_t) c];
+
         for (int i = 0; i < n; ++i)
         {
-            const float first = asymmetric(gain * x[i]);
-            x[i] = 0.7f * softClip(3.0f * coupling.highPass(first), 2.0f);
+            // Both stages anti-aliased; between them, the coupling and a gentle 12 kHz roll-off (the second
+            // stage would otherwise clip the first stage's highest harmonics again).
+            const float first = adaa(firstState, gain * x[i], [](double v) { return (double) asymmetric((float) v); }, asymmetricAntiderivative);
+            const double second = 3.0 * smooth.lowPass(coupling.highPass(first));
+            x[i] = 0.7f * adaa(secondState, second, [](double v) { return v / std::sqrt(1.0 + v * v); },
+                               [](double v) { return std::sqrt(1.0 + v * v) - 1.0; });
         }
     }
 
@@ -326,7 +462,16 @@ private:
         return v > 0.0f ? 0.9f * std::tanh(v / 0.9f) : 0.35f * std::tanh(v / 0.35f);
     }
 
+    /** Its antiderivative: a^2 ln cosh(v / a), with the side's own a (both meet at 0 with slope 1). */
+    static double asymmetricAntiderivative(double v) noexcept
+    {
+        const double a = v > 0.0 ? 0.9 : 0.35;
+        return a * a * logCosh(v / a);
+    }
+
     float gain = 50.0f, toneMix = 0.5f;
+    std::array<AdaaState, maxChannels> firstStage, secondStage;
+    std::array<OnePole, maxChannels> interstageLowPass;
     std::array<OnePole, maxChannels> inputHighPass, interstage, dcBlock, toneLow, toneHigh;
     std::array<Biquad, maxChannels> fizz;
 };

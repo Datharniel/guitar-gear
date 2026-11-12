@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 
+#include "dsp/Biquad.h"
 #include "engine/Pedalboard.h"
 #include "engine/TapTempo.h"
 
@@ -32,19 +33,6 @@ std::array<float, dsg::Pedal::maxParameters> defaults(PedalType type,
     }
 
     return values;
-}
-
-/** Example guitar from the NAM repository, from where the playing starts (about 0.5 s in). */
-const std::vector<float>& guitar()
-{
-    static const std::vector<float> audio = []
-    {
-        auto all = dsg::test::readMonoFile(juce::File(DSG_NAM_EXAMPLE_AUDIO));
-        const auto start = (size_t) std::distance(all.begin(), std::find_if(all.begin(), all.end(),
-                                                                                   [](float v) { return std::abs(v) > 0.01f; }));
-        return std::vector<float>(all.begin() + (std::ptrdiff_t) start, all.end());
-    }();
-    return audio;
 }
 
 /**
@@ -172,11 +160,9 @@ TEST_CASE("Every pedal: silence in gives silence out", "[pedals]")
 
 TEST_CASE("Pedal loudness at the default settings stays near the bypassed level", "[pedals]")
 {
-    // Before the amp: the example guitar, repeated to 8 seconds so slow modulations go through whole cycles.
-    std::vector<float> clean;
-
-    while (clean.size() < 8 * 48000)
-        clean.insert(clean.end(), guitar().begin(), guitar().end());
+    // Before the amp: 16 s of guitar-like playing (the example "guitar" is a steady sine, which made the
+    // gain pedals and the compressor 8 to 17 dB too loud on real playing; fixed 12 Nov 2026).
+    const auto clean = dsg::test::guitarDi();
 
     // After the cab: band-limited noise (80 Hz to 4 kHz), much like an amp and cab's spectrum.
     std::vector<float> amped(clean.size());
@@ -201,6 +187,8 @@ TEST_CASE("Pedal loudness at the default settings stays near the bypassed level"
 
         if (descriptor.type == PedalType::boost)
             REQUIRE(differenceDb == Catch::Approx(6.0f).margin(1.0f));
+        else if (descriptor.type == PedalType::wah)
+            REQUIRE(std::abs(differenceDb) < 5.0f); // the synthetic strings are brighter at the wah's peak; on the player's DIs it is -1.6 to +1.0 dB
         else
             REQUIRE(std::abs(differenceDb) < 4.0f);
     }
@@ -1025,4 +1013,195 @@ TEST_CASE("Looper footswitch: two taps stop, holding undoes or clears, and a can
     b.command(dsg::LooperCommand::release);
     b.run(silence(0.1));
     REQUIRE(b.status().state == dsg::LooperStatus::State::empty);
+}
+
+//==============================================================================
+namespace
+{
+/**
+    How much of a pedal's output is aliasing: a held high note (a sine) through it, the power away from
+    the note's harmonics against the power on them, in dB (Blackman-Harris window, 32768 points).
+*/
+float aliasingDb(PedalType type, std::initializer_list<std::pair<const char*, float>> settings, double frequency, float amplitude)
+{
+    constexpr int order = 15, size = 1 << order;
+    const double rate = 48000.0;
+    const auto in = sine(frequency, 1.5, rate, amplitude);
+    const auto out = runPedal(type, in, defaults(type, settings), rate);
+
+    std::vector<float> data(2 * size, 0.0f);
+    std::copy(out.end() - size, out.end(), data.begin());
+    juce::dsp::WindowingFunction<float>(size, juce::dsp::WindowingFunction<float>::blackmanHarris, false).multiplyWithWindowingTable(data.data(), size);
+    juce::dsp::FFT(order).performFrequencyOnlyForwardTransform(data.data());
+
+    double onHarmonics = 0.0, elsewhere = 0.0;
+    const double binHz = rate / size;
+
+    for (int bin = (int) (20.0 / binHz); bin < (int) (20000.0 / binHz); ++bin)
+    {
+        const double hz = bin * binHz;
+        const double harmonic = std::round(hz / frequency);
+        const bool nearHarmonic = harmonic >= 1.0 && std::abs(hz - harmonic * frequency) < 6.0 * binHz;
+        const double power = (double) data[(size_t) bin] * data[(size_t) bin];
+        (nearHarmonic ? onHarmonics : elsewhere) += power;
+    }
+
+    return (float) (10.0 * std::log10(elsewhere / std::max(onHarmonics, 1.0e-30)));
+}
+} // namespace
+
+TEST_CASE("Gain pedals keep aliasing low on a high lead note at full gain", "[pedals][aliasing]")
+{
+    const double e6 = 1318.51;
+    const float overdrive = aliasingDb(PedalType::overdrive, { { "od_drive", 10.0f } }, e6, 0.25f);
+    const float distortion = aliasingDb(PedalType::distortion, { { "dist_gain", 10.0f } }, e6, 0.25f);
+    const float distortionDefault = aliasingDb(PedalType::distortion, {}, e6, 0.25f);
+    const float fuzz = aliasingDb(PedalType::fuzz, { { "fuzz_fuzz", 10.0f } }, e6, 0.25f);
+    std::cout << "  aliasing at E6: overdrive " << overdrive << " dB, distortion " << distortion << " dB (default " << distortionDefault
+              << "), fuzz " << fuzz << " dB\n";
+
+    // Before anti-aliasing (12 Nov 2026): about -49, -40 (default -61) and -36 dB.
+    REQUIRE(overdrive < -70.0f);
+    REQUIRE(distortion < -65.0f);
+    REQUIRE(distortionDefault < -80.0f);
+    REQUIRE(fuzz < -45.0f);
+}
+
+//==============================================================================
+namespace
+{
+/**
+    The largest click a control makes: a steady 220 Hz note through the pedal, the control moved from
+    `from` to `to` at 0.5 s; returns the peak above 6 kHz (where a clean note has nothing) in the 100 ms
+    after the change, and in `steady` the larger of the same before the change and once the new setting
+    has settled (a square tremolo has edges of its own).
+*/
+float clickPeak(PedalType type, const char* id, float from, float to, float& steady, std::initializer_list<std::pair<const char*, float>> settings = {})
+{
+    const double rate = 48000.0;
+    const auto in = sine(220.0, 1.5, rate, 0.1f);
+    auto pedal = dsg::createPedal(type);
+    pedal->prepare(rate, 512);
+    pedal->reset();
+    std::vector<float> left(in), right(in);
+    dsg::PedalContext context;
+
+    auto values = defaults(type, settings);
+    const auto& specs = dsg::describe(type).parameters;
+    size_t index = 0;
+
+    for (size_t k = 0; k < specs.size(); ++k)
+        if (juce::String(specs[k].id) == id)
+            index = k;
+
+    for (size_t position = 0; position < in.size(); position += 128)
+    {
+        values[index] = position < (size_t) (0.5 * rate) ? from : to;
+        const int n = (int) std::min<size_t>(128, in.size() - position);
+        float* channels[] = { left.data() + position, right.data() + position };
+        context.cleanInput = in.data() + position;
+        pedal->setParameters(values.data());
+        pedal->setActive(true);
+        pedal->process(channels, 2, n, context);
+    }
+
+    dsg::Biquad first, second;
+    first.setCoefficients(dsg::Biquad::highPass(rate, 6000.0, 0.707));
+    second.setCoefficients(dsg::Biquad::highPass(rate, 6000.0, 0.707));
+    float before = 0.0f, after = 0.0f, settled = 0.0f;
+
+    for (size_t i = 0; i < left.size(); ++i)
+    {
+        const float high = std::abs(second.processSample(first.processSample(0.5f * (left[i] + right[i]))));
+
+        if (i >= (size_t) (0.3 * rate) && i < (size_t) (0.5 * rate))
+            before = std::max(before, high);
+        else if (i >= (size_t) (0.5 * rate) && i < (size_t) (0.6 * rate))
+            after = std::max(after, high);
+        else if (i >= (size_t) (1.0 * rate))
+            settled = std::max(settled, high);
+    }
+
+    steady = std::max(before, settled);
+    return after;
+}
+} // namespace
+
+TEST_CASE("Moving a control or a switch never clicks", "[pedals][clicks]")
+{
+    struct Case
+    {
+        PedalType type;
+        const char* id;
+        float from, to;
+    };
+
+    const Case cases[] {
+        { PedalType::compressor, "comp_sustain", 0.0f, 10.0f },
+        { PedalType::phaser, "phaser_stages", 0.0f, 4.0f },
+        { PedalType::tremolo, "trem_wave", 0.0f, 2.0f },
+        { PedalType::digitalDelay, "delay_feedback", 0.0f, 90.0f },
+        { PedalType::digitalDelay, "delay_pingpong", 0.0f, 1.0f },
+        { PedalType::tapeDelay, "tape_wow", 0.0f, 10.0f },
+    };
+
+    for (const auto& c : cases)
+    {
+        float steady = 0.0f;
+        const float click = clickPeak(c.type, c.id, c.from, c.to, steady);
+        const float clickDb = juce::Decibels::gainToDecibels(click, -200.0f);
+        std::cout << "  " << c.id << ": " << clickDb << " dBFS above 6 kHz after the change (before: "
+                  << juce::Decibels::gainToDecibels(steady, -200.0f) << ")\n";
+        INFO(c.id << ": " << clickDb << " dBFS");
+        // A -20 dBFS note: a click would be -60 to -30 dBFS. Nothing more than the settings make anyway.
+        REQUIRE(clickDb < std::max(-80.0f, juce::Decibels::gainToDecibels(steady, -200.0f) + 6.0f));
+    }
+}
+
+TEST_CASE("Compressor: Attack takes about as long as its label says", "[pedals]")
+{
+    // A quiet note, then a loud one: how long the gain takes to reach 90% of its final reduction.
+    const double rate = 48000.0;
+
+    for (const float attackMs : { 3.0f, 10.0f, 30.0f })
+    {
+        std::vector<float> in((size_t) (1.5 * rate));
+
+        for (size_t i = 0; i < in.size(); ++i)
+            in[i] = (i < (size_t) rate ? 0.01f : 0.5f) * (float) std::sin(2.0 * std::numbers::pi * 220.0 * (double) i / rate);
+
+        const auto out = runPedal(PedalType::compressor, in, defaults(PedalType::compressor, { { "comp_attack", attackMs }, { "comp_blend", 100.0f } }), rate);
+
+        // Gain = output / input peak over each 5 ms (a 220 Hz cycle is 4.5 ms).
+        const auto gainAt = [&](size_t start)
+        {
+            float inPeak = 0.0f, outPeak = 0.0f;
+
+            for (size_t i = start; i < start + 240; ++i)
+            {
+                inPeak = std::max(inPeak, std::abs(in[i]));
+                outPeak = std::max(outPeak, std::abs(out[i]));
+            }
+
+            return juce::Decibels::gainToDecibels(outPeak / inPeak);
+        };
+
+        const float startDb = gainAt((size_t) rate - 240);
+        const float endDb = gainAt(in.size() - 240);
+        size_t reached = in.size();
+
+        for (size_t start = (size_t) rate; start + 240 < in.size(); start += 48)
+        {
+            if (gainAt(start) - startDb <= 0.9f * (endDb - startDb))
+            {
+                reached = start + 120 - (size_t) rate;
+                break;
+            }
+        }
+
+        const double ms = 1000.0 * (double) reached / rate;
+        std::cout << "  compressor attack " << attackMs << " ms: 90% in " << ms << " ms\n";
+        REQUIRE(ms > 0.5 * attackMs);
+        REQUIRE(ms < 2.0 * attackMs + 5.0);
+    }
 }

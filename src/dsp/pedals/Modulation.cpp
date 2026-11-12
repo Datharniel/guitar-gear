@@ -127,6 +127,8 @@ public:
         lastOutput = {};
         depth.snap();
         feedback.snap();
+        shownStages = stages;
+        stageFade = 1.0f;
     }
 
     void setParameters(const float* v) noexcept override
@@ -134,7 +136,15 @@ public:
         lfo.setRate(std::clamp(v[0], 0.01f, 10.0f));
         depth.setTarget(std::clamp(v[1], 0.0f, 10.0f));
         feedback.setTarget(std::clamp(v[2] * 0.01f, 0.0f, 0.95f));
-        stages = 4 + 2 * std::clamp((int) std::lround(v[3]), 0, 4);
+        const int newStages = 4 + 2 * std::clamp((int) std::lround(v[3]), 0, 4);
+
+        if (newStages != stages)
+        {
+            // From the sound heard now (mid-fade too) to the new count, over 10 ms: no click.
+            shownStages = stageFade < 1.0f ? shownStages : stages;
+            stages = newStages;
+            stageFade = 0.0f;
+        }
     }
 
     void process(float* const* ch, int numChannels, int numSamples, const PedalContext&) noexcept override
@@ -147,6 +157,7 @@ public:
             const float phase = lfo.getPhase();
             lfo.skip(n);
             const float octaves = 0.55f * depth.skip(n);
+            const float fadeStep = (float) (1.0 / (0.01 * sampleRate));
 
             for (int c = 0; c < numChannels; ++c)
             {
@@ -156,22 +167,38 @@ public:
                 const float a = (float) ((t - 1.0) / (t + 1.0));
                 auto& s = state[(size_t) c];
 
+                float fade = stageFade;
+
                 for (int i = start; i < start + n; ++i)
                 {
                     const float dry = ch[c][i];
                     float x = dry + feedback.get() * lastOutput[(size_t) c];
+                    float oldTap = 0.0f, newTap = 0.0f;
 
-                    for (int k = 0; k < stages; ++k)
+                    // Every stage runs all the time (they stay settled), the output is taken after `stages`;
+                    // while the count changes, the old tap fades out and the new one in.
+                    for (int k = 0; k < maxStages; ++k)
                     {
                         // First-order all-pass: y = a*x + x[n-1] - a*y[n-1], in one state variable.
                         const float y = a * x + s[(size_t) k];
                         s[(size_t) k] = x - a * y;
                         x = y;
+
+                        if (k + 1 == shownStages)
+                            oldTap = x;
+
+                        if (k + 1 == stages)
+                            newTap = x;
                     }
 
-                    lastOutput[(size_t) c] = feedbackSaturate(x);
-                    ch[c][i] = 0.5f * (dry + x);
+                    const float wet = fade < 1.0f ? oldTap + fade * (newTap - oldTap) : newTap;
+                    fade = std::min(1.0f, fade + fadeStep);
+                    lastOutput[(size_t) c] = feedbackSaturate(wet);
+                    ch[c][i] = outputGain * (dry + wet);
                 }
+
+                if (c == numChannels - 1)
+                    stageFade = fade;
             }
 
             feedback.skip(n);
@@ -180,11 +207,15 @@ public:
 
 private:
     static constexpr double minFrequency = 180.0;
+    // The equal blend loses level where the notches sweep; this keeps the phaser as loud as bypassed
+    // (measured on the player's DI recordings, 12 Nov 2026: 0.5 was 2.6 dB quieter).
+    static constexpr float outputGain = 0.67f;
 
     double sampleRate = 48000.0;
     Lfo lfo;
     LinearSmoother depth, feedback;
-    int stages = 4;
+    int stages = 4, shownStages = 4;
+    float stageFade = 1.0f;
     std::array<std::array<float, maxStages>, maxChannels> state {};
     std::array<float, maxChannels> lastOutput {};
 };
@@ -275,8 +306,9 @@ private:
 class Tremolo final : public Pedal
 {
 public:
-    void prepare(double sampleRate, int) override
+    void prepare(double newSampleRate, int) override
     {
+        sampleRate = newSampleRate;
         lfo.prepare(sampleRate);
         depth.prepare(sampleRate, knobSmoothingSeconds);
         reset();
@@ -286,31 +318,57 @@ public:
     {
         lfo.setPhase(0.0f);
         depth.snap();
+        previousWave = wave;
+        waveFade = 1.0f;
     }
 
     void setParameters(const float* v) noexcept override
     {
         lfo.setRate(std::clamp(v[0], 0.1f, 20.0f));
         depth.setTarget(std::clamp(v[1] * 0.01f, 0.0f, 1.0f));
-        wave = std::clamp((int) std::lround(v[2]), 0, 2);
+        const int newWave = std::clamp((int) std::lround(v[2]), 0, 2);
+
+        if (newWave != wave)
+        {
+            previousWave = wave; // the old shape fades into the new one over 10 ms: no click
+            wave = newWave;
+            waveFade = 0.0f;
+        }
+
         pan = v[3] > 0.5f;
     }
 
     void process(float* const* ch, int numChannels, int numSamples, const PedalContext&) noexcept override
     {
+        const float fadeStep = (float) (1.0 / (0.01 * sampleRate));
+
         for (int i = 0; i < numSamples; ++i)
         {
-            const float u = 0.5f + 0.5f * shape(lfo.advance());
+            const float phase = lfo.advance();
+            float shaped = shape(wave, phase);
+            float meanSquare = meanSquareOf(wave);
+
+            if (waveFade < 1.0f)
+            {
+                shaped = shape(previousWave, phase) + waveFade * (shaped - shape(previousWave, phase));
+                meanSquare = meanSquareOf(previousWave) + waveFade * (meanSquare - meanSquareOf(previousWave));
+                waveFade = std::min(1.0f, waveFade + fadeStep);
+            }
+
+            const float u = 0.5f + 0.5f * shaped;
             const float d = depth.next();
+
+            // The dips take level away: make it up, so the tremolo is as loud as bypassed at any depth.
+            const float makeUp = 1.0f / std::sqrt(std::max(0.2f, 1.0f - d + d * d * meanSquare));
 
             if (pan && numChannels > 1)
             {
-                ch[0][i] *= 1.0f - d * u;
-                ch[1][i] *= 1.0f - d * (1.0f - u);
+                ch[0][i] *= makeUp * (1.0f - d * u);
+                ch[1][i] *= makeUp * (1.0f - d * (1.0f - u));
             }
             else
             {
-                const float g = 1.0f - d * u;
+                const float g = makeUp * (1.0f - d * u);
 
                 for (int c = 0; c < numChannels; ++c)
                     ch[c][i] *= g;
@@ -319,9 +377,12 @@ public:
     }
 
 private:
-    float shape(float phase) const noexcept
+    /** Power of (1 - d u) over a cycle is 1 - d + d^2 E[u^2]; E[u^2] for each wave (sine, triangle, rounded square). */
+    static float meanSquareOf(int which) noexcept { return which == 1 ? 1.0f / 3.0f : which == 2 ? 0.47f : 0.375f; }
+
+    static float shape(int which, float phase) noexcept
     {
-        switch (wave)
+        switch (which)
         {
             case 1: return Lfo::triangle(phase);
             case 2: return std::tanh(4.0f * Lfo::sine(phase)) / std::tanh(4.0f); // square with soft edges, no clicks
@@ -329,9 +390,11 @@ private:
         }
     }
 
+    double sampleRate = 48000.0;
     Lfo lfo;
     LinearSmoother depth;
-    int wave = 0;
+    int wave = 0, previousWave = 0;
+    float waveFade = 1.0f;
     bool pan = false;
 };
 

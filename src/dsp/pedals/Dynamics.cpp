@@ -28,25 +28,38 @@ public:
     {
         sampleRate = newSampleRate;
         releaseCoefficient = coefficientFor(releaseSeconds);
+        holdSamples = (int) (holdSeconds * sampleRate);
+        peakDecay = coefficientFor(peakDecaySeconds);
         level.prepare(sampleRate, knobSmoothingSeconds);
         blend.prepare(sampleRate, knobSmoothingSeconds);
+        threshold.prepare(sampleRate, knobSmoothingSeconds);
+        ratio.prepare(sampleRate, knobSmoothingSeconds);
+        makeup.prepare(sampleRate, knobSmoothingSeconds);
         reset();
     }
 
     void reset() noexcept override
     {
         reductionDb = 0.0f;
+        envelope = 0.0f;
+        hold = 0;
         level.snap();
         blend.snap();
+        threshold.snap();
+        ratio.snap();
+        makeup.snap();
     }
 
     void setParameters(const float* v) noexcept override
     {
+        // Sustain moves threshold, ratio and make-up together, all smoothed: turning it never steps.
         const float sustain = std::clamp(v[0], 0.0f, 10.0f);
-        thresholdDb = -10.0f - 3.0f * sustain;
-        ratio = 2.0f + 0.8f * sustain;
-        attackCoefficient = coefficientFor(std::max(0.5, (double) v[1]) * 0.001);
-        makeupDb = std::min(18.0f, -thresholdDb * (1.0f - 1.0f / ratio) * makeupShare);
+        const float newThresholdDb = -10.0f - 3.0f * sustain;
+        const float newRatio = 2.0f + 0.8f * sustain;
+        threshold.setTarget(newThresholdDb);
+        ratio.setTarget(newRatio);
+        makeup.setTarget(std::min(18.0f, -newThresholdDb * (1.0f - 1.0f / newRatio) * makeupShare));
+        attackCoefficient = coefficientFor(std::max(0.5, (double) v[1]) * 0.001 * attackScale);
         level.setTarget(dbToGain(v[2]));
         blend.setTarget(std::clamp(v[3] * 0.01f, 0.0f, 1.0f));
     }
@@ -60,7 +73,26 @@ public:
             for (int c = 0; c < numChannels; ++c)
                 peak = std::max(peak, std::abs(ch[c][i]));
 
-            const float target = gainComputer(gainToDb(peak));
+            // Peak detector with a short hold (longer than a low B's period): the gain follows the
+            // note's level, not each swing of the waveform, so Attack does what its label says.
+            if (peak >= envelope)
+            {
+                envelope = peak;
+                hold = holdSamples;
+            }
+            else if (hold > 0)
+            {
+                --hold;
+            }
+            else
+            {
+                envelope *= peakDecay;
+            }
+
+            thresholdDb = threshold.next();
+            ratioValue = ratio.next();
+            const float makeupDb = makeup.next();
+            const float target = gainComputer(gainToDb(envelope));
             const float coefficient = target < reductionDb ? attackCoefficient : releaseCoefficient;
             reductionDb = target + coefficient * (reductionDb - target);
 
@@ -75,8 +107,12 @@ public:
 
 private:
     static constexpr double releaseSeconds = 0.15;
+    static constexpr double holdSeconds = 0.025, peakDecaySeconds = 0.03;
+    static constexpr double attackScale = 0.45; // the smoother reaches 90% in about 2.3 time constants: this makes "10 ms" take about 10 ms
     static constexpr float kneeDb = 12.0f;
-    static constexpr float makeupShare = 0.6f;
+    // How much of the gain reduction at the threshold comes back as make-up: Level 0 dB is as loud as
+    // bypassed on the player's DI recordings (12 Nov 2026; 0.6 was 8 dB louder).
+    static constexpr float makeupShare = 0.4f;
 
     float coefficientFor(double seconds) const noexcept { return (float) std::exp(-1.0 / (seconds * sampleRate)); }
 
@@ -91,17 +127,18 @@ private:
         if (2.0f * std::abs(over) <= kneeDb)
         {
             const float x = over + kneeDb * 0.5f;
-            return (1.0f / ratio - 1.0f) * x * x / (2.0f * kneeDb);
+            return (1.0f / ratioValue - 1.0f) * x * x / (2.0f * kneeDb);
         }
 
-        return over / ratio - over;
+        return over / ratioValue - over;
     }
 
     double sampleRate = 48000.0;
-    float thresholdDb = -25.0f, ratio = 6.0f, makeupDb = 0.0f;
-    float attackCoefficient = 0.99f, releaseCoefficient = 0.999f;
-    float reductionDb = 0.0f;
-    LinearSmoother level, blend;
+    float thresholdDb = -25.0f, ratioValue = 6.0f;
+    float attackCoefficient = 0.99f, releaseCoefficient = 0.999f, peakDecay = 0.999f;
+    float reductionDb = 0.0f, envelope = 0.0f;
+    int hold = 0, holdSamples = 1200;
+    LinearSmoother level, blend, threshold, ratio, makeup;
 };
 
 //==============================================================================
