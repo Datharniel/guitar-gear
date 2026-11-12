@@ -600,3 +600,112 @@ TEST_CASE("Recorded kits in the plugin: chosen, loaded in the background, kept w
     REQUIRE(restored.getDrumKitStatus().kit != nullptr);
     folder.deleteRecursively();
 }
+
+//==============================================================================
+// Downloading a kit: the same steps as from drumgizmo.org, from a zip on disk (a file:// URL).
+
+#include "engine/DrumKitDownloader.h"
+
+#include <juce_cryptography/juce_cryptography.h>
+
+namespace
+{
+struct DownloadTestFolder
+{
+    juce::File root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("dsg-kit-download-" + juce::String(juce::Random::getSystemRandom().nextInt64()));
+    juce::File kits = root.getChildFile("DrumKits");
+    juce::File zip = root.getChildFile("TestKit.zip");
+    juce::String url, md5;
+
+    DownloadTestFolder()
+    {
+        kits.createDirectory();
+        const auto source = root.getChildFile("source").getChildFile("TestKit");
+        writeTestKit(source);
+
+        juce::ZipFile::Builder builder;
+
+        for (const auto& file : source.findChildFiles(juce::File::findFiles, true))
+            builder.addFile(file, 6, "TestKit/" + file.getRelativePathFrom(source).replaceCharacter('\\', '/'));
+
+        juce::FileOutputStream out(zip);
+        REQUIRE(out.openedOk());
+        REQUIRE(builder.writeToStream(out, nullptr));
+        out.flush();
+
+        url = juce::URL(zip).toString(false);
+        md5 = juce::MD5(zip).toHexString();
+    }
+
+    ~DownloadTestFolder() { root.deleteRecursively(); }
+
+    dsg::DownloadableDrumKit kit(const char* checksum) const
+    {
+        return { "TestKit", "Test Kit", "A kit for the tests", url.toRawUTF8(), zip.getSize(), 1000000, checksum };
+    }
+};
+
+dsg::DrumKitDownloader::Status waitFor(dsg::DrumKitDownloader& downloader)
+{
+    for (int i = 0; i < 600 && downloader.getStatus().busy(); ++i)
+        juce::Thread::sleep(50);
+
+    return downloader.getStatus();
+}
+} // namespace
+
+TEST_CASE("A kit downloads, its checksum is checked, and it is unpacked into DrumKits", "[drums][download]")
+{
+    DownloadTestFolder folder;
+    const auto kit = folder.kit(folder.md5.toRawUTF8());
+    dsg::DrumKitDownloader downloader;
+
+    REQUIRE_FALSE(dsg::isDrumKitInstalled(kit, folder.kits));
+    REQUIRE(downloader.start(kit, folder.kits));
+    const auto status = waitFor(downloader);
+
+    INFO(status.error);
+    CHECK(status.state == dsg::DrumKitDownloader::Status::State::finished);
+    CHECK(status.finishedCount == 1);
+    CHECK(dsg::isDrumKitInstalled(kit, folder.kits));
+
+    const auto found = dsg::scanDrumKits(folder.kits);
+    REQUIRE(found.size() == 1);
+    CHECK(found.front().kitFile.existsAsFile());
+    CHECK_FALSE(folder.kits.getChildFile(".downloading").getChildFile("TestKit.zip").exists()); // cleaned up
+
+    // A second time: it is already there.
+    REQUIRE(downloader.start(kit, folder.kits));
+    const auto again = waitFor(downloader);
+    CHECK(again.state == dsg::DrumKitDownloader::Status::State::failed);
+    CHECK(again.error.contains("already"));
+}
+
+TEST_CASE("A damaged download is refused and deleted", "[drums][download]")
+{
+    DownloadTestFolder folder;
+    const auto kit = folder.kit("00000000000000000000000000000000");
+    dsg::DrumKitDownloader downloader;
+
+    REQUIRE(downloader.start(kit, folder.kits));
+    const auto status = waitFor(downloader);
+
+    CHECK(status.state == dsg::DrumKitDownloader::Status::State::failed);
+    CHECK(status.error.contains("damaged"));
+    CHECK_FALSE(dsg::isDrumKitInstalled(kit, folder.kits));
+    CHECK_FALSE(folder.kits.getChildFile(".downloading").getChildFile("TestKit.zip").exists());
+}
+
+TEST_CASE("The downloadable kits are the two checked DrumGizmo kits, with sizes and checksums", "[drums][download]")
+{
+    const auto& kits = dsg::downloadableDrumKits();
+    REQUIRE(kits.size() == 2);
+
+    for (const auto& kit : kits)
+    {
+        CHECK(juce::String(kit.url).startsWith("https://drumgizmo.org/kits/"));
+        CHECK(juce::String(kit.md5).length() == 32);
+        CHECK(kit.downloadBytes > 1000000000LL);
+        CHECK(kit.unpackedBytes > kit.downloadBytes);
+    }
+}

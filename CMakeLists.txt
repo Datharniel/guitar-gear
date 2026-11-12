@@ -134,6 +134,7 @@ target_sources(dsg_shared INTERFACE
     src/t3k/Types.cpp
     src/engine/AmpStage.cpp
     src/engine/CapturePedal.cpp
+    src/engine/DrumKitDownloader.cpp
     src/engine/DrumKitLibrary.cpp
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
