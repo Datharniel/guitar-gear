@@ -138,6 +138,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp
+    src/engine/ImportedFiles.cpp
     src/engine/MidiMapping.cpp
     src/engine/MidiMonitor.cpp
     src/engine/PedalCatalog.cpp

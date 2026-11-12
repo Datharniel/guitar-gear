@@ -2,6 +2,7 @@
 
 #include "engine/AmpStage.h"
 #include "engine/Engine.h"
+#include "engine/ImportedFiles.h"
 #include "engine/Preset.h"
 #include "dsp/CabImpulse.h"
 #include "plugin/Parameters.h"
@@ -23,6 +24,12 @@ using Status = dsg::Engine::SlotStatus::State;
 juce::File exampleModel(const char* name)
 {
     return juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile(name);
+}
+
+/** Where a file loaded from outside the support folder is copied to (Imported/<kind>/<name>). */
+juce::File imported(const char* kindFolder, const char* name)
+{
+    return dsg::importedFilesFolder().getChildFile(kindFolder).getChildFile(name);
 }
 
 /** The NAM example guitar clip, looped, starting where the playing starts (the file opens with silence). */
@@ -457,7 +464,7 @@ TEST_CASE("Plugin state saves and restores the slot files", "[engine][state]")
     {
         return restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded;
     }));
-    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).file == exampleModel("wavenet.nam"));
+    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).file == imported("Amps", "wavenet.nam")); // gathered into the support folder
     REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == Status::empty);
 }
 
@@ -528,7 +535,7 @@ TEST_CASE("The Copycat's capture is saved in the plugin state and in presets", "
     restored.prepareToPlay(48000.0, 128);
     restored.setStateInformation(saved.getData(), (int) saved.getSize());
     REQUIRE(pump(restored.getEngine(), [&] { return restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded; }));
-    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
+    REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).file == imported("Captures", "A2.nam"));
 
     dsg::Preset preset;
     preset.capture[0] = { exampleModel("A2.nam").getFullPathName(), "123", "456" };
@@ -565,8 +572,8 @@ TEST_CASE("Each Copycat copy has its own capture, in the engine, the plugin stat
     restored.setStateInformation(saved.getData(), (int) saved.getSize());
     auto& engine = restored.getEngine();
     REQUIRE(pump(engine, [&] { return engine.getSlotStatus(dsg::SlotKind::pedal, 2).state == Status::loaded; }));
-    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).file == exampleModel("A2.nam"));
-    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 2).file == exampleModel("lstm.nam"));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).file == imported("Captures", "A2.nam"));
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 2).file == imported("Captures", "lstm.nam"));
     REQUIRE(engine.getSlotStatus(dsg::SlotKind::pedal, 1).state == Status::empty);
 }
 
@@ -643,4 +650,43 @@ TEST_CASE("Space pedal: loads a stereo room IR, rings in stereo with no latency,
         engine.process(l3.data() + offset, r3.data() + offset, 128, settings);
 
     REQUIRE(dsg::test::rmsDb(l3.data() + 2400, 2400) > -70.0f);
+}
+
+TEST_CASE("Files from outside the support folder are gathered into Imported; paths inside it are stored relative", "[engine][imported]")
+{
+    const auto outside = juce::File::createTempFile("outside");
+    outside.createDirectory();
+    const auto a = outside.getChildFile("Amp.nam");
+    const auto other = outside.getChildFile("other").getChildFile("Amp.nam");
+    other.getParentDirectory().createDirectory();
+    REQUIRE(a.replaceWithText("first"));
+    REQUIRE(other.replaceWithText("a different capture"));
+
+    // Copied in; the same file again reuses its copy; a different file with the same name gets its own.
+    const auto copy = dsg::importIntoSupportFolder(a, dsg::SlotKind::amp);
+    REQUIRE(copy == imported("Amps", "Amp.nam"));
+    REQUIRE(copy.loadFileAsString() == "first");
+    REQUIRE(a.existsAsFile()); // the original stays
+    REQUIRE(dsg::importIntoSupportFolder(a, dsg::SlotKind::amp) == copy);
+    REQUIRE(dsg::importIntoSupportFolder(other, dsg::SlotKind::amp) == imported("Amps", "Amp (2).nam"));
+    REQUIRE(dsg::importIntoSupportFolder(copy, dsg::SlotKind::amp) == copy); // already inside
+
+    // Relative to the support folder in files, absolute again when read.
+    const auto stored = dsg::portablePath(copy.getFullPathName());
+    REQUIRE(stored == "support:Imported/Amps/Amp.nam");
+    REQUIRE(dsg::resolvePortablePath(stored) == copy.getFullPathName());
+    REQUIRE(dsg::portablePath(a.getFullPathName()) == a.getFullPathName());
+
+    dsg::Preset preset;
+    preset.amps[0] = { a.getFullPathName(), {}, {} };
+    preset.cabs[1] = { outside.getChildFile("gone.wav").getFullPathName(), {}, {} }; // missing: left as it is
+    REQUIRE(dsg::importPresetFiles(preset));
+    REQUIRE(preset.amps[0].path == copy.getFullPathName());
+    REQUIRE(preset.cabs[1].path == outside.getChildFile("gone.wav").getFullPathName());
+    REQUIRE(preset.toJson().contains("support:Imported/Amps/Amp.nam"));
+    REQUIRE(dsg::Preset::fromJson(preset.toJson()).preset->amps[0].path == copy.getFullPathName());
+    REQUIRE_FALSE(dsg::importPresetFiles(preset)); // nothing left to gather
+
+    outside.deleteRecursively();
+    dsg::importedFilesFolder().deleteRecursively();
 }

@@ -801,7 +801,7 @@ void SetupWizard::choose(int step)
                                  return;
 
                              folder = file.getParentDirectory();
-                             processor.getEngine().requestLoad(isAmp ? SlotKind::amp : SlotKind::cab, isAmp ? step : 0, file);
+                             processor.getRig().loadSlotFile(isAmp ? SlotKind::amp : SlotKind::cab, isAmp ? step : 0, file);
                              refresh();
                          });
 }

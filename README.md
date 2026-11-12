@@ -336,7 +336,7 @@ It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`),
 3. On the new computer, install the plugin and the app, then put the folder in the same place.
 4. Open the app. If TONE3000 asks you to sign in again, do so; a model that is missing downloads again by itself.
 - REAPER projects keep the plugin's settings inside the project file: copy your projects as usual.
-- Amp captures and IRs you loaded by hand from another folder (for example Downloads) are remembered by their path: copy them too, to the same place.
+- Amp captures, IRs and pedal captures you load by hand from another folder (for example Downloads) are copied into `Imported` in the support folder and used from there, so they move with it. The originals stay where they were. Presets made before this are gathered the same way when the app or the plugin starts (macOS may ask once whether the app may open your Downloads folder: allow it).
 
 ## Building from source
 

@@ -213,7 +213,7 @@ void PedalComponent::fileDragExit(const juce::StringArray&)
 void PedalComponent::filesDropped(const juce::StringArray& files, int, int)
 {
     dropHover = false;
-    processor.getEngine().requestLoad(fileKind(), unit.copy, juce::File(files[0]));
+    processor.getRig().loadSlotFile(fileKind(), unit.copy, juce::File(files[0]));
     refresh();
     repaint();
 }

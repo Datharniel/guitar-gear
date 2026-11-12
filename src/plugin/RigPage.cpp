@@ -202,7 +202,7 @@ void PedalShelf::showCaptureMenu(PedalComponent& pedal)
                                        [safe, kind, copy](const juce::FileChooser& picked)
             {
                 if (safe != nullptr && picked.getResult().existsAsFile())
-                    safe->processor.getEngine().requestLoad(kind, copy, picked.getResult());
+                    safe->processor.getRig().loadSlotFile(kind, copy, picked.getResult());
             });
         }
         else if ((r == 2 || r == 3) && safe->onTone3000)

@@ -1,5 +1,6 @@
 #include "plugin/Rig.h"
 
+#include "engine/ImportedFiles.h"
 #include "engine/SupportFolder.h"
 
 #include "plugin/Parameters.h"
@@ -95,12 +96,35 @@ void Rig::initialiseForNewInstance()
 
     // The presets that come with the plugin, once; then preset 0 from the library, or the built-in starter rig.
     library.installFactoryPresets();
+    gatherPresetFiles();
     library.rescan();
     const int first = library.indexOfNumber(0) >= 0 ? library.indexOfNumber(0) : (library.size() > 0 ? 0 : -1);
     juce::String error;
 
     if (first < 0 || ! loadPresetFile(library.fileAt(first), error))
         loadPreset(Preset::starterRig(), {});
+}
+
+void Rig::loadSlotFile(SlotKind kind, int slot, const juce::File& file)
+{
+    processor.getEngine().requestLoad(kind, slot, importIntoSupportFolder(file, kind));
+}
+
+void Rig::gatherPresetFiles()
+{
+    library.rescan();
+
+    for (int i = 0; i < library.size(); ++i)
+    {
+        const auto file = library.fileAt(i);
+        auto parsed = library.load(file);
+
+        if (! parsed.preset || ! importPresetFiles(*parsed.preset))
+            continue;
+
+        juce::String error;
+        library.save(*parsed.preset, file, error); // the same preset, pointing at the copies
+    }
 }
 
 PresetLibrary& Rig::getLibrary()
@@ -291,6 +315,10 @@ void Rig::loadPreset(const Preset& newPreset, const juce::File& file)
     presetFile = file;
     scenesEdited = false;
     resolveSlotFiles();
+
+    // A preset that still uses files from elsewhere (copied in, or from a project): gather them now.
+    // Its file on disk follows at the next start (gatherPresetFiles) or the next Save.
+    importPresetFiles(preset);
 
     // The layout, then the scene table (it lists the treadle pedals on the board), so the audio thread switches with the new values.
     processor.getEngine().setBoardLayout(BoardLayout::fromVar(preset.pedalboard));
@@ -970,6 +998,7 @@ void Rig::fromState(const juce::ValueTree& state)
         return;
 
     preset = *parsed.preset;
+    importPresetFiles(preset); // as the slots of the project are (PluginProcessor::setStateInformation)
     const auto path = state.getProperty(presetFileProperty).toString();
     presetFile = juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
 

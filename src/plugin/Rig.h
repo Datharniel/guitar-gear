@@ -60,6 +60,15 @@ public:
     bool isSceneModified() const;
     bool isLayoutModified() const;
 
+    /**
+        Loads a file the player picked (or dropped) into a slot: a file from outside the support folder is
+        copied into Imported first and used from there (ImportedFiles.h).
+    */
+    void loadSlotFile(SlotKind kind, int slot, const juce::File& file);
+
+    /** Copies the files every preset uses from outside the support folder into Imported, and points the presets at the copies. */
+    void gatherPresetFiles();
+
     /** The pedal structure (part of the preset; saved with Save). */
     void setBoardLayout(const BoardLayout& layout);
     const BoardLayout& getBoardLayout() const;

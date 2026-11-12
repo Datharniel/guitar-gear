@@ -319,7 +319,7 @@ void SlotList::choose(int slot)
                                  return;
 
                              folder = file.getParentDirectory();
-                             processor.getEngine().requestLoad(kind, slot, file);
+                             processor.getRig().loadSlotFile(kind, slot, file);
                              refresh();
                          });
 }
@@ -503,7 +503,7 @@ void SlotList::fileDragExit(const juce::StringArray&)
 void SlotList::filesDropped(const juce::StringArray& files, int, int y)
 {
     dragRow = -1;
-    processor.getEngine().requestLoad(kind, rowAt(y), juce::File(files[0]));
+    processor.getRig().loadSlotFile(kind, rowAt(y), juce::File(files[0]));
     refresh();
 }
 

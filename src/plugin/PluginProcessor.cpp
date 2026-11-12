@@ -4,6 +4,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginEditor.h"
 #include "plugin/Rig.h"
+#include "engine/ImportedFiles.h"
 #include "engine/PedalCatalog.h"
 
 #include <algorithm>
@@ -851,7 +852,12 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     state.setProperty(stateVersionProperty, stateVersion, nullptr);
 
     state.removeChild(state.getChildWithName(Engine::slotsTreeType), nullptr);
-    state.appendChild(engine.saveSlots(), nullptr);
+    auto slots = engine.saveSlots();
+
+    for (auto slot : slots) // files inside the support folder: relative to it, so a project survives a move to a new computer
+        slot.setProperty("path", portablePath(slot.getProperty("path").toString()), nullptr);
+
+    state.appendChild(slots, nullptr);
 
     state.removeChild(state.getChildWithName(Rig::stateType), nullptr);
     state.appendChild(rig->toState(), nullptr);
@@ -876,8 +882,17 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     auto state = juce::ValueTree::fromXml(*xml);
 
     // Version 1 states have no slots; restoring an empty list clears them, as it should.
-    const auto slots = state.getChildWithName(Engine::slotsTreeType);
-    state.removeChild(slots, nullptr);
+    auto slots = state.getChildWithName(Engine::slotsTreeType).createCopy();
+    state.removeChild(state.getChildWithName(Engine::slotsTreeType), nullptr);
+
+    // Paths stored relative to the support folder, and files a project still uses from elsewhere (gathered into Imported).
+    for (auto slot : slots)
+    {
+        const auto kindName = slot.getProperty("kind").toString();
+        const auto kind = kindName == "amp" ? SlotKind::amp : kindName == "pedal" ? SlotKind::pedal : kindName == "space" ? SlotKind::space : SlotKind::cab;
+        const auto path = resolvePortablePath(slot.getProperty("path").toString());
+        slot.setProperty("path", juce::File::isAbsolutePath(path) ? importIntoSupportFolder(juce::File(path), kind).getFullPathName() : path, nullptr);
+    }
     const auto rigState = state.getChildWithName(Rig::stateType);
     state.removeChild(rigState, nullptr);
     const auto drumState = state.getChildWithName(drumsStateType);

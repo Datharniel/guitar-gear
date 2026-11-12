@@ -2,6 +2,7 @@
 
 #include "engine/FactoryPresets.h"
 
+#include "engine/ImportedFiles.h"
 #include "engine/SupportFolder.h"
 
 #include "engine/Pedalboard.h"
@@ -44,7 +45,7 @@ std::map<juce::String, float> valuesFromVar(const juce::var& v, juce::StringArra
 juce::var slotToVar(const SlotFile& slot)
 {
     auto object = std::make_unique<juce::DynamicObject>();
-    object->setProperty("path", slot.path);
+    object->setProperty("path", portablePath(slot.path)); // inside the support folder: relative to it
 
     if (slot.toneId.isNotEmpty())
         object->setProperty("toneId", slot.toneId);
@@ -57,7 +58,7 @@ juce::var slotToVar(const SlotFile& slot)
 
 SlotFile slotFromVar(const juce::var& v)
 {
-    return { v.getProperty("path", {}).toString(), v.getProperty("toneId", {}).toString(),
+    return { resolvePortablePath(v.getProperty("path", {}).toString()), v.getProperty("toneId", {}).toString(),
              v.getProperty("modelId", {}).toString() };
 }
 
