@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/GearLook.h"
 #include "engine/MidiMapping.h"
 #include "engine/Pedalboard.h"
 #include "engine/SlotLoader.h"
@@ -65,6 +66,15 @@ public:
         copied into Imported first and used from there (ImportedFiles.h).
     */
     void loadSlotFile(SlotKind kind, int slot, const juce::File& file);
+
+    /**
+        How an amp or cab slot is drawn on the stage: the player's choice for the file in it (saved in the
+        preset), or a guess from the file's and its TONE3000 tone's names (GearLook.h). A new file in the
+        slot goes back to the guess.
+    */
+    GearLook getSlotLook(SlotKind kind, int slot) const;
+    bool isSlotLookChosen(SlotKind kind, int slot) const;
+    void setSlotLook(SlotKind kind, int slot, std::optional<GearLook> look); // nothing: back to the guess
 
     /** Copies the files every preset uses from outside the support folder into Imported, and points the presets at the copies. */
     void gatherPresetFiles();
@@ -190,7 +200,7 @@ private:
     MidiSettings midiSettings;
 
     bool lastModified = false;
-    bool scenesEdited = false; // scenes renamed, copied, moved or given another expression target since the last save
+    bool scenesEdited = false; // scenes renamed, copied, moved or given another expression target, or a slot's look chosen, since the last save
     int lastScene = -1;
 
     t3k::Library tone3000Library;
@@ -200,6 +210,8 @@ private:
 
     /** Points slots with TONE3000 ids at the model in this computer's library (or at a path that downloads it). */
     void resolveSlotFiles();
+    juce::File slotFileInEngine(SlotKind kind, int slot) const; // loading: the file coming in
+    void syncSlotFile(SlotKind kind, int slot);                  // the preset's slot follows the engine's file
     Recovery& recoveryFor(SlotKind kind, int slot)
     {
         return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery[(size_t) slot] : spaceRecovery[(size_t) slot];

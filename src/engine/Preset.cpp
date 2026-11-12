@@ -53,13 +53,16 @@ juce::var slotToVar(const SlotFile& slot)
     if (slot.modelId.isNotEmpty())
         object->setProperty("modelId", slot.modelId);
 
+    if (slot.look.isNotEmpty())
+        object->setProperty("look", slot.look);
+
     return juce::var(object.release());
 }
 
 SlotFile slotFromVar(const juce::var& v)
 {
     return { resolvePortablePath(v.getProperty("path", {}).toString()), v.getProperty("toneId", {}).toString(),
-             v.getProperty("modelId", {}).toString() };
+             v.getProperty("modelId", {}).toString(), v.getProperty("look", {}).toString() };
 }
 
 std::map<juce::String, float> sceneValues(float gate, float threshold, float amp, float bass, float middle,

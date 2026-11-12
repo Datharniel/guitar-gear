@@ -1,0 +1,9 @@
+Installed.
+
+1. REAPER: Options > Preferences > Plug-ins > VST > Re-scan, then add "D's Guitar Gear" to a track with your guitar input armed and monitoring on. For the lowest latency use your interface's ASIO driver (Options > Preferences > Audio > Device).
+2. Standalone: open D's Guitar Gear from the Start menu, then Options > Audio/MIDI Settings: your interface, 48 kHz, 128 samples.
+3. Start at a low volume.
+
+Your presets, settings, TONE3000 downloads and drum kits live in %APPDATA%\DsGuitarGear. Uninstalling never removes them.
+
+The app is not signed: if Windows SmartScreen warns about an unknown publisher, click "More info", then "Run anyway".

@@ -16,7 +16,7 @@ using Values = std::initializer_list<std::pair<const char*, float>>;
 /** A TONE3000 model, by ids only. */
 SlotFile tone(int toneId, int modelId)
 {
-    return { {}, juce::String(toneId), juce::String(modelId) };
+    return { {}, juce::String(toneId), juce::String(modelId), {} };
 }
 
 /** Every scene parameter at its neutral value (pedals off at their catalog defaults), then `changes`. */

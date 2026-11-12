@@ -21,7 +21,11 @@ A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000]
 
 ### macOS (Apple Silicon)
 
-Build from source (see [Building from source](#building-from-source)). A build installs:
+Run the installer, `DsGuitarGear-<version>-macOS.pkg` (made with `scripts/make-installer.sh`, see [Building from source](#building-from-source)).
+
+1. It is not signed by Apple, so the first time macOS refuses to open it. Right-click the `.pkg` > **Open** > **Open**, or open System Settings > Privacy & Security and click **Open Anyway**.
+2. Follow the steps. **Customize** lets you leave out the VST3, the AU or the app.
+3. No administrator password: everything goes into your home folder, the same places a build from source uses.
 
 | Format | Where |
 |---|---|
@@ -29,9 +33,17 @@ Build from source (see [Building from source](#building-from-source)). A build i
 | AU | `~/Library/Audio/Plug-Ins/Components/DsGuitarGear.component` |
 | Standalone app | `~/Applications/DsGuitarGear.app` |
 
+To uninstall, delete those three. Your presets and tones are in `~/Library/Application Support/DsGuitarGear`; installing, updating or uninstalling never touches them.
+
 ### Windows (64-bit)
 
-Download the zip from the latest **Windows build** run on GitHub (Actions tab) and follow [docs/WINDOWS.md](docs/WINDOWS.md). In short: copy `DsGuitarGear.vst3` to `C:\Program Files\Common Files\VST3`, or run `DsGuitarGear.exe`.
+Download **DsGuitarGear-Windows-setup** from the latest **Windows build** run on GitHub (Actions tab), unzip it and run `DsGuitarGear-<version>-Windows-setup.exe`.
+
+1. It is not signed: if SmartScreen warns about an unknown publisher, click **More info** > **Run anyway**.
+2. It asks for administrator rights, because the VST3 goes where every Windows host looks: `C:\Program Files\Common Files\VST3`. The app goes to `C:\Program Files\DsGuitarGear`, with a Start menu shortcut.
+3. Uninstall from Settings > Apps. Your files in `%APPDATA%\DsGuitarGear` stay.
+
+The same run also has a plain zip, for copying by hand ([docs/WINDOWS.md](docs/WINDOWS.md)).
 
 ## First run
 
@@ -333,7 +345,7 @@ It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`),
 
 1. Close the app and REAPER on the old computer.
 2. Copy the whole `DsGuitarGear` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
-3. On the new computer, install the plugin and the app, then put the folder in the same place.
+3. On the new computer, run the installer (`DsGuitarGear-<version>-macOS.pkg`, see [Install](#install)), then put the folder in the same place.
 4. Open the app. If TONE3000 asks you to sign in again, do so; a model that is missing downloads again by itself.
 - REAPER projects keep the plugin's settings inside the project file: copy your projects as usual.
 - Amp captures, IRs and pedal captures you load by hand from another folder (for example Downloads) are copied into `Imported` in the support folder and used from there, so they move with it. The originals stay where they were. Presets made before this are gathered the same way when the app or the plugin starts (macOS may ask once whether the app may open your Downloads folder: allow it).
@@ -349,11 +361,12 @@ git clone --recurse-submodules https://github.com/Datharniel/guitar-gear.git
 cd guitar-gear
 scripts/check.sh            # build, unit tests, CPU benchmark, pluginval (VST3 + AU) and auval
 scripts/check.sh --quick    # build and unit tests only
+scripts/make-installer.sh   # build, then build/installer/DsGuitarGear-<version>-macOS.pkg
 ```
 
 ### Windows
 
-On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, and attaches a zip to the run.
+On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, makes the installer with Inno Setup 6 (`installer/windows/DsGuitarGear.iss`), and attaches the installer and a zip to the run.
 
 To enable TONE3000 in that build, add the publishable key as a repository secret named `T3K_PUBLISHABLE_KEY`.
 

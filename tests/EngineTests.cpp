@@ -538,8 +538,8 @@ TEST_CASE("The Copycat's capture is saved in the plugin state and in presets", "
     REQUIRE(restored.getEngine().getSlotStatus(dsg::SlotKind::pedal, 0).file == imported("Captures", "A2.nam"));
 
     dsg::Preset preset;
-    preset.capture[0] = { exampleModel("A2.nam").getFullPathName(), "123", "456" };
-    preset.capture[2] = { exampleModel("lstm.nam").getFullPathName(), {}, {} };
+    preset.capture[0] = { exampleModel("A2.nam").getFullPathName(), "123", "456", {} };
+    preset.capture[2] = { exampleModel("lstm.nam").getFullPathName(), {}, {}, {} };
     const auto json = preset.toJson();
     REQUIRE(json.contains("\"capture\""));   // the first copy keeps the pre-milestone 9 name
     REQUIRE(json.contains("\"capture_3\""));
@@ -678,8 +678,8 @@ TEST_CASE("Files from outside the support folder are gathered into Imported; pat
     REQUIRE(dsg::portablePath(a.getFullPathName()) == a.getFullPathName());
 
     dsg::Preset preset;
-    preset.amps[0] = { a.getFullPathName(), {}, {} };
-    preset.cabs[1] = { outside.getChildFile("gone.wav").getFullPathName(), {}, {} }; // missing: left as it is
+    preset.amps[0] = { a.getFullPathName(), {}, {}, {} };
+    preset.cabs[1] = { outside.getChildFile("gone.wav").getFullPathName(), {}, {}, {} }; // missing: left as it is
     REQUIRE(dsg::importPresetFiles(preset));
     REQUIRE(preset.amps[0].path == copy.getFullPathName());
     REQUIRE(preset.cabs[1].path == outside.getChildFile("gone.wav").getFullPathName());

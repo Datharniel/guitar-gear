@@ -138,6 +138,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp
+    src/engine/GearLook.cpp
     src/engine/ImportedFiles.cpp
     src/engine/MidiMapping.cpp
     src/engine/MidiMonitor.cpp
@@ -317,6 +318,7 @@ if(DSG_BUILD_TESTS)
         tests/DspBlockTests.cpp
         tests/DrumTests.cpp
         tests/EngineTests.cpp
+        tests/GearLookTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp

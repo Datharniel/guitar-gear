@@ -854,7 +854,7 @@ TEST_CASE("TONE3000 models: the preset keeps their ids, and finds them again in 
     REQUIRE_FALSE(r.isModified());
 
     // Ids of a model this computer does not have: the slot shows as missing (and downloads when signed in).
-    saved->amps[0] = { {}, "777777", "888888" };
+    saved->amps[0] = { {}, "777777", "888888", {} };
     r.loadPreset(*saved, {});
     waitForLoads(rig);
     REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == dsg::Engine::SlotStatus::State::missing);

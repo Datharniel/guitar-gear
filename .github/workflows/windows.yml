@@ -1,6 +1,7 @@
 # Windows build: the VST3 and the Standalone app, with the unit tests and pluginval.
 # Run by hand (Actions tab > Windows build > Run workflow, or: gh workflow run windows.yml),
-# so it never spends GitHub minutes on every push. The result is a zip to download from the run.
+# so it never spends GitHub minutes on every push. The results to download from the run: the installer
+# (DsGuitarGear-<version>-Windows-setup.exe, made with Inno Setup 6) and the same files as a zip.
 #
 # TONE3000: add the publishable key (t3k_pub_...) as a repository secret named
 # T3K_PUBLISHABLE_KEY to enable the TONE3000 page in this build. Without it the page says how to add one.
@@ -52,7 +53,23 @@ jobs:
           cp "build/DsGuitarGear_artefacts/Release/Standalone/DsGuitarGear.exe" package/
           cp docs/WINDOWS.md package/README-Windows.md
 
-      - name: Upload
+      - name: Installer (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'set\(DSG_VERSION\s+"([^"]+)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$version" "/DPackageDir=$PWD\package" installer\windows\DsGuitarGear.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: DsGuitarGear-Windows-setup
+          path: installer-output/*.exe
+          retention-days: 30
+
+      - name: Upload the zip (no installer)
         uses: actions/upload-artifact@v4
         with:
           name: DsGuitarGear-Windows-x64

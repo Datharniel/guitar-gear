@@ -369,23 +369,69 @@ void Rig::captureLive(int scene)
     preset.pedalboard = engine.getBoardLayout().toVar();
 
     for (auto kind : slotKinds)
-    {
         for (int i = 0; i < slotCount(kind); ++i)
-        {
-            const auto status = engine.getSlotStatus(kind, i);
-            const auto file = status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
-            auto& slot = preset.slotFile((int) kind, i);
+            syncSlotFile(kind, i);
+}
 
-            if (file.getFullPathName() != slot.path)
-            {
-                slot = { file == juce::File() ? juce::String() : file.getFullPathName(), {}, {} };
+juce::File Rig::slotFileInEngine(SlotKind kind, int slot) const
+{
+    const auto status = processor.getEngine().getSlotStatus(kind, slot);
+    return status.state == Engine::SlotStatus::State::loading ? status.pendingFile : status.file;
+}
 
-                // A model from TONE3000: keep its ids, so the preset can download it again.
-                if (const auto entry = tone3000Library.find(file))
-                    slot = { file.getFullPathName(), juce::String(entry->toneId), juce::String(entry->modelId) };
-            }
-        }
+void Rig::syncSlotFile(SlotKind kind, int i)
+{
+    const auto file = slotFileInEngine(kind, i);
+    auto& slot = preset.slotFile((int) kind, i);
+
+    if (file.getFullPathName() != slot.path)
+    {
+        // Another file: its own ids, and its look guessed again.
+        slot = { file == juce::File() ? juce::String() : file.getFullPathName(), {}, {}, {} };
+
+        // A model from TONE3000: keep its ids, so the preset can download it again.
+        if (const auto entry = tone3000Library.find(file))
+            slot = { file.getFullPathName(), juce::String(entry->toneId), juce::String(entry->modelId), {} };
     }
+}
+
+GearLook Rig::getSlotLook(SlotKind kind, int slot) const
+{
+    const auto file = slotFileInEngine(kind, slot);
+    const auto& stored = preset.slotFile((int) kind, slot);
+
+    if (file != juce::File() && stored.path == file.getFullPathName())
+        if (const auto chosen = gearLookFromText(stored.look, kind))
+            return *chosen;
+
+    auto names = file.getFileNameWithoutExtension();
+    bool withCab = false;
+
+    if (const auto entry = tone3000Library.find(file))
+    {
+        names << " " << entry->toneTitle << " " << entry->modelName;
+        withCab = entry->gear == t3k::Gear::ampCab;
+    }
+
+    return guessGearLook(kind, names, withCab);
+}
+
+bool Rig::isSlotLookChosen(SlotKind kind, int slot) const
+{
+    const auto file = slotFileInEngine(kind, slot);
+    const auto& stored = preset.slotFile((int) kind, slot);
+    return file != juce::File() && stored.path == file.getFullPathName() && gearLookFromText(stored.look, kind).has_value();
+}
+
+void Rig::setSlotLook(SlotKind kind, int slot, std::optional<GearLook> look)
+{
+    if (slot < 0 || slot >= slotCount(kind))
+        return;
+
+    syncSlotFile(kind, slot);
+    preset.slotFile((int) kind, slot).look = look.has_value() ? gearLookToText(*look, kind) : juce::String();
+    scenesEdited = true;
+    processor.bumpStatusVersion();
 }
 
 bool Rig::save(juce::String& error)

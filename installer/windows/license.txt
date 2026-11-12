@@ -1,0 +1,7 @@
+D's Guitar Gear is a personal project, built with JUCE under the GNU Affero General Public License v3 (AGPLv3). Whoever receives this build may ask for its complete source code, and may share and change it under the AGPLv3.
+
+It also contains NeuralAmpModelerCore (MIT), Eigen (MPL-2.0; source at gitlab.com/libeigen/eigen), nlohmann/json (MIT), AudioDSPTools (MIT), WDL (zlib), the VST3 SDK (MIT), Signalsmith Stretch and Linear (MIT), code adapted from the TONE3000 API integration guide (MIT) and the Inter font (SIL Open Font License 1.1). The full notices are in THIRD_PARTY.md in the source.
+
+Amp captures, IRs and drum kits are not part of this installer. Tones from TONE3000 belong to their creators, under the licence shown on each tone. Recorded drum kits from DrumGizmo are CC BY 4.0, credited on the Drums page.
+
+The software comes with no warranty. Start at a low volume.
