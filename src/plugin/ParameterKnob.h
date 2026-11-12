@@ -25,6 +25,7 @@ public:
 
     void resized() override;
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
 
     /** Smaller text for small knobs (header, settings). */
     void setCompact(bool shouldBeCompact);

@@ -39,6 +39,11 @@ ui::PedalLook PedalComponent::currentLook() const
         look.on = state == LooperStatus::State::recording || state == LooperStatus::State::playing || state == LooperStatus::State::overdubbing;
     }
 
+    // What the mouse holds down sinks: the footswitch (it springs back; the LED shows on and off), a
+    // push button, a display's step button.
+    look.stompDown = held.part == Part::stomp;
+    look.pressedButton = held.part == Part::button ? held.index : -1;
+    look.pressedStep = held.part == Part::displayStep ? held.index : -1;
     return look;
 }
 
@@ -328,6 +333,12 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     const auto hit = findPart(e.position);
     auto* parameter = parameterFor(hit);
 
+    if (! e.mods.isPopupMenu() && (hit.part == Part::stomp || hit.part == Part::button || hit.part == Part::displayStep))
+    {
+        held = hit;
+        repaint();
+    }
+
     // The looper's footswitch and buttons are commands, not parameters.
     if (isLooper() && (hit.part == Part::stomp || hit.part == Part::button))
     {
@@ -446,6 +457,7 @@ void PedalComponent::mouseUp(const juce::MouseEvent&)
         parameter->endChangeGesture();
 
     dragging = {};
+    held = {};
     bubble.clear();
     repaint();
 }

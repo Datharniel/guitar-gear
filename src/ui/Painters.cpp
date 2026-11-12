@@ -1,6 +1,7 @@
 #include "ui/Painters.h"
 
 #include "ui/Fonts.h"
+#include "ui/Rendered.h"
 
 #include <array>
 #include <cmath>
@@ -265,9 +266,9 @@ void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, con
     const float tickMinor = numbers ? 0.73f * r : 0.89f * r;
     const float arcRadius = numbers ? 0.655f * r : 0.80f * r;
     const float skirt = numbers ? 0.60f * r : 0.735f * r;
-    const float cap = skirt * 0.64f;
+    const juce::Colour hot = theme.accent.interpolatedWith(juce::Colours::white, 0.55f); // the middle of a lit part
 
-    // 1. Scale: 0-10 with half steps; lit ticks glow pink up to the value.
+    // 1. The scale printed on the panel: 0-10 with half steps. The ticks up to the value are lit.
     juce::Path lit, unlit;
 
     for (int i = 0; i <= 20; ++i)
@@ -281,11 +282,6 @@ void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, con
 
     const float tickWidth = std::max(1.2f, r * 0.035f);
     const juce::PathStrokeType tickStroke(tickWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    g.setColour(theme.dimText.withAlpha(dark ? 0.35f : 0.45f));
-    g.strokePath(unlit, tickStroke);
-    glow(g, lit, theme.accent, tickWidth);
-    g.setColour(theme.accent);
-    g.strokePath(lit, tickStroke);
 
     if (numbers)
     {
@@ -300,210 +296,150 @@ void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, con
         }
     }
 
-    // 2. Thin glowing value arc just outside the knob (the glow of style 3).
+    // 2. The light pipe round the knob: a thin channel in the panel (dark inside, light on its lower lip).
+    juce::Path track, valueArc;
+    track.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, knobEnd, true);
+    valueArc.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, angle, true);
+    const float arcWidth = std::max(1.0f, r * 0.028f);
+    const juce::PathStrokeType arcStroke(arcWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.07f : 0.8f));
+    g.strokePath(track, arcStroke, juce::AffineTransform::translation(0.0f, std::max(0.5f, arcWidth * 0.35f)));
+    g.setColour(theme.knobTrack.interpolatedWith(juce::Colours::black, dark ? 0.25f : 0.08f));
+    g.strokePath(track, arcStroke);
+
+    // 3. The knob itself, standing on the panel, and its long shadow (traced once per size, then an
+    // image: Rendered.cpp). The unlit ticks go over the shadow, so the scale stays readable where it falls.
+    drawKnobBody(g, centre, skirt, angle, theme);
+    g.setColour(theme.dimText.withAlpha(dark ? 0.38f : 0.5f));
+    g.strokePath(unlit, tickStroke);
+
+    // 4. What is lit, over the shadow (light is not shaded): the ticks and the pipe, each with a hot
+    // middle and a halo.
+    glow(g, lit, theme.accent, tickWidth);
+    g.setColour(theme.accent);
+    g.strokePath(lit, tickStroke);
+    g.setColour(hot.withAlpha(0.75f));
+    g.strokePath(lit, juce::PathStrokeType(tickWidth * 0.42f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    if (value > 0.004f)
     {
-        juce::Path track, valueArc;
-        track.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, knobEnd, true);
-        valueArc.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, knobStart, angle, true);
-        const float w = std::max(1.0f, r * 0.028f);
-        g.setColour(theme.knobTrack);
-        g.strokePath(track, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        glow(g, valueArc, theme.accent, w);
+        glow(g, valueArc, theme.accent, arcWidth);
         g.setColour(theme.accent);
-        g.strokePath(valueArc, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath(valueArc, arcStroke);
+        g.setColour(hot.withAlpha(0.8f));
+        g.strokePath(valueArc, juce::PathStrokeType(arcWidth * 0.45f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // 3. Shadow on the panel.
-    for (const auto [grow, alpha] : { std::pair { 1.10f, dark ? 0.25f : 0.06f }, std::pair { 1.04f, dark ? 0.35f : 0.10f } })
-    {
-        g.setColour(juce::Colours::black.withAlpha(alpha));
-        g.fillEllipse(circle(centre.translated(0.0f, skirt * 0.10f), skirt * grow));
-    }
-
-    // 4. Fluted skirt: body gradient, then ridges lit from the top left.
-    g.setGradientFill(juce::ColourGradient(theme.knobBodyTop, centre.x, centre.y - skirt, theme.knobBodyBottom,
-                                           centre.x, centre.y + skirt, false));
-    g.fillEllipse(circle(centre, skirt));
-
-    constexpr int flutes = 44;
-    const float fluteWidth = std::max(0.8f, twoPi * skirt / (float) flutes * 0.38f);
-
-    for (int i = 0; i < flutes; ++i)
-    {
-        const float a = twoPi * (float) i / (float) flutes;
-        const float facing = std::cos(a - lightAngle); // 1 = towards the light
-        juce::Path ridge;
-        ridge.startNewSubPath(polar(centre, skirt * 0.80f, a));
-        ridge.lineTo(polar(centre, skirt * 0.985f, a));
-        g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, (dark ? 0.05f : 0.35f) + (dark ? 0.12f : 0.25f) * facing)));
-        g.strokePath(ridge, juce::PathStrokeType(fluteWidth));
-
-        juce::Path groove;
-        groove.startNewSubPath(polar(centre, skirt * 0.80f, a + pi / (float) flutes));
-        groove.lineTo(polar(centre, skirt * 0.985f, a + pi / (float) flutes));
-        g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.12f));
-        g.strokePath(groove, juce::PathStrokeType(fluteWidth * 0.8f));
-    }
-
-    g.setColour(theme.knobEdge);
-    g.drawEllipse(circle(centre, skirt), std::max(1.0f, r * 0.012f));
-
-    // Step between skirt and cap: a lit bevel.
-    g.setGradientFill(juce::ColourGradient(theme.knobBodyTop.brighter(dark ? 0.35f : 0.0f), centre.x, centre.y - skirt * 0.8f,
-                                           theme.knobBodyBottom.darker(0.2f), centre.x, centre.y + skirt * 0.8f, false));
-    g.fillEllipse(circle(centre, cap * 1.14f));
-
-    // 5. Brushed metal cap with concentric lines and a soft highlight.
-    g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x - cap, centre.y - cap, theme.metalDark,
-                                           centre.x + cap, centre.y + cap, false));
-    g.fillEllipse(circle(centre, cap));
-
-    for (int i = 1; i < 14; ++i)
-    {
-        g.setColour((i % 2 == 0 ? juce::Colours::white : juce::Colours::black).withAlpha(0.07f));
-        g.drawEllipse(circle(centre, cap * (float) i / 14.0f), std::max(0.5f, cap * 0.03f));
-    }
-
-    // Spun aluminium: the light makes two opposite bright wedges across the turned rings (along the
-    // light's direction), fading towards the rim, and two darker ones across.
-    {
-        juce::Graphics::ScopedSaveState state(g);
-        juce::Path capClip;
-        capClip.addEllipse(circle(centre, cap));
-        g.reduceClipRegion(capClip);
-
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            const float axis = -0.75f + (pass == 0 ? 0.0f : pi * 0.5f); // up-left / down-right; then across
-            const bool bright = pass == 0;
-
-            for (const float side : { 0.0f, pi })
-            {
-                juce::Path wedge;
-                wedge.startNewSubPath(centre);
-                wedge.lineTo(polar(centre, cap * 1.2f, axis + side - 0.22f));
-                wedge.lineTo(polar(centre, cap * 1.2f, axis + side + 0.22f));
-                wedge.closeSubPath();
-                g.setGradientFill(juce::ColourGradient((bright ? juce::Colours::white : juce::Colours::black).withAlpha(bright ? 0.32f : 0.14f), centre.x,
-                                                       centre.y, juce::Colours::transparentWhite, centre.x + cap, centre.y, true));
-                g.fillPath(wedge);
-            }
-        }
-    }
-
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.4f), centre.x - cap * 0.35f, centre.y - cap * 0.4f,
-                                           juce::Colours::white.withAlpha(0.0f), centre.x - cap * 0.35f + cap * 0.7f,
-                                           centre.y - cap * 0.4f + cap * 0.7f, true));
-    g.fillEllipse(circle(centre, cap));
-
-    // The cap's chamfered rim: bright where it faces the light, dark opposite.
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.7f), centre.x - cap * 0.7f, centre.y - cap * 0.7f, theme.metalDark.darker(0.5f),
-                                           centre.x + cap * 0.7f, centre.y + cap * 0.7f, false));
-    g.drawEllipse(circle(centre, cap * 0.97f), std::max(0.8f, cap * 0.06f));
-    g.setColour(theme.metalDark.darker(0.4f));
-    g.drawEllipse(circle(centre, cap), std::max(0.8f, r * 0.012f));
-
-    // 6. Pointer: dark engraved line on the cap, light line on the skirt, pink dot at the tip.
+    // 5. The pointer, on the knob's top (which shows higher up than its foot). On the cap: a groove
+    // filled with black paint (its far wall catches the light). On the plastic: a painted line and a
+    // small pink lens.
+    const auto shape = knobShape();
+    const auto capCentre = centre.translated(0.0f, -shape.capRise * skirt);
+    const auto topCentre = centre.translated(0.0f, -shape.topRise * skirt);
+    const float face = shape.capFace * skirt;
+    const float ringWidth = (shape.ringOuter - shape.ringInner) * skirt;
     const float pointerWidth = std::max(1.5f, r * 0.045f);
     const juce::PathStrokeType pointerStroke(pointerWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     juce::Path onCap, onSkirt;
-    onCap.startNewSubPath(polar(centre, cap * 0.25f, angle));
-    onCap.lineTo(polar(centre, cap * 0.92f, angle));
-    onSkirt.startNewSubPath(polar(centre, cap * 1.2f, angle));
-    onSkirt.lineTo(polar(centre, skirt * 0.72f, angle));
-    g.setColour(juce::Colour(0xff1a1a1f));
+    onCap.startNewSubPath(polar(capCentre, face * 0.26f, angle));
+    onCap.lineTo(polar(capCentre, face * 0.9f, angle));
+    onSkirt.startNewSubPath(polar(topCentre, shape.ringInner * skirt + ringWidth * 0.14f, angle));
+    onSkirt.lineTo(polar(topCentre, shape.ringInner * skirt + ringWidth * 0.48f, angle));
+
+    const float lip = std::max(0.5f, pointerWidth * 0.22f);
+    g.setColour(juce::Colours::white.withAlpha(0.6f));
+    g.strokePath(onCap, pointerStroke, juce::AffineTransform::translation(lip * 0.6f, lip * 0.8f));
+    g.setColour(juce::Colour(0xff141418));
     g.strokePath(onCap, pointerStroke);
     g.setColour(theme.knobPointer);
-    g.strokePath(onSkirt, pointerStroke);
+    g.strokePath(onSkirt, juce::PathStrokeType(pointerWidth * 0.9f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
-    const auto tip = polar(centre, skirt * 0.86f, angle);
+    const auto tip = polar(topCentre, shape.ringInner * skirt + ringWidth * 0.76f, angle);
+    const float lens = std::max(1.1f, r * 0.032f);
     juce::Path dot;
-    dot.addEllipse(circle(tip, r * 0.035f));
-    glow(g, dot, theme.accent, r * 0.05f);
-    g.setColour(theme.accent);
+    dot.addEllipse(circle(tip, lens));
+    glow(g, dot, theme.accent, lens * 1.2f);
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.3f));
+    g.fillEllipse(circle(tip, lens * 1.28f)); // its seat in the plastic
+    g.setGradientFill(juce::ColourGradient(hot, tip.x - lens * 0.3f, tip.y - lens * 0.35f, theme.accent, tip.x + lens, tip.y + lens, true));
     g.fillPath(dot);
+    g.setColour(juce::Colours::white.withAlpha(0.8f));
+    g.fillEllipse(circle(tip.translated(-lens * 0.3f, -lens * 0.34f), lens * 0.26f));
 }
 
 //==============================================================================
-void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme& theme)
+void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme&)
 {
-    const float size = std::min(bounds.getWidth(), bounds.getHeight());
-    const auto centre = bounds.getCentre();
-    const float r = size * 0.5f;
-    const bool dark = theme.name == "Dark";
+    // The same switch as on the pedals (Rendered.cpp); its nut's corners touch `bounds`.
+    drawRenderedFootswitch(g, bounds.getCentre(), std::min(bounds.getWidth(), bounds.getHeight()) * 0.46f, engaged);
+}
 
-    // Shadow on the enclosure.
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.5f : 0.15f));
-    juce::Path shadow;
-    shadow.addPolygon(centre.translated(r * 0.04f, r * 0.08f), 6, r * 0.97f, pi / 6.0f);
-    g.fillPath(shadow);
+//==============================================================================
+juce::Rectangle<float> drawKeycap(juce::Graphics& g, juce::Rectangle<float> bounds, const KeycapLook& look)
+{
+    const float alpha = look.enabled ? 1.0f : 0.5f;
+    const float travel = look.pressed ? look.height * 0.65f : 0.0f;
+    const float lift = look.height - travel;
+    const auto foot = bounds.reduced(0.5f).withTrimmedRight(1.5f); // room for the shadow on its right
+    const auto top = foot.withTrimmedBottom(look.height).translated(0.0f, travel);
+    const float corner = std::min(look.corner, top.getHeight() * 0.36f);
+    const bool lit = ! look.glow.isTransparent() && look.enabled;
+    auto colour = look.colour.withMultipliedAlpha(alpha);
 
-    // Hex nut: chamfered sides shaded by the direction they face, then the flat top.
-    std::array<juce::Point<float>, 6> outer, inner;
+    if (look.hover && ! look.pressed && look.enabled)
+        colour = colour.getPerceivedBrightness() > 0.6f ? colour.darker(0.04f) : colour.brighter(0.1f);
 
-    for (int i = 0; i < 6; ++i)
+    // Its light on the panel, when lit.
+    if (lit)
     {
-        const float a = pi / 6.0f + (float) i * pi / 3.0f;
-        outer[(size_t) i] = polar(centre, r * 0.95f, a);
-        inner[(size_t) i] = polar(centre, r * 0.82f, a);
+        g.setColour(look.glow.withAlpha(0.2f));
+        g.fillRoundedRectangle(foot.expanded(2.5f).translated(0.0f, 1.0f), corner + 2.5f);
     }
 
-    for (int i = 0; i < 6; ++i)
+    // The shadow: down and to the right by how far the cap stands off, and a dark line where it meets the panel.
+    const float shade = (look.darkPanel ? 0.5f : 0.17f) * alpha;
+    g.setColour(juce::Colours::black.withAlpha(shade * 0.55f));
+    g.fillRoundedRectangle(top.translated(lift * 0.45f, lift + 1.2f), corner);
+    g.setColour(juce::Colours::black.withAlpha(shade));
+    g.fillRoundedRectangle(top.translated(lift * 0.25f, lift + 0.4f), corner);
+
+    // The front wall: in shade, darker towards the panel and towards the right.
+    const auto wall = top.withBottom(top.getBottom() + lift);
+    const bool pale = look.colour.getPerceivedBrightness() > 0.6f;
+    g.setGradientFill(juce::ColourGradient(colour.darker(pale ? 0.22f : 0.5f), 0.0f, top.getBottom() - corner, colour.darker(pale ? 0.5f : 1.3f), 0.0f, wall.getBottom(), false));
+    g.fillRoundedRectangle(wall, corner);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(pale ? 0.25f : 0.07f), wall.getX(), 0.0f, juce::Colours::black.withAlpha(pale ? 0.1f : 0.3f), wall.getRight(), 0.0f, false));
+    g.fillRoundedRectangle(wall, corner);
+
+    // The top: lit from above, a little darker when pressed (it is lower, in the wall's shade).
+    g.setGradientFill(juce::ColourGradient(colour.brighter(pale ? 0.05f : 0.16f), top.getX(), top.getY(), colour.darker(pale ? 0.06f : 0.2f), top.getX(), top.getBottom(), false));
+    g.fillRoundedRectangle(top, corner);
+
+    if (lit)
     {
-        const auto j = (size_t) ((i + 1) % 6);
-        const float faceAngle = pi / 6.0f + ((float) i + 0.5f) * pi / 3.0f;
-        const float facing = std::cos(faceAngle - lightAngle);
-        juce::Path side;
-        side.startNewSubPath(outer[(size_t) i]);
-        side.lineTo(outer[j]);
-        side.lineTo(inner[j]);
-        side.lineTo(inner[(size_t) i]);
-        side.closeSubPath();
-        g.setColour(theme.metalDark.interpolatedWith(theme.metalLight, 0.5f + 0.45f * facing));
-        g.fillPath(side);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.3f), top.getX(), top.getY(), juce::Colours::white.withAlpha(0.03f), top.getX(), top.getCentreY(), false));
+        g.fillRoundedRectangle(top.withHeight(top.getHeight() * 0.5f).reduced(1.5f, 1.0f), std::max(1.0f, corner - 1.0f));
     }
 
-    juce::Path top;
-    top.addPolygon(centre, 6, r * 0.82f, pi / 6.0f);
-    g.setGradientFill(juce::ColourGradient(theme.metalLight, centre.x - r, centre.y - r, theme.metalDark,
-                                           centre.x + r, centre.y + r, false));
-    g.fillPath(top);
-    g.setColour(theme.metalDark.darker(0.5f));
-    juce::Path outline;
-    outline.addPolygon(centre, 6, r * 0.95f, pi / 6.0f);
-    g.strokePath(outline, juce::PathStrokeType(std::max(1.0f, r * 0.02f)));
-
-    // Circular chamfer of the nut and the threaded collar.
-    g.setGradientFill(juce::ColourGradient(theme.metalLight.brighter(0.1f), centre.x, centre.y - r * 0.7f,
-                                           theme.metalDark, centre.x, centre.y + r * 0.7f, false));
-    g.fillEllipse(circle(centre, r * 0.70f));
-    g.setColour(juce::Colour(0xff3c3c44));
-    g.fillEllipse(circle(centre, r * 0.58f));
-
-    for (int i = 0; i < 5; ++i)
+    if (look.pressed)
     {
-        g.setColour((i % 2 == 0 ? juce::Colours::white.withAlpha(0.18f) : juce::Colours::black.withAlpha(0.35f)));
-        g.drawEllipse(circle(centre, r * (0.48f + 0.022f * (float) i)), std::max(0.6f, r * 0.012f));
+        g.setColour(juce::Colours::black.withAlpha(0.12f));
+        g.fillRoundedRectangle(top, corner);
     }
 
-    // Domed chrome button: pressed in (smaller, darker) when engaged.
-    const float button = r * (engaged ? 0.40f : 0.44f);
-    const auto buttonCentre = centre.translated(0.0f, engaged ? r * 0.01f : 0.0f);
-    const auto top_ = buttonCentre.translated(-button * 0.35f, -button * 0.4f);
-    g.setGradientFill(juce::ColourGradient(engaged ? juce::Colour(0xffd4d4da) : juce::Colours::white, top_.x, top_.y,
-                                           engaged ? juce::Colour(0xff4a4a52) : juce::Colour(0xff5e5e68),
-                                           buttonCentre.x + button, buttonCentre.y + button, true));
-    g.fillEllipse(circle(buttonCentre, button));
-    g.setColour(juce::Colour(0xff2a2a30));
-    g.drawEllipse(circle(buttonCentre, button), std::max(1.0f, r * 0.02f));
+    // The bevel round the top: light where it faces the lamp (above, left), shade below and right.
+    {
+        juce::ColourGradient bevel(juce::Colours::white.withAlpha((pale ? 0.95f : lit ? 0.5f : 0.26f) * alpha), top.getX(), top.getY(),
+                                   juce::Colours::black.withAlpha(pale ? 0.12f : 0.4f), top.getX() + top.getHeight() * 0.6f, top.getBottom(), false);
+        bevel.addColour(0.35, juce::Colours::white.withAlpha((pale ? 0.5f : 0.06f) * alpha));
+        bevel.addColour(0.7, juce::Colours::black.withAlpha(pale ? 0.04f : 0.12f));
+        g.setGradientFill(bevel);
+        g.drawRoundedRectangle(top.reduced(1.1f), std::max(1.0f, corner - 1.0f), 1.3f);
+    }
 
-    // Reflections: a sharp highlight and a soft bounce from below.
-    g.setColour(juce::Colours::white.withAlpha(engaged ? 0.55f : 0.85f));
-    g.fillEllipse(circle(top_, button * 0.18f));
-    juce::Path bounce;
-    bounce.addCentredArc(buttonCentre.x, buttonCentre.y, button * 0.75f, button * 0.75f, 0.0f, 0.65f * pi, 1.15f * pi, true);
-    g.setColour(juce::Colours::white.withAlpha(0.25f));
-    g.strokePath(bounce, juce::PathStrokeType(button * 0.12f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(! look.rim.isTransparent() ? look.rim.withMultipliedAlpha(alpha) : pale ? look.colour.darker(0.35f).withAlpha(0.7f * alpha) : juce::Colours::black.withAlpha(0.75f));
+    g.drawRoundedRectangle(top, corner, look.rim.isTransparent() ? 1.0f : 1.3f);
+    return top;
 }
 
 //==============================================================================

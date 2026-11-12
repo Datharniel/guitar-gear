@@ -72,61 +72,38 @@ juce::Typeface::Ptr LookAndFeel::getTypefaceForFont(const juce::Font& f)
     return font(f.getHeight(), f.isBold() ? Weight::semibold : Weight::regular).getTypefacePtr();
 }
 
+namespace
+{
+constexpr float keyHeight = 3.5f; // how far a text button's cap stands off the panel
+
+KeycapLook keycapFor(const juce::Button& button, juce::Colour background, juce::Colour onColour, bool dark, bool highlighted, bool down)
+{
+    const bool on = button.getToggleState();
+    KeycapLook look;
+    look.colour = on ? onColour : background;
+    look.corner = std::min(9.0f, (float) button.getHeight() * 0.3f);
+    look.height = keyHeight;
+    look.pressed = down;
+    look.hover = highlighted;
+    look.enabled = button.isEnabled();
+    look.darkPanel = dark;
+    look.glow = on ? onColour : juce::Colour();
+    return look;
+}
+} // namespace
+
 void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& background, bool highlighted, bool down)
 {
-    // A key you can press: its side wall below it (the key's height), a body lit from above, a light inner
-    // edge along the top, a dark outline. Pressed, it sinks onto its wall. Lit (toggled on) keys glow.
-    const bool dark = theme.name == "Dark";
-    const bool on = button.getToggleState();
-    const bool enabled = button.isEnabled();
-    auto key = button.getLocalBounds().toFloat().reduced(0.5f, 0.5f).withTrimmedBottom(2.5f);
-    const float radius = std::min(9.0f, key.getHeight() * 0.3f);
-    auto colour = on ? findColour(juce::TextButton::buttonOnColourId) : background;
-
-    if (! enabled)
-        colour = colour.withMultipliedAlpha(0.55f);
-    else if (highlighted && ! down)
-        colour = colour.brighter(dark ? 0.1f : 0.0f).darker(dark ? 0.0f : 0.03f);
-
-    // Glow under a lit key.
-    if (on && enabled)
-    {
-        g.setColour(colour.withAlpha(0.22f));
-        g.fillRoundedRectangle(key.expanded(2.5f).translated(0.0f, 1.5f), radius + 2.5f);
-    }
-
-    // The side wall and a contact shadow.
-    const float travel = down ? 2.0f : 0.0f;
-    g.setColour(juce::Colours::black.withAlpha(enabled ? (dark ? 0.55f : 0.18f) : 0.1f));
-    g.fillRoundedRectangle(key.translated(0.0f, 3.0f), radius);
-    g.setColour(colour.darker(dark ? 0.55f : 0.25f));
-    g.fillRoundedRectangle(key.translated(0.0f, 2.5f), radius);
-
-    key = key.translated(0.0f, travel);
-
-    // The body: lighter at the top.
-    g.setGradientFill(juce::ColourGradient(colour.brighter(dark ? 0.16f : 0.06f), key.getX(), key.getY(), colour.darker(dark ? 0.18f : 0.05f), key.getX(),
-                                           key.getBottom(), false));
-    g.fillRoundedRectangle(key, radius);
-
-    // A glossy top half on lit keys; a light inner edge on all.
-    if (on && enabled)
-    {
-        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.28f), key.getX(), key.getY(), juce::Colours::white.withAlpha(0.04f), key.getX(),
-                                               key.getCentreY(), false));
-        g.fillRoundedRectangle(key.withHeight(key.getHeight() * 0.5f).reduced(1.5f, 1.0f), radius - 1.0f);
-    }
-
-    g.setColour(juce::Colours::white.withAlpha(enabled ? (on ? 0.35f : (dark ? 0.12f : 0.85f)) : 0.05f));
-    g.drawLine(key.getX() + radius, key.getY() + 1.0f, key.getRight() - radius, key.getY() + 1.0f, 1.0f);
-    g.setColour(on ? colour.darker(0.35f) : (dark ? juce::Colours::black.withAlpha(0.65f) : findColour(juce::ComboBox::outlineColourId)));
-    g.drawRoundedRectangle(key, radius, 1.0f);
+    // A key you can press (Painters: drawKeycap): its front wall under it, a bevelled top lit from the
+    // top left, a shadow. Pressed, it sinks. Lit (toggled on) keys glow.
+    drawKeycap(g, button.getLocalBounds().toFloat(),
+               keycapFor(button, background, findColour(juce::TextButton::buttonOnColourId), theme.name == "Dark", highlighted, down));
 }
 
 void LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool down)
 {
-    // The label sits on the key: it moves down with it, with a faint engraved shadow.
-    const auto area = button.getLocalBounds().toFloat().withTrimmedBottom(2.5f).translated(0.0f, down ? 2.0f : 0.0f).reduced(4.0f, 0.0f);
+    // The legend sits on the key's top: it moves down with it, with a faint engraved shadow.
+    const auto area = button.getLocalBounds().toFloat().reduced(0.5f).withTrimmedRight(1.5f).withTrimmedBottom(keyHeight).translated(0.0f, down ? keyHeight * 0.65f : 0.0f).reduced(4.0f, 0.0f);
     const auto colour = button.findColour(button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId)
                             .withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f);
     g.setFont(getTextButtonFont(button, button.getHeight()));
@@ -151,6 +128,17 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button
     const float alpha = button.isEnabled() ? 1.0f : 0.45f;
     const juce::Point<float> lever { area.getX() + h * 0.6f, area.getCentreY() };
     const juce::Point<float> led { area.getX() + h * 1.6f, area.getCentreY() };
+
+    // The lever and its shadow reach past the button (letHardwareOverhang): when it flips, the panel
+    // round it is drawn again too.
+    if (auto& drawn = button.getProperties(); ! drawn.contains("leverUp") || (bool) drawn["leverUp"] != on)
+    {
+        const bool first = ! drawn.contains("leverUp");
+        drawn.set("leverUp", on);
+
+        if (auto* parent = button.getParentComponent(); parent != nullptr && ! first && button.isPaintingUnclipped())
+            parent->repaint(button.getBounds().expanded((int) (h * 2.0f)));
+    }
 
     {
         juce::Graphics::ScopedSaveState state(g);

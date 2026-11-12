@@ -27,8 +27,34 @@ void drawLeopard(juce::Graphics& g, juce::Rectangle<float> area, LeopardVariant 
     with a brushed metal cap and pointer, a 0-10 scale whose ticks light up in
     pink with a glow, and a thin glowing value arc. `value` is 0..1.
     Numbers are drawn when `showScale` is true and the knob is large enough.
+    The knob stands on the panel and is seen a little from above: its fluted
+    wall shows below its top, and it casts a long shadow down and to the right,
+    past `bounds`. The body is traced once per size (Rendered.h) and cached;
+    only the scale and the pointer are drawn live.
 */
 void drawKnob(juce::Graphics& g, juce::Rectangle<float> bounds, float value, const Theme& theme, bool showScale = true);
+
+/**
+    A key you press: a cap standing off the panel, seen like everything else from the
+    front and a little from above, so its front wall shows under its top; lit
+    from the top left (a bevel all round: light above and left, shade below and
+    right) with a shadow down and to the right. Pressed, it sinks most of its height.
+*/
+struct KeycapLook
+{
+    juce::Colour colour;        // the cap
+    float corner = 7.0f;
+    float height = 3.5f;        // how far it stands off the panel
+    bool pressed = false;
+    bool hover = false;
+    bool enabled = true;
+    bool darkPanel = true;      // what it stands on (the shadow is fainter on a light panel)
+    juce::Colour glow {};       // a lit key: its light on the panel and a glossy top (transparent: not lit)
+    juce::Colour rim {};        // a coloured line round the top (transparent: a dark edge)
+};
+
+/** Draws the key in `bounds` and returns its top face, where the legend goes. */
+juce::Rectangle<float> drawKeycap(juce::Graphics& g, juce::Rectangle<float> bounds, const KeycapLook& look);
 
 /** Metal stomp switch on a faceted hex nut (design sheet 1, style 1, refined). */
 void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engaged, const Theme& theme);

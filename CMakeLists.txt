@@ -169,6 +169,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp
+    src/ui/Rendered.cpp
     src/ui/Theme.cpp)
 
 target_include_directories(dsg_shared INTERFACE

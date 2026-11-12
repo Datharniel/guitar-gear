@@ -2,6 +2,7 @@
 
 #include "plugin/PluginProcessor.h"
 #include "ui/Fonts.h"
+#include "ui/LookAndFeel.h"
 #include "ui/Theme.h"
 
 namespace dsg
@@ -14,6 +15,7 @@ ParameterKnob::ParameterKnob(PluginProcessor& processor, const juce::String& par
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    ui::letHardwareOverhang(slider); // the knob's shadow falls past it
     slider.addMouseListener(&learnTrigger, true);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.getParameters(), parameterId, slider);
 
@@ -70,9 +72,15 @@ void ParameterKnob::paint(juce::Graphics& g)
     g.setColour(nameColour.value_or(theme.dimText));
     g.setFont(ui::font(compact ? 11.0f : 13.0f, ui::Weight::semibold, 0.12f));
     g.drawText(name.toUpperCase(), area.removeFromTop(compact ? 16.0f : 22.0f), juce::Justification::centred);
+}
+
+void ParameterKnob::paintOverChildren(juce::Graphics& g)
+{
+    // The value, printed over the knob's shadow so it stays readable.
+    const auto& theme = ui::currentTheme();
     g.setColour(valueColour.value_or(theme.text));
     g.setFont(ui::font(compact ? 12.0f : 14.0f, ui::Weight::medium));
-    g.drawText(valueText, area.removeFromBottom(compact ? 16.0f : 22.0f), juce::Justification::centred);
+    g.drawText(valueText, getLocalBounds().toFloat().removeFromBottom(compact ? 16.0f : 22.0f), juce::Justification::centred);
 }
 
 } // namespace dsg

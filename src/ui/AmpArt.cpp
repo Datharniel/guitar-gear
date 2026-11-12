@@ -692,12 +692,8 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
         const auto r = parts.channels[(size_t) i];
         const bool lit = i == look.channel;
         const bool loaded = i < (int) look.channelLoaded.size() && look.channelLoaded[(size_t) i];
-        g.setColour(juce::Colours::black.withAlpha(0.45f));
-        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), r.getHeight() * 0.18f);
-        g.setGradientFill(juce::ColourGradient(lit ? pink.brighter(0.3f) : juce::Colour(0xff2a2a2f), r.getX(), r.getY(), lit ? pink.darker(0.3f) : juce::Colour(0xff0f0f12),
-                                               r.getX(), r.getBottom(), false));
-        g.fillRoundedRectangle(r, r.getHeight() * 0.18f);
 
+        // Its light on the plate, then the key: a cap standing off the plate, pink when lit.
         if (lit)
         {
             g.setGradientFill(juce::ColourGradient(pink.withAlpha(0.45f), r.getCentreX(), r.getCentreY(), pink.withAlpha(0.0f), r.getCentreX() + r.getWidth() * 1.4f,
@@ -705,9 +701,16 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
             g.fillEllipse(r.expanded(r.getWidth() * 0.9f));
         }
 
+        KeycapLook key;
+        key.colour = lit ? pink : juce::Colour(0xff1c1c20);
+        key.corner = r.getHeight() * 0.18f;
+        key.height = r.getHeight() * 0.13f;
+        key.glow = lit ? pink : juce::Colour();
+        const auto top = drawKeycap(g, r.expanded(0.5f).withRight(r.getRight() + 2.0f).withBottom(r.getBottom() + key.height), key);
+
         g.setColour(lit ? juce::Colours::black : (loaded ? juce::Colour(0xffe8e8ee) : juce::Colour(0xff6c6c74)));
         g.setFont(font(r.getHeight() * 0.55f, Weight::bold));
-        g.drawText(juce::String::charToString((juce::juce_wchar) ('A' + i)), r, juce::Justification::centred);
+        g.drawText(juce::String::charToString((juce::juce_wchar) ('A' + i)), top, juce::Justification::centred);
     }
 
     // The knobs.

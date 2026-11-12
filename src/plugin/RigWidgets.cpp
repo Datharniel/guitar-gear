@@ -1,4 +1,5 @@
 #include "plugin/RigWidgets.h"
+#include "ui/LookAndFeel.h"
 #include "ui/Fonts.h"
 #include "ui/PedalArt.h"
 #include "ui/Painters.h"
@@ -194,6 +195,7 @@ Knob::Knob(PluginProcessor& processor, const char* parameterId, const juce::Stri
     auto& state = processor.getParameters();
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, knobWidth, 18);
+    ui::letHardwareOverhang(slider);
     slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent());
     slider.setColour(juce::Slider::rotarySliderOutlineColourId, colours::raised());
     slider.setColour(juce::Slider::thumbColourId, colours::text());
@@ -231,6 +233,7 @@ Toggle::Toggle(PluginProcessor& processor, const char* parameterId, const juce::
       attachment(processor.getParameters(), parameterId, button)
 {
     button.setColour(juce::ToggleButton::textColourId, colours::text());
+    ui::letHardwareOverhang(button);
     button.setColour(juce::ToggleButton::tickColourId, colours::accent());
     button.onPopup = [&processor, this, id = juce::String(parameterId)]
     {
