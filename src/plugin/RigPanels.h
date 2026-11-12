@@ -34,6 +34,19 @@ private:
     std::function<void()> onPopup;
 };
 
+/** The preset's number and name glowing on a glass screen, like a floor unit's display. Click for the preset list. */
+class PresetDisplay final : public juce::Button
+{
+public:
+    PresetDisplay() : juce::Button({}) {}
+    void show(const juce::String& numberText, const juce::String& nameText, bool isModified);
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override;
+
+private:
+    juce::String number, title;
+    bool modified = false;
+};
+
 /** Preset name and list, previous/next, Save. */
 class PresetBar final : public juce::Component
 {
@@ -48,7 +61,8 @@ private:
     void saveAsNew();
 
     PluginProcessor& processor;
-    juce::TextButton previous { "<" }, next { ">" }, name, save;
+    juce::TextButton previous { "<" }, next { ">" }, save;
+    PresetDisplay name;
     std::unique_ptr<juce::AlertWindow> prompt;
 };
 
