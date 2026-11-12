@@ -16,3 +16,6 @@ library/
 .DS_Store
 .vscode/
 .idea/
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/
