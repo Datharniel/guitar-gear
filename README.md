@@ -385,8 +385,10 @@ cmake --build build --config Release --target DsGuitarGear_VST3 DsGuitarGear_Sta
 
 ## Credits and licences
 
+D's Guitar Gear is free software under the GNU Affero General Public License v3 ([LICENSE.md](LICENSE.md)): you may use, share and change it, and whoever shares a build must also offer its complete source code under the same licence.
+
 Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter typeface. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
 Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
 
-Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.
+Powered by [TONE3000](https://www.tone3000.com): browsing and downloads use each player's own TONE3000 account. Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.
