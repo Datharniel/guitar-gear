@@ -19,3 +19,6 @@ library/
 
 # Agent worktrees (Claude Code)
 .claude/worktrees/
+
+# Installers (scripts/make-installer.sh writes into build/installer; Inno Setup into installer-output)
+installer-output/
