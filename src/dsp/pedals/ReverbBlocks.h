@@ -92,6 +92,8 @@ public:
     void prepare(double newSampleRate, const Shape& shape)
     {
         sampleRate = newSampleRate;
+        decaySet = false; // the first setDecay() after this applies at once
+        glideLeft = 0;
         const double scale = sampleRate / 48000.0;
         const float modulationDepth = (float) (0.0004 * sampleRate);
 
@@ -129,37 +131,63 @@ public:
     }
 
     /** Decay time in seconds; `highRatio` (0..1] = how much shorter the high-frequency decay is. */
+    /** Decay time and damping; the absorption filters glide to the new values over 50 ms (a jump clicks). */
     void setDecay(double seconds, double highRatio) noexcept
     {
+        const int steps = std::max(1, (int) (0.05 * sampleRate));
+
         for (int i = 0; i < numLines; ++i)
         {
             const double lineSeconds = lengths[(size_t) i] / sampleRate;
             const double g = std::pow(10.0, -3.0 * lineSeconds / seconds);
             const double gHigh = std::pow(10.0, -3.0 * lineSeconds / (seconds * highRatio));
-            gain[(size_t) i] = (float) g;
-            pole[(size_t) i] = (float) ((g - gHigh) / (g + gHigh));
+
+            if (! decaySet)
+            {
+                gain[(size_t) i] = (float) g;
+                pole[(size_t) i] = (float) ((g - gHigh) / (g + gHigh));
+            }
+
+            gainStep[(size_t) i] = ((float) g - gain[(size_t) i]) / (float) steps;
+            poleStep[(size_t) i] = ((float) ((g - gHigh) / (g + gHigh)) - pole[(size_t) i]) / (float) steps;
         }
+
+        decaySet = true;
+        glideLeft = steps;
     }
 
     void process(float input, float& left, float& right) noexcept
     {
-        // Early reflections, alternating sides.
-        reflections.process(input);
-        float earlyLeft = 0.0f, earlyRight = 0.0f;
-
-        for (int i = 0; i < 6; ++i)
-        {
-            const float tap = reflections.tap(reflectionTaps[(size_t) i]) * (0.8f - 0.1f * (float) i);
-            (i % 2 == 0 ? earlyLeft : earlyRight) += tap;
-        }
-
+        // Diffusion first, so the early reflections are already dense (fed with the dry signal they were six
+        // clear copies of each pick in the first 40 ms of a hall: a flutter before the tail).
         float x = input;
 
         for (auto& d : diffusers)
             x = d.process(x);
 
+        // Early reflections, alternating sides, the same strength on both (the left used to be 1.4 dB louder).
+        reflections.process(x);
+        float earlyLeft = 0.0f, earlyRight = 0.0f;
+
+        for (int i = 0; i < 6; ++i)
+        {
+            const float tap = reflections.tap(reflectionTaps[(size_t) i]) * (0.8f - 0.2f * (float) (i / 2));
+            (i % 2 == 0 ? earlyLeft : earlyRight) += tap;
+        }
+
         std::array<float, numLines> out {};
         float sum = 0.0f;
+
+        if (glideLeft > 0)
+        {
+            --glideLeft;
+
+            for (int i = 0; i < numLines; ++i)
+            {
+                gain[(size_t) i] += gainStep[(size_t) i];
+                pole[(size_t) i] += poleStep[(size_t) i];
+            }
+        }
 
         for (int i = 0; i < numLines; ++i)
         {
@@ -188,7 +216,9 @@ public:
 private:
     double sampleRate = 48000.0;
     std::array<DelayLine, numLines> lines;
-    std::array<float, numLines> lengths {}, gain {}, pole {}, damped {};
+    std::array<float, numLines> lengths {}, gain {}, pole {}, damped {}, gainStep {}, poleStep {};
+    int glideLeft = 0;
+    bool decaySet = false;
     std::array<Lfo, numLines> modulators;
     float depth = 16.0f;
     std::array<Allpass, 4> diffusers;

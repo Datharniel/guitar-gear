@@ -1143,6 +1143,7 @@ TEST_CASE("Moving a control or a switch never clicks", "[pedals][clicks]")
         { PedalType::digitalDelay, "delay_feedback", 0.0f, 90.0f },
         { PedalType::digitalDelay, "delay_pingpong", 0.0f, 1.0f },
         { PedalType::tapeDelay, "tape_wow", 0.0f, 10.0f },
+        { PedalType::reverb, "reverb_decay", 1.0f, 8.0f },
     };
 
     for (const auto& c : cases)
@@ -1361,4 +1362,24 @@ TEST_CASE("Octaver: the sub rings on as long as a low note does", "[pedals][pitc
     const double subDb = 10.0 * std::log10(powerAt(out, from, to, 46.25 / 2.0) + 1.0e-30);
     std::cout << "  octaver at 2.6 s: note " << inDb << " dB, sub " << subDb << " dB\n";
     REQUIRE(subDb > inDb - 12.0);
+}
+
+TEST_CASE("Reverb: the room, hall and shimmer are as loud on the left as on the right", "[pedals]")
+{
+    std::mt19937 random(11);
+    std::normal_distribution<float> noise(0.0f, 0.1f);
+    std::vector<float> in(4 * 48000);
+
+    for (auto& v : in)
+        v = noise(random);
+
+    for (const float mode : { 0.0f, 1.0f, 3.0f })
+    {
+        std::vector<float> right;
+        const auto left = runPedal(PedalType::reverb, in, defaults(PedalType::reverb, { { "reverb_mode", mode }, { "reverb_mix", 100.0f } }), 48000.0, 128, 2,
+                                   &right);
+        const float balanceDb = dsg::test::rmsDb(left, 48000) - dsg::test::rmsDb(right, 48000);
+        std::cout << "  reverb mode " << mode << ": left - right " << balanceDb << " dB\n";
+        REQUIRE(std::abs(balanceDb) < 0.75f); // measured 0.6 / 0.25 / 0.3 dB before the early reflections were evened (12 Nov 2026)
+    }
 }

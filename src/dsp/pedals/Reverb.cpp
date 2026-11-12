@@ -1,3 +1,4 @@
+#include "dsp/Biquad.h"
 #include "dsp/pedals/PedalDsp.h"
 #include "dsp/pedals/Pedals.h"
 #include "dsp/pedals/ReverbBlocks.h"
@@ -346,7 +347,9 @@ public:
         shimmerTone.setCutoff(sampleRate, 6000.0);
         spring.prepare(sampleRate);
 
-        lowCut.setCutoff(sampleRate, 90.0);
+        // Second order at 150 Hz: a low B or F# riff no longer fills the tank with mud.
+        lowCut.setCoefficients(Biquad::highPass(sampleRate, 150.0, 0.707));
+        compensation.prepare(sampleRate, 0.05);
         fadeLength = (int) (0.1 * sampleRate);
         appliedDecay = appliedDamping = -1.0f;
         reset();
@@ -357,6 +360,7 @@ public:
         clearBuffers();
         trails.reset();
         preDelayMs.snap();
+        compensation.snap();
         previousMode = -1;
         fade = 0;
     }
@@ -399,7 +403,7 @@ public:
             spring.setDecay(decaySeconds, expMap(1.0f - damping, 2000.0f, 7000.0f));
 
             // A longer decay piles up more energy: trim it partly, so long reverbs do not get much louder.
-            decayCompensation = std::clamp(std::pow(2.0f / decaySeconds, 0.3f), 0.6f, 1.6f);
+            compensation.setTarget(std::clamp(std::pow(2.0f / decaySeconds, 0.3f), 0.6f, 1.6f)); // smoothed: turning Decay never steps
         }
 
         const float samplesPerMs = (float) (sampleRate * 0.001);
@@ -420,7 +424,8 @@ public:
             for (int c = 0; c < numChannels; ++c)
                 input += ch[c][i];
 
-            input = lowCut.highPass(input * send / (float) numChannels);
+            input = lowCut.processSample(input * send / (float) numChannels);
+            const float decayCompensation = compensation.next();
             const float delayed = preDelay.read(std::max(3.0f, preDelayMs.next() * samplesPerMs));
             preDelay.push(input);
 
@@ -521,7 +526,8 @@ private:
     Trails trails;
     DelayLine preDelay;
     LinearSmoother preDelayMs;
-    OnePole lowCut;
+    Biquad lowCut;
+    LinearSmoother compensation;
     FeedbackDelayNetwork room, hall, shimmerHall;
     Plate plate;
     OctaveFeed octaveFeed;
@@ -532,7 +538,6 @@ private:
     int fade = 0, fadeLength = 4800;
     float decaySeconds = 2.0f, damping = 0.5f;
     float appliedDecay = -1.0f, appliedDamping = -1.0f;
-    float decayCompensation = 1.0f;
 };
 } // namespace
 
