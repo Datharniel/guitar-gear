@@ -1,0 +1,93 @@
+# A release: the macOS installer (.pkg) and the Windows installer (setup.exe) built on GitHub and attached
+# to a GitHub Release, so anyone with access to the repository can download and install.
+#
+# Start it by pushing a version tag that matches DSG_VERSION in CMakeLists.txt:
+#   git tag v0.1.0 && git push origin v0.1.0
+# or by hand: Actions > Release > Run workflow (it then uses DSG_VERSION for the tag).
+#
+# On a private repository, macOS minutes count ten times against the free allowance: run it per version,
+# not per push.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Check out (with the pinned submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Version must match the tag
+        id: version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^set(DSG_VERSION *"\([^"]*\)").*/\1/p' CMakeLists.txt)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match DSG_VERSION $version"; exit 1
+          fi
+
+      - name: TONE3000 key (only if the secret exists)
+        shell: bash
+        env:
+          T3K_KEY: ${{ secrets.T3K_PUBLISHABLE_KEY }}
+        run: |
+          if [ -n "$T3K_KEY" ]; then echo "T3K_PUBLISHABLE_KEY=$T3K_KEY" > .env; echo "Key set."; else echo "No key: TONE3000 disabled in this build."; fi
+
+      - name: Build (Release) and unit tests
+        run: |
+          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DDSG_INSTALL_STANDALONE=OFF
+          cmake --build build -j 4 --target DsGuitarGear_VST3 DsGuitarGear_AU DsGuitarGear_Standalone dsg_tests
+          ctest --test-dir build --output-on-failure
+
+      - name: Installer
+        run: scripts/make-installer.sh --no-build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: build/installer/*.pkg
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+
+  release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="$(sed -n 's/^set(DSG_VERSION *"\([^"]*\)").*/\1/p' CMakeLists.txt)"
+          tag="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF_TYPE" == "tag" ]] || tag="v$version"
+          {
+            echo "D's Guitar Gear $version"
+            echo
+            echo "- **macOS** (Apple silicon, macOS 12+): \`DsGuitarGear-$version-macOS.pkg\`. Not signed by Apple: right-click > Open the first time (or System Settings > Privacy & Security > Open Anyway). Installs into your home folder, no password."
+            echo "- **Windows** 10/11 (64-bit): \`DsGuitarGear-$version-Windows-setup.exe\`. Not signed: SmartScreen > More info > Run anyway."
+            echo
+            echo "Recorded drum kits download from the Drums page. Amps and cabs come from TONE3000 (your own account) or your own files."
+          } > notes.md
+          gh release create "$tag" --title "D's Guitar Gear $version" --notes-file notes.md \
+            artefacts/macos-installer/*.pkg artefacts/DsGuitarGear-Windows-setup/*.exe

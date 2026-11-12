@@ -19,9 +19,11 @@ A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000]
 
 ## Install
 
+Download the installers from the repository's **Releases** page (right side of the GitHub page): `DsGuitarGear-<version>-macOS.pkg` and `DsGuitarGear-<version>-Windows-setup.exe`. A release is built on GitHub when a version tag is pushed (`git tag v0.1.0 && git push origin v0.1.0`, matching `DSG_VERSION` in `CMakeLists.txt`; `.github/workflows/release.yml`).
+
 ### macOS (Apple Silicon)
 
-Run the installer, `DsGuitarGear-<version>-macOS.pkg` (made with `scripts/make-installer.sh`, see [Building from source](#building-from-source)).
+Run `DsGuitarGear-<version>-macOS.pkg` (from a release, or made locally with `scripts/make-installer.sh`, see [Building from source](#building-from-source)).
 
 1. It is not signed by Apple, so the first time macOS refuses to open it. Right-click the `.pkg` > **Open** > **Open**, or open System Settings > Privacy & Security and click **Open Anyway**.
 2. Follow the steps. **Customize** lets you leave out the VST3, the AU or the app.
@@ -37,7 +39,7 @@ To uninstall, delete those three. Your presets and tones are in `~/Library/Appli
 
 ### Windows (64-bit)
 
-Download **DsGuitarGear-Windows-setup** from the latest **Windows build** run on GitHub (Actions tab), unzip it and run `DsGuitarGear-<version>-Windows-setup.exe`.
+Run `DsGuitarGear-<version>-Windows-setup.exe` from a release (or from the **DsGuitarGear-Windows-setup** download of a **Windows build** run in the Actions tab).
 
 1. It is not signed: if SmartScreen warns about an unknown publisher, click **More info** > **Run anyway**.
 2. It asks for administrator rights, because the VST3 goes where every Windows host looks: `C:\Program Files\Common Files\VST3`. The app goes to `C:\Program Files\DsGuitarGear`, with a Start menu shortcut.
