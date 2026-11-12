@@ -40,8 +40,35 @@ void drawFootswitch(juce::Graphics& g, juce::Rectangle<float> bounds, bool engag
 */
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title = {}, float corner = 12.0f);
 
-/** A slotted screw head (rack or panel screw), lit from the top left. `seed` turns the slot. */
+/** A slotted screw head in its countersink (rack or panel screw), lit from the top left. `seed` turns the slot. */
 void drawScrew(juce::Graphics& g, juce::Point<float> centre, float radius, juce::uint32 seed);
+
+/**
+    A pocket milled into a panel: a darker floor, the shadow of its top and left
+    walls, and light catching its bottom lip. Lists, fields and trays sit in one.
+    Follows the current theme; `hardware` keeps it dark (rack panels, the drum machine).
+*/
+void drawRecess(juce::Graphics& g, juce::Rectangle<float> area, float corner, bool hardware = false);
+
+/**
+    A soft shadow under a raised part (a panel, a key, a pad), falling down and to
+    the right as the light comes from the top left. `height` is how far the part
+    stands off the surface, in pixels; `strength` 0..1.
+*/
+void drawCastShadow(juce::Graphics& g, juce::Rectangle<float> part, float corner, float height, float strength);
+
+/**
+    The chassis everything is mounted on: powder-coated steel with a fine speckle
+    (black in the dark theme, off-white in the light one). Cached as a tile.
+*/
+void drawPowderCoat(juce::Graphics& g, juce::Rectangle<float> area, const Theme& theme);
+
+/**
+    A 1/4" jack socket seen from the front: a serrated washer, a chrome hex nut
+    with each facet lit on its own, the threaded sleeve and the dark bore with a
+    glint on its contact.
+*/
+void drawJackSocket(juce::Graphics& g, juce::Point<float> centre, float radius);
 
 /**
     A hardware screen: black glass set in a bezel, faint LCD pixel rows and a

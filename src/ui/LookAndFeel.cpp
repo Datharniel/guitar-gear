@@ -170,22 +170,51 @@ void LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button
     g.drawText(button.getButtonText(), area.withTrimmedLeft(h * 2.15f), juce::Justification::centredLeft, true);
 }
 
-void LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box)
+void LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool down, int, int, int, int, juce::ComboBox& box)
 {
-    const auto area = juce::Rectangle<float>(0.0f, 0.0f, (float) width, (float) height).reduced(0.5f);
-    const float radius = std::min(10.0f, area.getHeight() * 0.3f);
-    g.setColour(box.findColour(juce::ComboBox::backgroundColourId).withMultipliedAlpha(box.isEnabled() ? 1.0f : 0.5f));
+    // A selector: the choice shows in a pocket milled into the panel (darker inside, shaded by its top
+    // wall, light on its bottom lip); beside it a raised cap, the part you press, carries the arrow.
+    const bool dark = theme.name == "Dark";
+    const float alpha = box.isEnabled() ? 1.0f : 0.5f;
+    const auto area = juce::Rectangle<float>(0.0f, 0.0f, (float) width, (float) height).reduced(0.5f).withTrimmedBottom(1.0f);
+    const float radius = std::min(8.0f, area.getHeight() * 0.28f);
+    const auto base = box.findColour(juce::ComboBox::backgroundColourId);
+
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.08f : 0.95f));
+    g.fillRoundedRectangle(area.translated(0.0f, 1.0f), radius);
+    g.setGradientFill(juce::ColourGradient(base.darker(dark ? 1.8f : 0.07f).withMultipliedAlpha(alpha), 0.0f, area.getY(),
+                                           base.darker(dark ? 1.1f : 0.0f).withMultipliedAlpha(alpha), 0.0f, area.getBottom(), false));
     g.fillRoundedRectangle(area, radius);
-    g.setColour(box.hasKeyboardFocus(false) ? theme.accent : box.findColour(juce::ComboBox::outlineColourId));
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.6f : 0.14f), 0.0f, area.getY(), juce::Colours::transparentBlack, 0.0f,
+                                           area.getY() + std::min(7.0f, area.getHeight() * 0.3f), false));
+    g.fillRoundedRectangle(area, radius);
+    g.setColour(box.hasKeyboardFocus(false) ? theme.accent : juce::Colours::black.withAlpha(dark ? 0.85f : 0.2f));
     g.drawRoundedRectangle(area, radius, 1.0f);
 
-    // Chevron
-    const float cx = (float) width - (float) height * 0.45f, cy = (float) height * 0.5f, s = (float) height * 0.12f;
+    // The cap: lit from above, sinking a little when pressed.
+    const float capSize = area.getHeight() - 6.0f;
+    auto cap = juce::Rectangle<float>(area.getRight() - capSize - 3.0f, area.getY() + 3.0f, capSize, capSize);
+    const float capRadius = std::min(5.0f, capSize * 0.25f);
+    g.setColour(juce::Colours::black.withAlpha((dark ? 0.7f : 0.22f) * alpha));
+    g.fillRoundedRectangle(cap.translated(0.5f, 1.5f), capRadius);
+
+    if (down)
+        cap = cap.translated(0.0f, 1.0f);
+
+    g.setGradientFill(juce::ColourGradient((dark ? juce::Colour(0xff403e47) : juce::Colours::white).withMultipliedAlpha(alpha), 0.0f, cap.getY(),
+                                           (dark ? juce::Colour(0xff222127) : juce::Colour(0xffe6dce2)).withMultipliedAlpha(alpha), 0.0f, cap.getBottom(), false));
+    g.fillRoundedRectangle(cap, capRadius);
+    g.setColour(juce::Colours::white.withAlpha((dark ? 0.16f : 0.95f) * alpha));
+    g.drawLine(cap.getX() + capRadius, cap.getY() + 1.0f, cap.getRight() - capRadius, cap.getY() + 1.0f, 1.0f);
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.75f : 0.24f));
+    g.drawRoundedRectangle(cap, capRadius, 0.8f);
+
+    const float cx = cap.getCentreX(), cy = cap.getCentreY() + 0.5f, s = std::min(4.5f, capSize * 0.19f);
     juce::Path chevron;
     chevron.startNewSubPath(cx - s, cy - s * 0.5f);
     chevron.lineTo(cx, cy + s * 0.5f);
     chevron.lineTo(cx + s, cy - s * 0.5f);
-    g.setColour(box.findColour(juce::ComboBox::arrowColourId));
+    g.setColour((dark ? juce::Colour(0xffe2dfe8) : theme.text.withAlpha(0.85f)).withMultipliedAlpha(alpha));
     g.strokePath(chevron, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
@@ -202,8 +231,14 @@ void LookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
 
 void LookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
-    g.fillAll(findColour(juce::PopupMenu::backgroundColourId));
-    g.setColour(findColour(juce::ComboBox::outlineColourId));
+    // A plate like the panels: lit along its top edge, darker towards the bottom, a fine dark outline.
+    const bool dark = theme.name == "Dark";
+    const auto base = findColour(juce::PopupMenu::backgroundColourId);
+    g.setGradientFill(juce::ColourGradient(base.brighter(dark ? 0.1f : 0.0f), 0.0f, 0.0f, base.darker(dark ? 0.2f : 0.03f), 0.0f, (float) height, false));
+    g.fillAll();
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.12f : 0.9f));
+    g.fillRect(1, 1, width - 2, 1);
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.8f : 0.25f));
     g.drawRect(0, 0, width, height);
 }
 
@@ -222,16 +257,59 @@ void LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, i
 void LookAndFeel::drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height, bool vertical, int thumbStart,
                                 int thumbSize, bool over, bool down)
 {
-    const auto thumb = vertical ? juce::Rectangle<float>((float) x + 2.0f, (float) thumbStart, (float) width - 4.0f, (float) thumbSize)
-                                : juce::Rectangle<float>((float) thumbStart, (float) y + 2.0f, (float) thumbSize, (float) height - 4.0f);
-    g.setColour(theme.dimText.withAlpha(down ? 0.8f : over ? 0.6f : 0.4f));
-    g.fillRoundedRectangle(thumb, std::min(thumb.getWidth(), thumb.getHeight()) * 0.5f);
+    // A slot milled into the panel, and a metal slider in it with three grip lines.
+    const bool dark = theme.name == "Dark";
+    const auto track = juce::Rectangle<float>((float) x, (float) y, (float) width, (float) height).reduced(vertical ? 2.5f : 0.0f, vertical ? 0.0f : 2.5f);
+    const float trackRadius = std::min(track.getWidth(), track.getHeight()) * 0.5f;
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.45f : 0.08f));
+    g.fillRoundedRectangle(track, trackRadius);
+    g.setColour(juce::Colours::white.withAlpha(dark ? 0.05f : 0.7f));
+    g.drawRoundedRectangle(track.translated(0.0f, 0.6f), trackRadius, 0.6f);
+
+    const auto thumb = vertical ? juce::Rectangle<float>((float) x + 1.5f, (float) thumbStart, (float) width - 3.0f, (float) thumbSize)
+                                : juce::Rectangle<float>((float) thumbStart, (float) y + 1.5f, (float) thumbSize, (float) height - 3.0f);
+    const float radius = std::min(thumb.getWidth(), thumb.getHeight()) * 0.5f;
+    const float lift = down ? 0.25f : over ? 0.12f : 0.0f;
+    const auto light = (dark ? juce::Colour(0xff6a6872) : juce::Colour(0xffffffff)).brighter(lift);
+    const auto shade = (dark ? juce::Colour(0xff34323a) : juce::Colour(0xffcfc3ca)).brighter(lift);
+    g.setGradientFill(vertical ? juce::ColourGradient(light, thumb.getX(), 0.0f, shade, thumb.getRight(), 0.0f, false)
+                               : juce::ColourGradient(light, 0.0f, thumb.getY(), shade, 0.0f, thumb.getBottom(), false));
+    g.fillRoundedRectangle(thumb, radius);
+    g.setColour(juce::Colours::black.withAlpha(dark ? 0.7f : 0.25f));
+    g.drawRoundedRectangle(thumb, radius, 0.8f);
+
+    if (thumbSize > 24)
+    {
+        const auto c = thumb.getCentre();
+
+        for (const float offset : { -3.0f, 0.0f, 3.0f })
+        {
+            g.setColour(juce::Colours::black.withAlpha(dark ? 0.55f : 0.25f));
+
+            if (vertical)
+                g.fillRect(thumb.getX() + 2.0f, c.y + offset, thumb.getWidth() - 4.0f, 1.0f);
+            else
+                g.fillRect(c.x + offset, thumb.getY() + 2.0f, 1.0f, thumb.getHeight() - 4.0f);
+        }
+    }
 }
 
 void LookAndFeel::fillTextEditorBackground(juce::Graphics& g, int width, int height, juce::TextEditor& editor)
 {
-    g.setColour(editor.findColour(juce::TextEditor::backgroundColourId));
-    g.fillRoundedRectangle(juce::Rectangle<float>(0.0f, 0.0f, (float) width, (float) height), 8.0f);
+    // A pocket in the panel, like the selectors: the editor's own colour, shaded by its top wall.
+    const bool dark = theme.name == "Dark";
+    const auto area = juce::Rectangle<float>(0.0f, 0.0f, (float) width, (float) height);
+    const auto base = editor.findColour(juce::TextEditor::backgroundColourId);
+    const bool pocket = ! editor.isReadOnly() && base.getAlpha() > 0 && height <= 60;
+    g.setColour(pocket && dark ? base.darker(0.6f) : base);
+    g.fillRoundedRectangle(area, 8.0f);
+
+    if (pocket)
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(dark ? 0.55f : 0.13f), 0.0f, 0.0f, juce::Colours::transparentBlack, 0.0f,
+                                               std::min(7.0f, (float) height * 0.3f), false));
+        g.fillRoundedRectangle(area, 8.0f);
+    }
 }
 
 void LookAndFeel::drawTextEditorOutline(juce::Graphics& g, int width, int height, juce::TextEditor& editor)
@@ -239,8 +317,9 @@ void LookAndFeel::drawTextEditorOutline(juce::Graphics& g, int width, int height
     if (! editor.isEnabled() || editor.isReadOnly())
         return;
 
-    g.setColour(editor.hasKeyboardFocus(true) ? editor.findColour(juce::TextEditor::focusedOutlineColourId)
-                                              : editor.findColour(juce::TextEditor::outlineColourId));
+    const bool dark = theme.name == "Dark";
+    const bool focused = editor.hasKeyboardFocus(true);
+    g.setColour(focused ? editor.findColour(juce::TextEditor::focusedOutlineColourId) : juce::Colours::black.withAlpha(dark ? 0.85f : 0.2f));
     g.drawRoundedRectangle(juce::Rectangle<float>(0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f), 8.0f, 1.0f);
 }
 
