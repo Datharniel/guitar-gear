@@ -1,5 +1,6 @@
 #include "plugin/DrumsPage.h"
 
+#include "engine/DrumKitLibrary.h"
 #include "engine/DrumLibrary.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
@@ -146,6 +147,67 @@ public:
             g.setFont(ui::font(11.5f, ui::Weight::semibold, 0.06f));
             ui::drawScreenText(g, owner.message, bottom.withTrimmedRight(-170.0f), juce::Justification::centredLeft, amber, false);
         }
+    }
+
+private:
+    DrumsPage& owner;
+};
+
+//==============================================================================
+/** A strip of glass with the kit: its name and credits, or how far it has loaded. Click for the list. */
+class DrumsPage::KitStrip final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit KitStrip(DrumsPage& ownerToUse) : owner(ownerToUse)
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("The drum kit: the synthesized one, or a recorded kit from the DrumKits folder. Click to choose.");
+    }
+
+    void mouseDown(const juce::MouseEvent&) override { owner.showKitMenu(); }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto& status = owner.processor.getDrumKitStatus();
+        const auto area = getLocalBounds().toFloat();
+        ui::drawGlassScreen(g, area, 6.0f);
+        auto inner = area.reduced(12.0f, 4.0f);
+
+        g.setFont(ui::font(10.5f, ui::Weight::bold, 0.16f));
+        ui::drawScreenText(g, "KIT", inner.removeFromLeft(30.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.6f), false);
+
+        juce::String main, credit;
+        juce::Colour colour = screenPink;
+
+        if (status.folder.isEmpty())
+        {
+            main = "Purrcussion (synthesized)";
+        }
+        else if (status.loading)
+        {
+            const float progress = owner.processor.getDrumKitProgress();
+            main = "Loading " + status.folder + (progress >= 0.0f ? "  " + juce::String(juce::roundToInt(progress * 100.0f)) + "%" : juce::String("..."));
+            credit = "the synthesized kit plays until it is ready";
+            colour = amber;
+        }
+        else if (status.kit == nullptr)
+        {
+            main = status.folder + ": " + (status.error.isNotEmpty() ? status.error : juce::String("not loaded"));
+            colour = amber;
+        }
+        else
+        {
+            const auto& kit = *status.kit;
+            main = kit.name;
+            credit = (kit.author.isNotEmpty() ? "by " + kit.author : juce::String()) + (kit.licence.isNotEmpty() ? "   " + kit.licence : juce::String())
+                   + "   " + juce::String((double) kit.memoryBytes() / (1024.0 * 1024.0), 0) + " MB";
+        }
+
+        g.setFont(ui::font(14.0f, ui::Weight::bold, 0.02f));
+        const float mainWidth = std::min(inner.getWidth(), (float) juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), main) + 16.0f);
+        ui::drawScreenText(g, main, inner.removeFromLeft(mainWidth), juce::Justification::centredLeft, colour);
+        g.setFont(ui::font(11.0f, ui::Weight::semibold, 0.04f));
+        ui::drawScreenText(g, credit, inner, juce::Justification::centredLeft, colour.withAlpha(0.65f), false);
     }
 
 private:
@@ -445,6 +507,7 @@ DrumsPage::DrumsPage(PluginProcessor& processorToUse)
     : processor(processorToUse),
       screen(std::make_unique<Screen>(*this)),
       grid(std::make_unique<StepGrid>(*this)),
+      kitStrip(std::make_unique<KitStrip>(*this)),
       level(processorToUse, params::id::drumsLevel, "Level")
 {
     level.setCompact(true);
@@ -504,7 +567,7 @@ DrumsPage::DrumsPage(PluginProcessor& processorToUse)
     more.setTooltip("Clear a bar, copy one bar to the other, delete your pattern");
     more.onClick = [this] { showMoreMenu(); };
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { screen.get(), grid.get(), &start, &fill, &previous, &next, &beats, &gridKey,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { screen.get(), grid.get(), kitStrip.get(), &start, &fill, &previous, &next, &beats, &gridKey,
                                                                         &grooveBar, &fillBar, &saveKey, &saveAsKey, &more, &level, &swing })
         addAndMakeVisible(c);
 
@@ -574,6 +637,12 @@ void DrumsPage::update()
 
     screen->repaint(); // the beat light, the tempo and the message
     grid->update();
+
+    if (processor.getDrumKitStatus().loading || processor.getStatusVersion() != lastStatus)
+    {
+        lastStatus = processor.getStatusVersion();
+        kitStrip->repaint();
+    }
 }
 
 void DrumsPage::step(int delta)
@@ -716,6 +785,38 @@ void DrumsPage::showMoreMenu()
     });
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&more));
+}
+
+void DrumsPage::showKitMenu()
+{
+    const auto current = processor.getDrumKitStatus().folder;
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Drum kit");
+    menu.addItem("Purrcussion (synthesized)", true, current.isEmpty(), [this] { processor.setDrumKit({}); });
+
+    const auto kits = scanDrumKits(drumKitsFolder());
+
+    if (! kits.empty())
+        menu.addSectionHeader("Recorded kits");
+
+    for (const auto& kit : kits)
+        menu.addItem(kit.title, true, kit.folderName == current, [this, folder = kit.folderName] { processor.setDrumKit(folder); });
+
+    menu.addSeparator();
+#if JUCE_MAC
+    const char* showFolder = "Show the drum kits folder in Finder";
+#else
+    const char* showFolder = "Show the drum kits folder in Explorer";
+#endif
+    menu.addItem(showFolder, []
+    {
+        const auto folder = drumKitsFolder();
+        folder.createDirectory();
+        folder.startAsProcess();
+    });
+    menu.addItem("Get free kits (DrumGizmo.org)...", [] { juce::URL("https://drumgizmo.org/wiki/doku.php?id=kits").launchInDefaultBrowser(); });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(kitStrip.get()));
 }
 
 void DrumsPage::save()
@@ -864,6 +965,9 @@ void DrumsPage::resized()
     saveAsKey.setBounds(keys.removeFromRight(96));
     keys.removeFromRight(8);
     saveKey.setBounds(keys.removeFromRight(86));
+    keys.removeFromLeft(24);
+    keys.removeFromRight(24);
+    kitStrip->setBounds(keys);
 
     area.removeFromTop(8);
     grid->setBounds(area.withTrimmedBottom(22));

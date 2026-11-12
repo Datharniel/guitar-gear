@@ -8,7 +8,8 @@ namespace dsg
 
 namespace
 {
-constexpr float outputScale = 0.35f; // the busiest patterns at Level 0 dB peak around -1 dBFS
+constexpr float outputScale = 0.35f;  // the synthesized kit: the busiest patterns at Level 0 dB peak around -1 dBFS
+constexpr float sampledScale = 0.7f;  // a recorded kit (its loudest kick or snare at 0.8): about as loud
 } // namespace
 
 float DrumMachine::velocityOf(DrumHit hit) noexcept
@@ -28,6 +29,7 @@ void DrumMachine::prepare(double newSampleRate)
 {
     sampleRate = newSampleRate;
     kit.prepare(sampleRate);
+    sampler.prepare(sampleRate);
     sampleCount = 0;
     wasPlaying = false;
     lastStep = -1;
@@ -64,6 +66,14 @@ float DrumMachine::humanise() noexcept
     // A drummer never hits twice the same: +/- 4 % in level.
     random = random * 1664525u + 1013904223u;
     return 0.96f + 0.08f * (float) (random >> 8) / 16777216.0f;
+}
+
+void DrumMachine::play(DrumVoice voice, float velocity) noexcept
+{
+    if (sampler.hasPiece(voice))
+        sampler.trigger(voice, velocity);
+    else
+        kit.trigger(voice, velocity);
 }
 
 void DrumMachine::startBar() noexcept
@@ -103,7 +113,7 @@ void DrumMachine::playStep(int step) noexcept
         if (step == 0 && (voice == DrumVoice::crash || voice == DrumVoice::china))
             cymbalOnTheOne = true;
 
-        kit.trigger(voice, velocityOf(hit) * humanise());
+        play(voice, velocityOf(hit) * humanise());
         hitCounts[(size_t) v].fetch_add(1, std::memory_order_relaxed);
         lastHitSample[(size_t) v].store(sampleCount, std::memory_order_relaxed);
     }
@@ -115,7 +125,7 @@ void DrumMachine::playStep(int step) noexcept
 
         if (! cymbalOnTheOne)
         {
-            kit.trigger(DrumVoice::crash, velocityOf(DrumHit::accent) * humanise());
+            play(DrumVoice::crash, velocityOf(DrumHit::accent) * humanise());
             hitCounts[(size_t) DrumVoice::crash].fetch_add(1, std::memory_order_relaxed);
             lastHitSample[(size_t) DrumVoice::crash].store(sampleCount, std::memory_order_relaxed);
         }
@@ -161,7 +171,7 @@ void DrumMachine::process(float* left, float* right, int numSamples, bool playin
         fillComing.store(false, std::memory_order_relaxed);
     }
 
-    if (! playing && kit.isSilent())
+    if (! playing && kit.isSilent() && sampler.isSilent())
     {
         sampleCount += numSamples;
         return;
@@ -169,7 +179,7 @@ void DrumMachine::process(float* left, float* right, int numSamples, bool playin
 
     const double beatsPerSample = juce::jmax(1.0, transport.bpm) / 60.0 / sampleRate;
     const double barLength = (double) std::max(1, pattern.beatsPerBar);
-    const float scale = gain * outputScale;
+    const float scale = gain;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -223,7 +233,21 @@ void DrumMachine::process(float* left, float* right, int numSamples, bool playin
         }
 
         float l = 0.0f, r = 0.0f;
-        kit.renderSample(l, r);
+
+        if (! kit.isSilent())
+        {
+            kit.renderSample(l, r);
+            l *= outputScale;
+            r *= outputScale;
+        }
+
+        if (! sampler.isSilent())
+        {
+            float sl = 0.0f, sr = 0.0f;
+            sampler.renderSample(sl, sr);
+            l += sl * sampledScale;
+            r += sr * sampledScale;
+        }
 
         ++sampleCount;
 

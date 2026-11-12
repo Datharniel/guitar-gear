@@ -2,6 +2,7 @@
 
 #include "dsp/Metronome.h"
 #include "dsp/drums/DrumKit.h"
+#include "dsp/drums/DrumSampler.h"
 #include "dsp/drums/DrumPattern.h"
 
 #include <atomic>
@@ -42,7 +43,16 @@ public:
     }
 
     /** Audio thread: one hit now, playing or not (a click on a lane's name). */
-    void audition(DrumVoice voice, DrumHit hit) noexcept { kit.trigger(voice, velocityOf(hit)); }
+    void audition(DrumVoice voice, DrumHit hit) noexcept { play(voice, velocityOf(hit)); }
+
+    /**
+        Audio thread: a recorded kit to play (nullptr: the synthesized one). Drums the kit has no
+        recordings of stay synthesized. False when the change has to wait for the next block.
+    */
+    bool setSampledKit(const SampledDrumKit* sampledKit) noexcept { return sampler.setKit(sampledKit); }
+
+    /** Audio thread: a recorded kit that is no longer used (after setSampledKit() replaced it), to free elsewhere. */
+    const SampledDrumKit* takeRetiredKit() noexcept { return sampler.takeRetiredKit(); }
 
     /** Audio thread. Adds the drums to both channels (`right` may be null: mono). */
     void process(float* left, float* right, int numSamples, bool playing, const Metronome::Transport& transport, float gain) noexcept;
@@ -73,11 +83,13 @@ private:
     };
 
     void playStep(int step) noexcept;
+    void play(DrumVoice voice, float velocity) noexcept;
     void startBar() noexcept;
     int stepAt(double beatInBar) const noexcept;
     float humanise() noexcept;
 
     DrumKit kit;
+    DrumSampler sampler;
     DrumPattern pattern;
     double sampleRate = 48000.0;
     std::int64_t sampleCount = 0;

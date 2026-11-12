@@ -301,6 +301,7 @@ void DrumLibrary::reload()
         return;
 
     const auto parsed = juce::JSON::parse(file.loadFileAsString());
+    lastKit = parsed.getProperty("kit", {}).toString();
 
     if (const auto* list = parsed.getProperty("patterns", {}).getArray())
     {
@@ -324,6 +325,7 @@ bool DrumLibrary::write(juce::String& error) const
 
     auto root = std::make_unique<juce::DynamicObject>();
     root->setProperty("version", 1);
+    root->setProperty("kit", lastKit);
     root->setProperty("patterns", list);
 
     if (! file.getParentDirectory().createDirectory().wasOk()
@@ -358,6 +360,18 @@ bool DrumLibrary::save(NamedDrumPattern pattern, juce::String& error)
     return write(error);
 }
 
+void DrumLibrary::setLastKit(const juce::String& folderName)
+{
+    reload();
+
+    if (folderName == lastKit)
+        return;
+
+    lastKit = folderName;
+    juce::String ignored; // only a convenience for new instances
+    write(ignored);
+}
+
 bool DrumLibrary::remove(const juce::String& name, juce::String& error)
 {
     reload();
@@ -368,7 +382,7 @@ bool DrumLibrary::remove(const juce::String& name, juce::String& error)
 
 //==============================================================================
 DrumSession::DrumSession(juce::File libraryFile, std::function<void(const DrumPattern&)> publishToUse)
-    : library(std::move(libraryFile)), publish(std::move(publishToUse)), current(defaultDrumPattern())
+    : library(std::move(libraryFile)), publish(std::move(publishToUse)), current(defaultDrumPattern()), kitFolder(library.getLastKit())
 {
     changed();
 }
@@ -445,11 +459,22 @@ bool DrumSession::removeCurrent(juce::String& error)
     return true;
 }
 
+void DrumSession::setKitFolder(const juce::String& folderName)
+{
+    if (folderName == kitFolder)
+        return;
+
+    kitFolder = folderName;
+    library.setLastKit(folderName);
+    ++version;
+}
+
 juce::var DrumSession::toVar() const
 {
     auto o = std::make_unique<juce::DynamicObject>();
     o->setProperty("pattern", drumPatternToVar(current));
     o->setProperty("modified", modified);
+    o->setProperty("kit", kitFolder);
     return juce::var(o.release());
 }
 
@@ -460,6 +485,12 @@ void DrumSession::fromVar(const juce::var& v)
         current = *pattern;
         modified = (bool) v.getProperty("modified", false);
         changed();
+    }
+
+    if (v.hasProperty("kit"))
+    {
+        kitFolder = v.getProperty("kit", {}).toString(); // the project's kit; not made the default for new instances
+        ++version;
     }
 }
 

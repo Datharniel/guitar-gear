@@ -97,6 +97,7 @@ PluginProcessor::PluginProcessor()
 
     rig = std::make_unique<Rig>(*this);
     rig->initialiseForNewInstance();
+    setDrumKit(drums->getKitFolder(), false); // the kit chosen last
 
     startTimerHz(updateHz);
 }
@@ -104,6 +105,9 @@ PluginProcessor::PluginProcessor()
 PluginProcessor::~PluginProcessor()
 {
     stopTimer();
+
+    if (drumKitTicket != nullptr)
+        drumKitTicket->cancelled.store(true);
     rig.reset();
 
     // Audio has stopped: free anything still in the hand-over queues.
@@ -161,6 +165,9 @@ void PluginProcessor::pushWaitingTables()
 
     if (waitingDrumPattern && drumPatternsIn.push(*waitingDrumPattern))
         waitingDrumPattern.reset();
+
+    if (waitingDrumKit && drumKitsIn.push(*waitingDrumKit))
+        waitingDrumKit.reset();
 }
 
 void PluginProcessor::publishMidiSettings(const MidiSettings& settings)
@@ -527,6 +534,13 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     while (auto pattern = drumPatternsIn.pop())
         drumMachine.setPattern(*pattern);
 
+    // A recorded kit (or none): it may have to wait a block while older kits fade out.
+    while (auto kit = drumKitsIn.pop())
+        pendingDrumKit = *kit;
+
+    if (pendingDrumKit && drumMachine.setSampledKit(*pendingDrumKit))
+        pendingDrumKit.reset();
+
     // The scene parameter changed without us (host automation, REAPER's Learn): switch now.
     if (! overrides.isActive(idx.scene))
     {
@@ -664,6 +678,21 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                             juce::Decibels::decibelsToGain(value(drumsLevelIndex), -60.0f));
     }
 
+    // Kits no hit uses any more go back to the message thread, which frees them.
+    if (unreturnedDrumKit && drumKitsOut.push(*unreturnedDrumKit))
+        unreturnedDrumKit.reset();
+
+    while (! unreturnedDrumKit)
+    {
+        const auto* retired = drumMachine.takeRetiredKit();
+
+        if (retired == nullptr)
+            break;
+
+        if (! drumKitsOut.push(retired))
+            unreturnedDrumKit = retired;
+    }
+
     // Stereo in the first two outputs; anything beyond is silent.
     for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
         buffer.clear(channel, 0, numSamples);
@@ -691,6 +720,17 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 void PluginProcessor::updateFromEngine()
 {
     pushWaitingTables();
+
+    checkDrumKitLoad();
+
+    // Recorded kits the audio thread no longer uses: free them (the last holder frees the memory).
+    while (auto retired = drumKitsOut.pop())
+    {
+        const auto held = std::find_if(heldDrumKits.begin(), heldDrumKits.end(), [&](const auto& k) { return k.get() == *retired; });
+
+        if (held != heldDrumKits.end())
+            heldDrumKits.erase(held);
+    }
     bool changed = engine.update();
 
     // MIDI-driven parameter changes: make them real so the host and the UI see them.
@@ -730,6 +770,58 @@ void PluginProcessor::updateFromEngine()
         bumpStatusVersion();
 
     updateLatency();
+}
+
+void PluginProcessor::setDrumKit(const juce::String& folderName, bool rememberForNewInstances)
+{
+    if (rememberForNewInstances)
+        drums->setKitFolder(folderName);
+
+    drumKitStatus = {};
+    drumKitStatus.folder = folderName;
+    bumpStatusVersion();
+
+    if (folderName.isEmpty())
+    {
+        sendDrumKit(nullptr);
+        return;
+    }
+
+    if (drumKitTicket != nullptr)
+        drumKitTicket->cancelled.store(true); // another kit was chosen meanwhile
+
+    drumKitStatus.loading = true;
+    drumKitTicket = drumKitLibrary->request(folderName);
+    checkDrumKitLoad();
+}
+
+void PluginProcessor::checkDrumKitLoad()
+{
+    if (drumKitTicket == nullptr || ! drumKitTicket->done.load(std::memory_order_acquire))
+        return;
+
+    drumKitStatus.loading = false;
+    drumKitStatus.error = drumKitTicket->error;
+    drumKitStatus.kit = drumKitTicket->kit;
+    drumKitTicket.reset();
+    sendDrumKit(drumKitStatus.kit);
+    bumpStatusVersion();
+}
+
+void PluginProcessor::sendDrumKit(std::shared_ptr<const SampledDrumKit> kit)
+{
+    if (drumKitSent && kit.get() == lastSentDrumKit)
+        return;
+
+    drumKitSent = true;
+    lastSentDrumKit = kit.get();
+
+    if (kit != nullptr)
+        heldDrumKits.push_back(kit); // alive until the audio thread hands it back
+
+    // Only the newest matters: it waits here while the queue is full.
+    waitingDrumKit = kit.get();
+    pushWaitingTables();
 }
 
 void PluginProcessor::toggleDrums()
@@ -792,7 +884,13 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     state.removeChild(drumState, nullptr);
 
     if (drumState.isValid())
+    {
         drums->fromVar(juce::JSON::parse(drumState.getProperty(drumsJsonProperty).toString()));
+        const auto kit = drums->getKitFolder();
+
+        if (kit != drumKitStatus.folder)
+            setDrumKit(kit, false);
+    }
 
     // The preset (with its scenes) first, so the audio thread has the right scene table
     // before it sees the restored scene parameter.

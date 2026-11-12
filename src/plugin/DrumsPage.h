@@ -25,6 +25,8 @@ struct NamedDrumPattern;
     - Time: Beats (per bar) and Grid (8ths, triplets, 16ths, 16th triplets); Swing and Level knobs.
     - Edit: the groove bar or the fill bar; Save (the player's own patterns), Save as, and More (clear,
       copy one bar to the other, delete).
+    - Kit: the synthesized kit or a recorded one from DrumKits (loading progress, then its name,
+      author and licence, the credits its licence asks for). Click for the list.
     - The grid: a lane per piece of the kit (click the name to hear it) and a pad per step.
       Click a pad to add or remove a hit (drag to paint), Shift-click for an accent, Alt-click for a
       ghost note, right-click to go through hit / accent / ghost. The step playing lights up.
@@ -44,6 +46,7 @@ public:
 private:
     class Screen;
     class StepGrid;
+    class KitStrip;
 
     void edit(const DrumPattern& pattern);
     void step(int delta);
@@ -51,6 +54,7 @@ private:
     void showBeatsMenu();
     void showGridMenu();
     void showMoreMenu();
+    void showKitMenu();
     void save();
     void saveAs();
     void setShownPart(int part);
@@ -60,6 +64,7 @@ private:
     ui::LookAndFeel rackLook { ui::Theme::dark() }; // hardware: dark in both themes
     std::unique_ptr<Screen> screen;
     std::unique_ptr<StepGrid> grid;
+    std::unique_ptr<KitStrip> kitStrip;
     HardwareKey start { "Start" }, fill { "Fill" }, previous { "Prev" }, next { "Next" };
     HardwareKey beats { "Beats" }, gridKey { "Grid" }, grooveBar { "Groove bar" }, fillBar { "Fill bar" };
     HardwareKey saveKey { "Save" }, saveAsKey { "Save as" }, more { "More" };
@@ -68,12 +73,13 @@ private:
     std::unique_ptr<juce::AlertWindow> prompt;
     juce::Image bodyCache;
     int shownPart = DrumPattern::groove;
-    int lastVersion = -1;
+    int lastVersion = -1, lastStatus = -1;
     juce::String message;
     juce::uint32 messageUntil = 0;
 
     friend class Screen;
     friend class StepGrid;
+    friend class KitStrip;
 };
 
 } // namespace dsg

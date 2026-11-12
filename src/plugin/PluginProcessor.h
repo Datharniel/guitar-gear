@@ -4,6 +4,7 @@
 #include "dsp/OutputGuard.h"
 #include "dsp/Metronome.h"
 #include "dsp/drums/DrumMachine.h"
+#include "engine/DrumKitLibrary.h"
 #include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
 #include "engine/MidiMapping.h"
@@ -122,6 +123,26 @@ public:
     /** Message thread: starts or stops the drums (the Drums key). */
     void toggleDrums();
 
+    /**
+        Message thread: plays a recorded kit (its folder in DrumKits), or the synthesized one (empty).
+        A recorded kit loads in the background (seconds); the synthesized kit plays until it is ready.
+        the player's choice becomes the kit new instances start with; a project's own kit does not.
+    */
+    void setDrumKit(const juce::String& folderName, bool rememberForNewInstances = true);
+
+    /** Message thread: the recorded kit playing (or about to), loading, or why it failed. */
+    struct DrumKitStatus
+    {
+        juce::String folder;  // empty: the synthesized kit
+        bool loading = false;
+        juce::String error;
+        std::shared_ptr<const SampledDrumKit> kit; // once loaded
+    };
+    const DrumKitStatus& getDrumKitStatus() const noexcept { return drumKitStatus; }
+
+    /** Any thread: how far a kit being read is (0..1), or -1. */
+    float getDrumKitProgress() const noexcept { return drumKitLibrary->getProgress(); }
+
     /** Any thread: what the drum machine plays (step -1 when stopped), for the playhead and the lights. */
     const DrumMachine& getDrumMachine() const noexcept { return drumMachine; }
 
@@ -225,6 +246,19 @@ private:
         DrumHit hit = DrumHit::off;
     };
     SpscQueue<DrumUiCommand, 32> drumCommands; // message thread -> audio thread
+
+    // Recorded kits: the message thread keeps every kit it sent alive until the audio thread hands it back.
+    juce::SharedResourcePointer<DrumKitLibrary> drumKitLibrary;
+    std::shared_ptr<DrumKitLibrary::Ticket> drumKitTicket; // the load in progress, checked by updateFromEngine()
+    DrumKitStatus drumKitStatus;
+    std::vector<std::shared_ptr<const SampledDrumKit>> heldDrumKits;
+    const SampledDrumKit* lastSentDrumKit = nullptr;
+    bool drumKitSent = false;
+    std::optional<const SampledDrumKit*> waitingDrumKit;           // message thread: while the queue is full
+    SpscQueue<const SampledDrumKit*, 4> drumKitsIn, drumKitsOut; // in: to play; out: no longer used
+    std::optional<const SampledDrumKit*> pendingDrumKit, unreturnedDrumKit; // audio thread
+    void sendDrumKit(std::shared_ptr<const SampledDrumKit> kit);
+    void checkDrumKitLoad();
     int metronomeOnIndex = -1, metronomeLevelIndex = -1, metronomeAccentIndex = -1;
     SafetyLimiter limiter;
     OutputGuard outputGuard;

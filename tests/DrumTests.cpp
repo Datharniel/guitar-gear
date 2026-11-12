@@ -7,6 +7,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -351,4 +352,247 @@ TEST_CASE("Drum MIDI targets survive Settings.json", "[drums][midi]")
     REQUIRE(back.size() == 1);
     REQUIRE(back.front().target.kind == dsg::MidiTarget::Kind::drumsFill);
     REQUIRE(m.target.describe() == "Drums: Fill");
+}
+
+//==============================================================================
+// Recorded kits: a tiny DrumGizmo kit written by the test (a kick with three hits, a snare with one).
+
+#include "dsp/drums/DrumSampler.h"
+#include "engine/DrumKitLibrary.h"
+
+namespace
+{
+
+/**
+    Writes a kit in the DrumGizmo format into `folder`: channels KdrumL (close mic), OHL, OHR and a
+    Trigger channel that must be left out. Each hit is a decaying 100 Hz tone at its power, louder on
+    the close mic than on the overheads, with a loud click on the trigger channel.
+*/
+void writeTestKit(const juce::File& folder)
+{
+    folder.createDirectory();
+    folder.getChildFile("TestKit.xml").replaceWithText(R"(<?xml version="1.0" encoding="UTF-8"?>
+<drumkit samplerate="48000" version="2.0.0">
+  <metadata><title>Test Kit</title><author>The tests</author><license>CC BY 4.0</license></metadata>
+  <channels><channel name="KdrumL"/><channel name="OHL"/><channel name="OHR"/><channel name="Trigger"/></channels>
+  <instruments>
+    <instrument name="KdrumL" file="Kick/Kick.xml">
+      <channelmap in="KdrumL" out="KdrumL"/><channelmap in="OHL" out="OHL"/><channelmap in="OHR" out="OHR"/><channelmap in="Trigger" out="Trigger"/>
+    </instrument>
+    <instrument name="Snare" file="Snare/Snare.xml">
+      <channelmap in="KdrumL" out="KdrumL"/><channelmap in="OHL" out="OHL"/><channelmap in="OHR" out="OHR"/><channelmap in="Trigger" out="Trigger"/>
+    </instrument>
+  </instruments>
+</drumkit>)");
+    folder.getChildFile("Midimap.xml").replaceWithText(R"(<?xml version="1.0" encoding="UTF-8"?>
+<midimap><map note="36" instr="KdrumL"/><map note="38" instr="Snare"/></midimap>)");
+
+    const auto writeInstrument = [&folder](const juce::String& name, const std::vector<float>& powers)
+    {
+        auto dir = folder.getChildFile(name);
+        dir.getChildFile("samples").createDirectory();
+        juce::String xml = "<?xml version='1.0' encoding='UTF-8'?>\n<instrument version=\"2.0\"><samples>\n";
+
+        for (size_t i = 0; i < powers.size(); ++i)
+        {
+            const auto file = dir.getChildFile("samples").getChildFile(juce::String((int) i + 1) + "-" + name + ".wav");
+            juce::AudioBuffer<float> audio(4, 4800);
+            audio.clear();
+
+            for (int n = 0; n < 2400; ++n)
+            {
+                const float tone = powers[i] * std::exp(-(float) n / 400.0f) * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 100.0 * n / 48000.0);
+                audio.setSample(0, n, tone);         // close mic
+                audio.setSample(1, n, 0.25f * tone); // overheads
+                audio.setSample(2, n, 0.25f * tone);
+            }
+
+            audio.setSample(3, 10, 1.0f); // the trigger: must not be heard
+
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
+            auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(48000.0).withNumChannels(4).withBitsPerSample(24));
+            REQUIRE(writer != nullptr);
+            REQUIRE(writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()));
+            writer.reset();
+
+            const auto relative = "samples/" + file.getFileName();
+            xml << "<sample name=\"" << name << i << "\" power=\"" << powers[i] << "\">"
+                << "<audiofile channel=\"KdrumL\" file=\"" << relative << "\" filechannel=\"1\"/>"
+                << "<audiofile channel=\"OHL\" file=\"" << relative << "\" filechannel=\"2\"/>"
+                << "<audiofile channel=\"OHR\" file=\"" << relative << "\" filechannel=\"3\"/>"
+                << "<audiofile channel=\"Trigger\" file=\"" << relative << "\" filechannel=\"4\"/></sample>\n";
+        }
+
+        xml << "</samples></instrument>";
+        dir.getChildFile(name + ".xml").replaceWithText(xml);
+    };
+
+    writeInstrument("Kick", { 0.9f, 0.1f, 0.5f }); // out of order on purpose
+    writeInstrument("Snare", { 0.6f });
+}
+
+} // namespace
+
+TEST_CASE("Recorded kits: a DrumGizmo kit is found, mixed to stereo and sorted by how hard each hit is", "[drums][kits]")
+{
+    const auto folder = dsg::drumKitsFolder().getChildFile("TestKit");
+    writeTestKit(folder);
+
+    const auto kits = dsg::scanDrumKits(dsg::drumKitsFolder());
+    REQUIRE(kits.size() == 1);
+    REQUIRE(kits.front().folderName == "TestKit");
+    REQUIRE(kits.front().title == "Test Kit");
+
+    juce::String error;
+    const auto kit = dsg::loadDrumGizmoKit(kits.front(), {}, error);
+    REQUIRE(kit != nullptr);
+    INFO(error.toStdString());
+
+    REQUIRE(kit->name == "Test Kit");
+    REQUIRE(kit->licence == "CC BY 4.0");
+    REQUIRE(kit->sampleRate == 48000.0);
+
+    const auto& kick = kit->pieces[(size_t) DrumVoice::kick];
+    REQUIRE(kick.hits.size() == 3);
+    REQUIRE(kick.hits[0].power < kick.hits[1].power);
+    REQUIRE(kick.hits[1].power < kick.hits[2].power);
+    REQUIRE(kit->pieces[(size_t) DrumVoice::snare].hits.size() == 1);
+    REQUIRE_FALSE(kit->pieces[(size_t) DrumVoice::china].present()); // not in the kit: stays synthesized
+
+    // The loudest kick or snare hit peaks at 0.8; the trigger click (1.0 at frame 10) is not in the mix.
+    float peak = 0.0f;
+    const auto& loudest = kick.hits[2];
+
+    for (int i = 0; i < loudest.length; ++i)
+        peak = std::max({ peak, std::abs(loudest.left(i)), std::abs(loudest.right(i)) });
+
+    REQUIRE(peak == Catch::Approx(0.8f).margin(0.01f));
+    REQUIRE(std::abs(loudest.left(10)) < 0.3f); // the tone alone is about 0.14 there; with the trigger it would be over 0.5
+
+    // The end of each hit is trimmed (the files are 4800 frames, the tone dies away long before).
+    REQUIRE(loudest.length < 4800);
+
+    folder.deleteRecursively();
+}
+
+TEST_CASE("Recorded kits: a velocity picks a hit near its strength, never the same twice in a row", "[drums][kits]")
+{
+    REQUIRE(dsg::DrumSampler::chooseHit(1, 0.5f, 0.3f, 0) == 0);
+
+    for (float random = 0.0f; random < 1.0f; random += 0.1f)
+    {
+        REQUIRE(dsg::DrumSampler::chooseHit(100, 0.0f, random, -1) <= 6);
+        REQUIRE(dsg::DrumSampler::chooseHit(100, 1.0f, random, -1) >= 93);
+
+        const int first = dsg::DrumSampler::chooseHit(100, 0.5f, random, -1);
+        REQUIRE(dsg::DrumSampler::chooseHit(100, 0.5f, random, first) != first);
+    }
+}
+
+TEST_CASE("Recorded kits: the machine plays the recordings, keeps synthesized drums the kit lacks, and hands back a replaced kit", "[drums][kits]")
+{
+    const auto folder = dsg::drumKitsFolder().getChildFile("TestKit");
+    writeTestKit(folder);
+    juce::String error;
+    const auto kit = dsg::loadDrumGizmoKit(dsg::scanDrumKits(dsg::drumKitsFolder()).front(), {}, error);
+    REQUIRE(kit != nullptr);
+
+    for (const double sampleRate : { 44100.0, 48000.0 })
+    {
+        dsg::DrumMachine machine;
+        machine.prepare(sampleRate);
+        REQUIRE(machine.setSampledKit(kit.get()));
+
+        dsg::Metronome::Transport transport;
+        const auto render = [&](DrumVoice voice)
+        {
+            machine.audition(voice, DrumHit::accent);
+            std::vector<float> left(4800, 0.0f), right(4800, 0.0f);
+            machine.process(left.data(), right.data(), 4800, false, transport, 1.0f);
+            return left;
+        };
+
+        // The kick is the recording: a 100 Hz tone (about 20 zero crossings in 0.1 s), not the synthesized kick.
+        const auto kick = render(DrumVoice::kick);
+        int crossings = 0, sign = 0;
+
+        for (const float x : kick)
+        {
+            if (std::abs(x) < 1.0e-3f)
+                continue; // only clear swings count
+
+            const int now = x > 0.0f ? 1 : -1;
+            crossings += sign != 0 && now != sign ? 1 : 0;
+            sign = now;
+        }
+
+        REQUIRE(dsg::test::allFinite(kick));
+        REQUIRE(crossings >= 8);
+        REQUIRE(crossings <= 30);
+
+        // The china is not in the kit: the synthesized one plays.
+        REQUIRE(dsg::test::rmsDb(render(DrumVoice::china)) > -60.0f);
+
+        // A new kit (none): the old one fades out in 10 ms and is handed back once.
+        machine.audition(DrumVoice::kick, DrumHit::accent);
+        REQUIRE(machine.setSampledKit(nullptr));
+        REQUIRE(machine.takeRetiredKit() == nullptr); // still sounding
+        std::vector<float> left(960, 0.0f), right(960, 0.0f);
+        machine.process(left.data(), right.data(), 960, false, transport, 1.0f); // 20 ms
+        REQUIRE(machine.takeRetiredKit() == kit.get());
+        REQUIRE(machine.takeRetiredKit() == nullptr);
+    }
+
+    folder.deleteRecursively();
+}
+
+TEST_CASE("Recorded kits in the plugin: chosen, loaded in the background, kept with the project", "[drums][kits][processor]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    const auto folder = dsg::drumKitsFolder().getChildFile("TestKit");
+    writeTestKit(folder);
+    juce::MemoryBlock saved;
+
+    {
+        dsg::PluginProcessor processor;
+        processor.prepareToPlay(rate, 128);
+        processor.setDrumKit("TestKit");
+        REQUIRE(processor.getDrumKitStatus().loading);
+
+        for (int i = 0; i < 500 && processor.getDrumKitStatus().loading; ++i)
+        {
+            juce::Thread::sleep(10);
+            processor.updateFromEngine(); // as the timer does
+        }
+
+        REQUIRE_FALSE(processor.getDrumKitStatus().loading);
+        REQUIRE(processor.getDrumKitStatus().kit != nullptr);
+        REQUIRE(processor.getDrumKitStatus().kit->name == "Test Kit");
+
+        juce::AudioBuffer<float> buffer(2, 128);
+        juce::MidiBuffer midi;
+        processor.processBlock(buffer, midi); // the audio thread takes the kit
+        processor.getStateInformation(saved);
+
+        processor.setDrumKit({}); // back to the synthesized kit: the recorded one is handed back and freed
+        processor.processBlock(buffer, midi);
+        processor.processBlock(buffer, midi);
+        processor.updateFromEngine();
+        REQUIRE(processor.getDrumKitStatus().folder.isEmpty());
+    }
+
+    dsg::PluginProcessor restored;
+    restored.setStateInformation(saved.getData(), (int) saved.getSize());
+    REQUIRE(restored.getDrumKitStatus().folder == "TestKit");
+    REQUIRE(restored.getDrums().getKitFolder() == "TestKit");
+
+    for (int i = 0; i < 500 && restored.getDrumKitStatus().loading; ++i)
+    {
+        juce::Thread::sleep(10);
+        restored.updateFromEngine();
+    }
+
+    REQUIRE(restored.getDrumKitStatus().kit != nullptr);
+    folder.deleteRecursively();
 }

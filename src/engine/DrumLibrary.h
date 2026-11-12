@@ -67,11 +67,16 @@ public:
 
     const juce::File& getFile() const noexcept { return file; }
 
+    /** The recorded kit chosen last (its folder in DrumKits; empty = the synthesized kit), for new instances. */
+    const juce::String& getLastKit() const noexcept { return lastKit; }
+    void setLastKit(const juce::String& folderName);
+
 private:
     bool write(juce::String& error) const;
 
     juce::File file;
     std::vector<NamedDrumPattern> user;
+    juce::String lastKit;
 };
 
 //==============================================================================
@@ -103,6 +108,10 @@ public:
     /** Deletes the player's current pattern from the library (it keeps playing, as unsaved). */
     bool removeCurrent(juce::String& error);
 
+    /** The recorded kit (its folder in DrumKits), or empty for the synthesized one. Saved with the state. */
+    const juce::String& getKitFolder() const noexcept { return kitFolder; }
+    void setKitFolder(const juce::String& folderName);
+
     DrumLibrary& getLibrary() noexcept { return library; }
 
     /** Increases on every change (for the UI). */
@@ -117,6 +126,7 @@ private:
     DrumLibrary library;
     std::function<void(const DrumPattern&)> publish;
     NamedDrumPattern current;
+    juce::String kitFolder;
     bool modified = false;
     int version = 0;
 };

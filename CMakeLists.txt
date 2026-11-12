@@ -115,6 +115,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/Tuner.cpp
     src/dsp/drums/DrumKit.cpp
     src/dsp/drums/DrumMachine.cpp
+    src/dsp/drums/DrumSampler.cpp
     src/dsp/pedals/Delays.cpp
     src/dsp/pedals/Drive.cpp
     src/dsp/pedals/Dynamics.cpp
@@ -133,6 +134,7 @@ target_sources(dsg_shared INTERFACE
     src/t3k/Types.cpp
     src/engine/AmpStage.cpp
     src/engine/CapturePedal.cpp
+    src/engine/DrumKitLibrary.cpp
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp

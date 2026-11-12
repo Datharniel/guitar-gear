@@ -115,7 +115,14 @@ Your presets on the left. MIDI on the right: the settings, the learned mappings 
 - **Groove bar / Fill bar:** which bar you edit. The groove repeats; Fill plays the fill bar.
 - **Save** keeps the changes to one of your patterns; on a factory pattern it asks for a name (**Save as**). **More:** clear the bar, copy the groove to the fill bar (a quick start for a fill) or back, revert to the saved pattern, delete your pattern.
 - Your patterns are shared by the app and every plugin instance (`DrumPatterns.json` in the support folder). The pattern playing, edited or not, is saved with the REAPER project and the app.
-- **The sound** is synthesized (no samples): it sounds like a drum machine, not a recorded kit.
+- **Kit:** the strip between *Fill bar* and *Save*. Click it to choose:
+  - **Purrcussion (synthesized):** no samples; it sounds like a drum machine.
+  - **A recorded kit** from the `DrumKits` folder (see below). It loads in the background (the strip shows how far); the synthesized kit plays until it is ready. Drums the kit has no recordings of (some kits have no china) stay synthesized. Each hit picks one of the kit's recordings by how hard it is played, never the same one twice in a row.
+  - The strip shows the kit's name, author, licence and how much memory it uses. Your choice is remembered for new instances; a REAPER project keeps its own.
+- **Recorded kits:** free kits from [DrumGizmo.org](https://drumgizmo.org/wiki/doku.php?id=kits), licensed CC BY 4.0 (free for any use, including released music, with the credit *Drum samples provided by DrumGizmo.org*). The CrocellKit and the MuldjordKit are metal and rock kits.
+  1. Download a kit's zip from its page.
+  2. Unzip it into `DrumKits` in the support folder (kit menu > *Show the drum kits folder*), so the kit has its own folder there (for example `DrumKits/CrocellKit/`).
+  3. Choose it in the kit menu.
 
 ### TONE3000 page
 
@@ -315,6 +322,21 @@ The project saves the whole rig: the preset, the scene, every knob and the files
 | TONE3000 page cannot connect | Internet; the browser sign-in finished; *Disconnect* and *Connect...* again. Windows: allow the app through the firewall if asked (the sign-in returns to the plugin on 127.0.0.1) |
 | The plugin is not in REAPER | *Re-scan* (Settings > Plug-ins > VST). macOS AU: run `killall -9 AudioComponentRegistrar` and restart REAPER |
 | Windows: "unknown publisher" | The build is not signed: *More info* > *Run anyway* |
+
+## Moving to a new computer
+
+Everything you made or downloaded lives in one folder, the **support folder**:
+- macOS: `~/Library/Application Support/DsGuitarGear` (in Finder: Go > Go to Folder..., then paste that path);
+- Windows: `%APPDATA%\DsGuitarGear`.
+
+It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DsGuitarGear.settings`), your drum patterns (`DrumPatterns.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
+
+1. Close the app and REAPER on the old computer.
+2. Copy the whole `DsGuitarGear` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
+3. On the new computer, install the plugin and the app, then put the folder in the same place.
+4. Open the app. If TONE3000 asks you to sign in again, do so; a model that is missing downloads again by itself.
+- REAPER projects keep the plugin's settings inside the project file: copy your projects as usual.
+- Amp captures and IRs you loaded by hand from another folder (for example Downloads) are remembered by their path: copy them too, to the same place.
 
 ## Building from source
 
