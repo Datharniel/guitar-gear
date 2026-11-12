@@ -754,12 +754,50 @@ juce::Rectangle<float> drawKnobLabel(juce::Graphics& g, juce::Point<float> centr
     return label.withSizeKeepingCentre(fw * 0.04f * (float) knob.label.length(), labelHeight * 0.8f);
 }
 
-/** A toggle's printed name above it and its choice below. */
+/** A toggle's printed name above it. */
 void drawToggleLabels(juce::Graphics& g, juce::Point<float> centre, float size, const PedalToggleInfo& toggle, float fw, juce::Colour ink)
 {
     drawLabel(g, toggle.label, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, -size * 2.35f)), fw * 0.036f, ink);
-    drawLabel(g, toggle.selected, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, size * 2.35f)), fw * 0.034f,
-              ink.withAlpha(0.85f), Weight::medium);
+}
+
+/** Where a display's printed name goes: just above its screen. */
+juce::Rectangle<float> displayLabelArea(const PedalParts::Display& display, float labelScale)
+{
+    return juce::Rectangle<float>(labelScale * 0.4f, labelScale * 0.045f)
+        .withCentre({ display.screen.getCentreX(), display.screen.getY() - labelScale * 0.042f });
+}
+
+/** A small black rubber push button with an arrow moulded into its cap. */
+void drawStepButton(juce::Graphics& g, juce::Point<float> c, float radius, bool next)
+{
+    drawPushButton(g, c, radius);
+    const float s = radius * 0.32f * (next ? 1.0f : -1.0f);
+    juce::Path arrow;
+    arrow.addTriangle(c.x + s, c.y, c.x - s * 0.6f, c.y - std::abs(s) * 0.9f, c.x - s * 0.6f, c.y + std::abs(s) * 0.9f);
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.fillPath(arrow, juce::AffineTransform::translation(0.0f, radius * 0.06f));
+    g.setColour(juce::Colours::white.withAlpha(0.3f));
+    g.fillPath(arrow);
+}
+
+/** A choice on its small glass screen, glowing pink, with its two step buttons. */
+void drawDisplayHardware(juce::Graphics& g, const PedalParts::Display& display, float buttonRadius, const PedalDisplayInfo& info)
+{
+    const auto screen = display.screen;
+    drawGlassScreen(g, screen, screen.getHeight() * 0.14f, false);
+
+    const auto inner = screen.reduced(screen.getHeight() * 0.22f, 0.0f);
+    auto textFont = font(screen.getHeight() * 0.6f, Weight::bold, 0.06f);
+    const float width = juce::GlyphArrangement::getStringWidth(textFont, info.text);
+
+    if (width > inner.getWidth())
+        textFont = textFont.withHeight(textFont.getHeight() * inner.getWidth() / width);
+
+    g.setFont(textFont);
+    drawScreenText(g, info.text, inner, juce::Justification::centred, juce::Colour(0xffff4fa6));
+
+    drawStepButton(g, display.previous, buttonRadius, false);
+    drawStepButton(g, display.next, buttonRadius, true);
 }
 
 void drawKnobWithLabel(juce::Graphics& g, juce::Point<float> centre, float radius, const PedalKnobInfo& knob, bool labelAbove, float fw,
@@ -777,9 +815,7 @@ void drawKnobWithLabel(juce::Graphics& g, juce::Point<float> centre, float radiu
 void drawToggleWithLabels(juce::Graphics& g, juce::Point<float> centre, float size, const PedalToggleInfo& toggle, float fw, juce::Colour ink)
 {
     drawToggleSwitch(g, centre, size, toggle.position, toggle.positions);
-    drawLabel(g, toggle.label, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, -size * 2.35f)), fw * 0.036f, ink);
-    drawLabel(g, toggle.selected, juce::Rectangle<float>(fw * 0.3f, fw * 0.045f).withCentre(centre.translated(0.0f, size * 2.35f)), fw * 0.034f,
-              ink.withAlpha(0.85f), Weight::medium);
+    drawToggleLabels(g, centre, size, toggle, fw, ink);
 }
 
 /** Where a pedal's toggles go, by knob count (unit coordinates of the face). */
@@ -893,10 +929,27 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
     for (size_t i = 0; i < parts.toggles.size(); ++i)
         drawToggleLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], fw, finish.ink);
 
-    // The icon, screen-printed in the middle (or the names of the push buttons).
+    for (size_t i = 0; i < parts.displays.size(); ++i)
+    {
+        const auto label = displayLabelArea(parts.displays[i], fw);
+        drawLabel(g, look.displays[i].label, label, fw * 0.036f, finish.ink);
+        printed.push_back(label.withSizeKeepingCentre(fw * 0.03f * (float) look.displays[i].label.length(), label.getHeight() * 0.8f));
+    }
+
+    // The icon, screen-printed in the middle (or the names of the push buttons). A display takes the
+    // top of that room, so the icon shrinks into what is left above the switch.
     if (parts.buttons.empty())
     {
-        const auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
+        auto iconArea = juce::Rectangle<float>(fw * 0.4f, fw * 0.34f).withCentre({ face.getCentreX(), face.getY() + face.getHeight() * 0.6f });
+
+        if (! parts.displays.empty())
+        {
+            const float top = parts.displays.back().screen.getBottom() + fw * 0.02f;
+            const float bottom = parts.stomp.y - parts.stompRadius * 1.15f;
+            const float height = std::max(fw * 0.08f, bottom - top);
+            iconArea = juce::Rectangle<float>(height * 1.25f, height).withCentre({ face.getCentreX(), (top + bottom) * 0.5f });
+        }
+
         drawPedalIcon(g, iconArea, look.icon, finish.ink, finish.paint, finish.seed);
         printed.push_back(iconArea);
     }
@@ -922,6 +975,9 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
 
     for (size_t i = 0; i < parts.buttons.size(); ++i)
         drawPushButton(g, parts.buttons[i], parts.buttonRadius);
+
+    for (size_t i = 0; i < parts.displays.size(); ++i)
+        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i]);
 
     // Stomp switch on its washer, and the LED.
     const auto stomp = parts.stomp;
@@ -999,6 +1055,12 @@ void drawExpression(juce::Graphics& g, juce::Rectangle<float> bounds, const Peda
     for (size_t i = 0; i < parts.toggles.size(); ++i)
         drawToggleWithLabels(g, parts.toggles[i], parts.toggleSize, look.toggles[i], labelScale, finish.ink);
 
+    for (size_t i = 0; i < parts.displays.size(); ++i)
+    {
+        drawLabel(g, look.displays[i].label, displayLabelArea(parts.displays[i], labelScale), labelScale * 0.036f, finish.ink);
+        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i]);
+    }
+
     drawStompSwitch(g, parts.stomp, parts.stompRadius, look.on);
     drawJewelLed(g, parts.stomp.translated(-fw * 0.12f, 0.0f), fw * 0.02f, look.on, juce::Colour(0xffff2e93));
     drawLabel(g, look.name, juce::Rectangle<float>(parts.stomp.x - fw * 0.18f, face.getY() + face.getHeight() * 0.9f, fw * 0.36f, fw * 0.07f),
@@ -1035,6 +1097,18 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
             y += labelScale * 0.07f;
             parts.toggles.push_back({ cx, y + labelScale * 0.03f });
             y += labelScale * 0.16f;
+        }
+
+        // Displays: the name, the screen, and the two step buttons under it.
+        parts.displayButtonRadius = fw * 0.026f;
+
+        for (size_t i = 0; i < look.displays.size(); ++i)
+        {
+            y += labelScale * 0.075f;
+            const auto screen = juce::Rectangle<float>(fw * 0.3f, fw * 0.066f).withPosition(cx - fw * 0.15f, y);
+            const float buttons = screen.getBottom() + fw * 0.045f;
+            parts.displays.push_back({ screen, { cx - fw * 0.07f, buttons }, { cx + fw * 0.07f, buttons } });
+            y = buttons + fw * 0.05f;
         }
 
         parts.stomp = { cx, face.getY() + fh * 0.8f };
@@ -1078,6 +1152,19 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
         parts.buttons.push_back(at({ 0.5f + step * ((float) i - (float) (look.buttons.size() - 1) * 0.5f), 0.615f }));
 
     parts.buttonRadius = fw * 0.055f;
+
+    // A display where the icon goes: its screen in the middle, a step button on each side.
+    parts.displayButtonRadius = fw * 0.042f;
+
+    for (size_t i = 0; i < look.displays.size() && i < 1; ++i)
+    {
+        // Three knobs put one in the middle, with its name under it: the display goes a little lower.
+        const float y = look.knobs.size() == 3 ? 0.585f : 0.555f;
+        const auto screen = juce::Rectangle<float>(fw * 0.44f, fw * 0.1f).withCentre(at({ 0.5f, y }));
+        const float offset = screen.getWidth() * 0.5f + fw * 0.085f;
+        parts.displays.push_back({ screen, screen.getCentre().translated(-offset, 0.0f), screen.getCentre().translated(offset, 0.0f) });
+    }
+
     return parts;
 }
 

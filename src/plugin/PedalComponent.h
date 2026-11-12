@@ -17,7 +17,9 @@ class PluginProcessor;
     One realistic pedal you can play with:
     - knobs and faders: drag up or down (Shift for fine steps), double-click
       for the default; the value shows while you drag;
-    - toggle switches: click for the next choice;
+    - toggle switches (on/off): click to flip;
+    - displays (mode, sync, wave...): the step buttons beside the screen go to
+      the previous or next choice; a click on the screen lists them all;
     - stomp switch: click to switch the pedal on or off;
     - treadle (wah, volume): drag up (toe down) or down (heel down);
     - right-click a control: MIDI Learn for it; elsewhere: `onPedalMenu`.
@@ -75,7 +77,9 @@ private:
         slider,
         stomp,
         treadle,
-        button // the looper's Stop, Undo, Clear
+        button,      // the looper's Stop, Undo, Clear
+        display,     // a choice's screen
+        displayStep  // its step buttons: index = display * 2 + (1 for next)
     };
 
     struct Hit
@@ -107,6 +111,7 @@ private:
     juce::Rectangle<float> pedalArea() const;
     Hit findPart(juce::Point<float> position) const;
     juce::RangedAudioParameter* parameterFor(Hit hit) const;
+    void showChoices(juce::RangedAudioParameter& parameter, juce::Rectangle<float> screen);
 
     PluginProcessor& processor;
     PedalUnit unit;

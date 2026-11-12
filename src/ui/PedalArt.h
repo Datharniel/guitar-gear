@@ -53,13 +53,22 @@ struct PedalKnobInfo
     float value = 0.5f; // 0..1
 };
 
-/** A choice shown as a bat toggle switch (2 or 3 positions); more choices step through the positions. */
+/** An on/off switch: a bat toggle switch, up = on. Its printed name never changes (choices go on a display). */
 struct PedalToggleInfo
 {
-    juce::String label;       // "MODE"
-    juce::String selected;    // "HALL"
+    juce::String label;       // "PAN"
     int position = 0;         // 0 = up, 1 = middle (3 positions) or down, 2 = down
     int positions = 2;
+};
+
+/**
+    A choice (mode, sync, wave...): a small glass screen shows it, its name is printed above, and two
+    push buttons beside it step through the choices. Printed paint never changes; only a screen can.
+*/
+struct PedalDisplayInfo
+{
+    juce::String label; // "SYNC"
+    juce::String text;  // "1/4 D", as the screen shows it
 };
 
 enum class PedalForm
@@ -75,6 +84,7 @@ struct PedalLook
     PedalFinish finish;
     std::vector<PedalKnobInfo> knobs;     // 1 to 4 drawn on the face
     std::vector<PedalToggleInfo> toggles; // 0 to 2
+    std::vector<PedalDisplayInfo> displays; // 0 or 1
     std::vector<PedalKnobInfo> sliders;   // faders instead of knobs (graphic EQ)
     PedalForm form = PedalForm::stomp;
     float treadle = 0.5f;                 // expression pedals: 0 = heel down, 1 = toe down
@@ -102,6 +112,15 @@ struct PedalParts
     float stompRadius = 0.0f;
     std::vector<juce::Point<float>> buttons; // one per look.buttons
     float buttonRadius = 0.0f;
+
+    struct Display
+    {
+        juce::Rectangle<float> screen;
+        juce::Point<float> previous, next; // the push buttons
+    };
+
+    std::vector<Display> displays; // one per look.displays
+    float displayButtonRadius = 0.0f;
 };
 
 PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look);

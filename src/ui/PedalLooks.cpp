@@ -79,6 +79,12 @@ juce::String shortLabel(juce::String name)
 
     return name.replace("Sensitivity", "Sens").replace("Pre-Delay", "Pre-Dly").replace("Saturation", "Sat").replace("Feedback", "Fdbk");
 }
+
+/** A choice as a pedal's small screen shows it: capitals, the long words shortened. */
+juce::String screenText(const char* choice)
+{
+    return juce::String(choice).replace(" dotted", " D").replace(" triplet", " T").replace("Expression", "Pedal").toUpperCase();
+}
 } // namespace
 
 PedalControls controlsFor(PedalUnit unit)
@@ -96,7 +102,9 @@ PedalControls controlsFor(PedalUnit unit)
 
         if (isTreadle(type, spec.id))
             controls.treadle = id;
-        else if (spec.kind != PedalParameterSpec::Kind::number)
+        else if (spec.kind == PedalParameterSpec::Kind::choice)
+            controls.displays.push_back(id);
+        else if (spec.kind == PedalParameterSpec::Kind::toggle)
             controls.toggles.push_back(id);
         else if (type == PedalType::graphicEq)
             controls.sliders.push_back(id);
@@ -148,26 +156,18 @@ PedalLook lookFor(PedalUnit unit, const float* values, bool on)
             else
                 look.knobs.push_back(knob);
         }
+        else if (spec.kind == PedalParameterSpec::Kind::choice)
+        {
+            const int index = juce::roundToInt(plain);
+            const int count = (int) spec.choices.size();
+            look.displays.push_back({ spec.name, index >= 0 && index < count ? screenText(spec.choices[(size_t) index]) : juce::String() });
+        }
         else
         {
             PedalToggleInfo toggle;
             toggle.label = spec.name;
-            const int index = juce::roundToInt(plain);
-
-            if (spec.kind == PedalParameterSpec::Kind::toggle)
-            {
-                toggle.positions = 2;
-                toggle.position = index > 0 ? 0 : 1; // up = on
-                toggle.selected = index > 0 ? "On" : "Off";
-            }
-            else
-            {
-                const int count = (int) spec.choices.size();
-                toggle.positions = count >= 3 ? 3 : 2;
-                toggle.position = count <= 3 ? index : juce::jlimit(0, 2, index * 3 / count);
-                toggle.selected = index >= 0 && index < count ? juce::String(spec.choices[(size_t) index]) : juce::String();
-            }
-
+            toggle.positions = 2;
+            toggle.position = juce::roundToInt(plain) > 0 ? 0 : 1; // up = on
             look.toggles.push_back(toggle);
         }
     }

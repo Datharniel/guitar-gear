@@ -3,6 +3,7 @@
 #include "dsp/Biquad.h"
 #include "engine/Pedalboard.h"
 #include "engine/TapTempo.h"
+#include "ui/PedalLooks.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1381,5 +1382,55 @@ TEST_CASE("Reverb: the room, hall and shimmer are as loud on the left as on the 
         const float balanceDb = dsg::test::rmsDb(left, 48000) - dsg::test::rmsDb(right, 48000);
         std::cout << "  reverb mode " << mode << ": left - right " << balanceDb << " dB\n";
         REQUIRE(std::abs(balanceDb) < 0.75f); // measured 0.6 / 0.25 / 0.3 dB before the early reflections were evened (12 Nov 2026)
+    }
+}
+
+TEST_CASE("Every choice of a pedal is on a screen; printed labels never change with the values", "[pedals][ui]")
+{
+    for (int t = 0; t < dsg::numPedalTypes; ++t)
+    {
+        const auto type = (PedalType) t;
+        const auto& specs = dsg::describe(type).parameters;
+        const auto controls = dsg::ui::controlsFor({ type, 0 });
+        const auto plain = dsg::ui::lookFor({ type, 0 });
+
+        size_t choices = 0;
+
+        for (const auto& spec : specs)
+            if (spec.kind == dsg::PedalParameterSpec::Kind::choice)
+                ++choices;
+
+        CAPTURE(dsg::describe(type).displayName);
+        CHECK(controls.displays.size() == choices);
+        REQUIRE(plain.displays.size() == choices);
+
+        // Each choice, one at a time: the screen shows something different; the printed labels stay.
+        for (size_t k = 0; k < specs.size(); ++k)
+        {
+            if (specs[k].kind != dsg::PedalParameterSpec::Kind::choice)
+                continue;
+
+            juce::StringArray shown;
+
+            for (size_t c = 0; c < specs[k].choices.size(); ++c)
+            {
+                auto values = defaults(type);
+                values[k] = (float) c;
+                const auto look = dsg::ui::lookFor({ type, 0 }, values.data());
+
+                for (size_t i = 0; i < look.toggles.size(); ++i)
+                    CHECK(look.toggles[i].label == plain.toggles[i].label);
+
+                for (size_t i = 0; i < look.displays.size(); ++i)
+                    CHECK(look.displays[i].label == plain.displays[i].label);
+
+                for (const auto& display : look.displays)
+                    CHECK(display.text.isNotEmpty());
+
+                shown.addIfNotAlreadyThere(look.displays[0].text + "|" + (look.displays.size() > 1 ? look.displays[1].text : juce::String()));
+            }
+
+            CHECK(shown.size() == (int) specs[k].choices.size());
+        }
     }
 }

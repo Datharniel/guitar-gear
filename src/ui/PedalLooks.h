@@ -19,7 +19,7 @@ PedalLook lookFor(PedalUnit unit, const float* values = nullptr, bool on = false
 /** Which parameter each drawn control of a pedal drives, in the order lookFor() draws them. */
 struct PedalControls
 {
-    std::vector<juce::String> knobs, toggles, sliders;
+    std::vector<juce::String> knobs, toggles, sliders, displays;
     juce::String treadle; // expression pedals
     juce::String on;
 };

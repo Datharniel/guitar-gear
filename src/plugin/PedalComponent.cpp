@@ -266,6 +266,20 @@ PedalComponent::Hit PedalComponent::findPart(juce::Point<float> p) const
         if (parts.sliders[i].expanded(parts.sliders[i].getWidth(), 6.0f).contains(p))
             return { Part::slider, (int) i };
 
+    for (size_t i = 0; i < parts.displays.size(); ++i)
+    {
+        const auto& display = parts.displays[i];
+
+        if (p.getDistanceFrom(display.previous) <= parts.displayButtonRadius * 1.4f)
+            return { Part::displayStep, (int) i * 2 };
+
+        if (p.getDistanceFrom(display.next) <= parts.displayButtonRadius * 1.4f)
+            return { Part::displayStep, (int) i * 2 + 1 };
+
+        if (display.screen.expanded(2.0f).contains(p))
+            return { Part::display, (int) i };
+    }
+
     if (p.getDistanceFrom(parts.stomp) <= parts.stompRadius)
         return { Part::stomp, 0 };
 
@@ -290,6 +304,8 @@ juce::RangedAudioParameter* PedalComponent::parameterFor(Hit hit) const
         case Part::slider: id = controls.sliders[(size_t) hit.index]; break;
         case Part::stomp: id = controls.on; break;
         case Part::treadle: id = controls.treadle; break;
+        case Part::display: id = controls.displays[(size_t) hit.index]; break;
+        case Part::displayStep: id = controls.displays[(size_t) hit.index / 2]; break;
         case Part::button:
         case Part::none: break;
     }
@@ -341,12 +357,19 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     if (parameter == nullptr)
         return;
 
-    if (hit.part == Part::stomp || hit.part == Part::toggle)
+    if (hit.part == Part::display)
     {
-        // A click: the switch flips, or the toggle goes to the next choice.
+        showChoices(*parameter, ui::pedalParts(pedalArea(), currentLook()).displays[(size_t) hit.index].screen);
+        return;
+    }
+
+    if (hit.part == Part::stomp || hit.part == Part::toggle || hit.part == Part::displayStep)
+    {
+        // A click: the switch flips, or the display steps to the previous or next choice (round the end).
         const int steps = std::max(2, parameter->getNumSteps());
         const int current = juce::roundToInt(parameter->getValue() * (float) (steps - 1));
-        const float next = (float) ((current + 1) % steps) / (float) (steps - 1);
+        const int step = hit.part == Part::displayStep && hit.index % 2 == 0 ? steps - 1 : 1;
+        const float next = (float) ((current + step) % steps) / (float) (steps - 1);
         parameter->beginChangeGesture();
         parameter->setValueNotifyingHost(next);
         parameter->endChangeGesture();
@@ -362,11 +385,40 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     repaint();
 }
 
+void PedalComponent::showChoices(juce::RangedAudioParameter& parameter, juce::Rectangle<float> screen)
+{
+    const int steps = std::max(2, parameter.getNumSteps());
+    const int current = juce::roundToInt(parameter.getValue() * (float) (steps - 1));
+    const auto names = parameter.getAllValueStrings();
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < steps && i < names.size(); ++i)
+        menu.addItem(i + 1, names[i], true, i == current);
+
+    const auto id = parameter.getParameterID();
+    const juce::Component::SafePointer<PedalComponent> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(screen.toNearestInt())),
+                       [safe, id, steps](int chosen)
+                       {
+                           if (safe == nullptr || chosen <= 0)
+                               return;
+
+                           if (auto* p = safe->processor.getParameters().getParameter(id))
+                           {
+                               p->beginChangeGesture();
+                               p->setValueNotifyingHost((float) (chosen - 1) / (float) (steps - 1));
+                               p->endChangeGesture();
+                           }
+
+                           safe->refresh();
+                       });
+}
+
 void PedalComponent::mouseDrag(const juce::MouseEvent& e)
 {
     auto* parameter = parameterFor(dragging);
 
-    if (parameter == nullptr || dragging.part == Part::stomp || dragging.part == Part::toggle)
+    if (parameter == nullptr || (dragging.part != Part::knob && dragging.part != Part::slider && dragging.part != Part::treadle))
         return;
 
     // Up raises the value (for the treadle: up = toe down). Shift for fine steps.
@@ -389,7 +441,8 @@ void PedalComponent::mouseUp(const juce::MouseEvent&)
         processor.looperCommand(LooperCommand::release);
     }
 
-    if (auto* parameter = parameterFor(dragging); parameter != nullptr && dragging.part != Part::stomp && dragging.part != Part::toggle)
+    if (auto* parameter = parameterFor(dragging);
+        parameter != nullptr && (dragging.part == Part::knob || dragging.part == Part::slider || dragging.part == Part::treadle))
         parameter->endChangeGesture();
 
     dragging = {};
