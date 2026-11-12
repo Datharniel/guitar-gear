@@ -60,6 +60,9 @@ private:
     void setShownPart(int part);
     void refreshControls();
 
+    /** The machine's body (metal, leopard inlay, screws, name plate, engraving): everything that never changes. */
+    void paintBody(juce::Graphics& g);
+
     PluginProcessor& processor;
     ui::LookAndFeel rackLook { ui::Theme::dark() }; // hardware: dark in both themes
     std::unique_ptr<Screen> screen;
@@ -71,7 +74,8 @@ private:
     ParameterKnob level;
     juce::Slider swing;
     std::unique_ptr<juce::AlertWindow> prompt;
-    juce::Image bodyCache;
+    juce::Image bodyCache; // paintBody() at the size and pixel scale it was last shown at
+    float bodyScale = 0.0f;
     int shownPart = DrumPattern::groove;
     int lastVersion = -1, lastStatus = -1;
     juce::String message;
