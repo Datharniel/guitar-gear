@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/GearLook.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -16,9 +18,11 @@ class PluginProcessor;
     - knobs: drag up or down (Shift for fine steps), double-click for the default;
       the value shows while you drag;
     - switches: click to flip; buttons of a choice (the A-D channels): click to pick;
-    - right-click a control: MIDI Learn for its parameter.
+    - right-click a control: MIDI Learn for its parameter;
+    - right-click the gear itself (not a control): what it looks like (GearLookMenu.h).
 */
-class HardwarePanel : public juce::Component
+class HardwarePanel : public juce::Component,
+                      public juce::TooltipClient
 {
 public:
     explicit HardwarePanel(PluginProcessor& processor);
@@ -32,6 +36,7 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseMove(const juce::MouseEvent& e) override;
     void paintOverChildren(juce::Graphics& g) override;
+    juce::String getTooltip() override;
 
 protected:
     struct Control
@@ -52,6 +57,15 @@ protected:
 
     /** Where the controls are now (computed from the current bounds). */
     virtual std::vector<Control> controls() const = 0;
+
+    /** A click that hit no control. Returns true when it did something. */
+    virtual bool backgroundClicked(const juce::MouseEvent&) { return false; }
+
+    /** The hint shown while the mouse rests where there is no control. */
+    virtual juce::String backgroundTooltip() const { return {}; }
+
+    /** The menu of an amp or cab slot's looks, at the mouse. */
+    void showLooksMenu(SlotKind kind, int slot);
 
     /** Values whose change needs a repaint; by default every control's parameter. */
     virtual std::vector<float> watchedValues() const;
@@ -89,6 +103,12 @@ public:
 private:
     std::vector<Control> controls() const override;
     std::vector<float> watchedValues() const override;
+    bool backgroundClicked(const juce::MouseEvent& e) override;
+    juce::String backgroundTooltip() const override;
+
+    /** How the selected slot's amp is drawn: 0 speakers for a head, or a combo's. */
+    GearLook look() const;
+    int speakers() const;
 };
 
 /** The speaker cab and, beside it, a small box with its controls: Cab on, high-pass, low-pass, level. */
@@ -105,6 +125,12 @@ public:
 private:
     std::vector<Control> controls() const override;
     std::vector<float> watchedValues() const override;
+    bool backgroundClicked(const juce::MouseEvent& e) override;
+    juce::String backgroundTooltip() const override;
+
+    /** The place of a 4x12 (smaller cabs stand inside it), and the selected slot's look. */
+    juce::Rectangle<float> cabRoom() const;
+    GearLook look() const;
 };
 
 } // namespace dsg

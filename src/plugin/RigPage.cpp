@@ -413,7 +413,7 @@ void CabSection::paint(juce::Graphics& g)
         clip.addRoundedRectangle(area, 12.0f);
         juce::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(clip);
-        ui::drawStage(g, area, (float) cabinet.getBottom() - 24.0f, 5);
+        ui::drawStage(g, area, (float) cabinet.getBottom() - 40.0f, 5);
     }
 
     // The IR's name above the control box.

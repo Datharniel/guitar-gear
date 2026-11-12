@@ -32,12 +32,15 @@ struct AmpHeadLook
     bool on = true;                    // valves glow, pilot lamp lit
     bool power = true;                 // the power switch (up = on)
     std::optional<juce::Point<float>> cableEnd; // where the input cable leaves the picture, along the floor (none: just below the head)
+    int speakers = 0;                  // 0: a head. Otherwise a combo: the amp and this many speakers in one box
+    int speakerInches = 12;            // the combo's speakers: 10 or 12
 };
 
 /** Where the controls of the amp head sit, for drawing and for the mouse. */
 struct AmpHeadParts
 {
     juce::Rectangle<float> body, grille, faceplate;
+    juce::Rectangle<float> cloth;      // combos: the speakers' grille cloth (a head has the valve grille instead)
     std::vector<juce::Point<float>> knobs;
     float knobRadius = 0.0f;
     std::vector<juce::Rectangle<float>> channels; // A..D buttons
@@ -45,16 +48,31 @@ struct AmpHeadParts
     float toggleSize = 0.0f;
 };
 
-AmpHeadParts ampHeadParts(juce::Rectangle<float> bounds, size_t knobCount);
+/** `speakers` 0: a head; otherwise a combo with that many speakers. */
+AmpHeadParts ampHeadParts(juce::Rectangle<float> bounds, size_t knobCount, int speakers = 0);
+
+/** The amp (a head, or a combo when look.speakers is not 0): a box with real depth, seen a little from above. */
 void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHeadLook& look);
+
+/** Width over height of the amp's bounds: a head, or a combo by its speakers. */
+float ampAspect(int speakers, int inches);
 
 struct CabLook
 {
-    juce::String title; // the IR's name, on the badge plate
+    juce::String title; // the IR's name (not drawn: the badge shows the size)
     bool on = true;
+    int speakers = 4;   // 1, 2 or 4
+    int inches = 12;    // 10 or 12
 };
 
 void drawSpeakerCab(juce::Graphics& g, juce::Rectangle<float> bounds, const CabLook& look);
+
+/** Width over height of a cab's bounds, and its height next to a 4x12 (1 = as tall). */
+float cabAspect(int speakers, int inches);
+float cabScale(int speakers, int inches);
+
+/** Where a cab of that size stands inside `room` (the place of a 4x12): on its floor, centred. */
+juce::Rectangle<float> cabBounds(juce::Rectangle<float> room, int speakers, int inches);
 
 /** Black tolex (vinyl with a pebbled grain), cached per size. */
 juce::Image tolexSurface(int width, int height, juce::uint32 seed);

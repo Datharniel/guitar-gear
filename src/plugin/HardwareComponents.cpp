@@ -1,7 +1,9 @@
 #include "plugin/HardwareComponents.h"
 
+#include "plugin/GearLookMenu.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
@@ -84,7 +86,10 @@ void HardwarePanel::mouseDown(const juce::MouseEvent& e)
     const int index = findControl(e.position);
 
     if (index < 0)
+    {
+        backgroundClicked(e);
         return;
+    }
 
     const auto control = controls()[(size_t) index];
     auto* parameter = parameterOf(control);
@@ -182,6 +187,34 @@ void HardwarePanel::mouseDoubleClick(const juce::MouseEvent& e)
     }
 }
 
+juce::String HardwarePanel::getTooltip()
+{
+    return findControl(getMouseXYRelative().toFloat()) < 0 ? backgroundTooltip() : juce::String();
+}
+
+void HardwarePanel::showLooksMenu(SlotKind kind, int slot)
+{
+    auto& rig = processor.getRig();
+    juce::PopupMenu menu;
+    menu.addSectionHeader(juce::String(kind == SlotKind::amp ? "This amp looks like" : "This cab looks like")
+                          + (canChooseGearLook(rig, kind, slot) ? "" : "  (load a file into the slot first)"));
+    constexpr int firstId = 100;
+    const int count = addGearLookItems(menu, rig, kind, slot, firstId);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(),
+                       [safe = juce::Component::SafePointer<HardwarePanel>(this), kind, slot, count](int result)
+                       {
+                           if (safe == nullptr || result < firstId || result >= firstId + count)
+                               return;
+
+                           chooseGearLook(safe->processor.getRig(), kind, slot, result - firstId);
+                           safe->refresh();
+
+                           if (auto* parent = safe->getParentComponent())
+                               parent->repaint();
+                       });
+}
+
 void HardwarePanel::paintOverChildren(juce::Graphics& g)
 {
     if (bubble.isEmpty())
@@ -216,16 +249,30 @@ AmpHeadComponent::AmpHeadComponent(PluginProcessor& processorToUse)
     refresh();
 }
 
+GearLook AmpHeadComponent::look() const
+{
+    return processor.getRig().getSlotLook(SlotKind::amp, indexOf(params::id::ampSlot));
+}
+
+int AmpHeadComponent::speakers() const
+{
+    const auto current = look();
+    return current.combo ? current.speakerCount() : 0;
+}
+
 juce::Rectangle<float> AmpHeadComponent::headArea() const
 {
-    const auto b = getLocalBounds().toFloat().withTrimmedLeft(34.0f).withTrimmedRight(44.0f).withTrimmedTop(6.0f).withTrimmedBottom(34.0f);
-    const float width = std::min(b.getWidth(), b.getHeight() * 2.4f);
-    return b.withSizeKeepingCentre(width, width / 2.4f);
+    // Standing on the stage's floor, as wide as fits: a head is wide and low, a combo taller.
+    const auto b = getLocalBounds().toFloat().withTrimmedLeft(34.0f).withTrimmedRight(44.0f).withTrimmedTop(6.0f).withTrimmedBottom(12.0f);
+    const float aspect = ui::ampAspect(speakers(), look().speakerInches());
+    const float width = std::min(b.getWidth(), b.getHeight() * aspect);
+    const float height = width / aspect;
+    return { b.getCentreX() - width * 0.5f, b.getBottom() - height, width, height };
 }
 
 std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
 {
-    const auto parts = ui::ampHeadParts(headArea(), std::size(ampKnobIds));
+    const auto parts = ui::ampHeadParts(headArea(), std::size(ampKnobIds), speakers());
     std::vector<Control> result;
 
     for (size_t i = 0; i < parts.knobs.size(); ++i)
@@ -239,6 +286,20 @@ std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
     return result;
 }
 
+bool AmpHeadComponent::backgroundClicked(const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || ! headArea().contains(e.position))
+        return false;
+
+    showLooksMenu(SlotKind::amp, indexOf(params::id::ampSlot));
+    return true;
+}
+
+juce::String AmpHeadComponent::backgroundTooltip() const
+{
+    return headArea().contains(getMouseXYRelative().toFloat()) ? "Right-click the amp: a head or a combo (how it is drawn; the sound is the capture's)" : juce::String();
+}
+
 std::vector<float> AmpHeadComponent::watchedValues() const
 {
     auto values = HardwarePanel::watchedValues();
@@ -246,6 +307,7 @@ std::vector<float> AmpHeadComponent::watchedValues() const
     for (int i = 0; i < 4; ++i)
         values.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded ? 1.0f : 0.0f);
 
+    values.push_back((float) (speakers() * 100 + look().speakerInches())); // the box it is drawn as
     return values;
 }
 
@@ -257,6 +319,8 @@ void AmpHeadComponent::paint(juce::Graphics& g)
         look.knobs.push_back({ ampKnobNames[i], valueOf(ampKnobIds[i]) });
 
     look.channel = indexOf(params::id::ampSlot);
+    look.speakers = speakers();
+    look.speakerInches = this->look().speakerInches();
 
     for (int i = 0; i < 4; ++i)
         look.channelLoaded.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded);
@@ -276,19 +340,44 @@ CabComponent::CabComponent(PluginProcessor& processorToUse)
     refresh();
 }
 
-juce::Rectangle<float> CabComponent::cabArea() const
+GearLook CabComponent::look() const
+{
+    return processor.getRig().getSlotLook(SlotKind::cab, indexOf(params::id::cabSlot));
+}
+
+juce::Rectangle<float> CabComponent::cabRoom() const
 {
     const auto b = getLocalBounds().toFloat().withTrimmedTop(6.0f).withTrimmedBottom(20.0f);
     const float height = std::min(b.getHeight(), b.getWidth() * 0.5f);
     return b.withTrimmedLeft(30.0f).withWidth(height * 1.04f).withSizeKeepingCentre(height * 1.04f, height);
 }
 
+juce::Rectangle<float> CabComponent::cabArea() const
+{
+    const auto current = look();
+    return ui::cabBounds(cabRoom(), current.speakerCount(), current.speakerInches());
+}
+
 juce::Rectangle<float> CabComponent::plateArea() const
 {
-    const auto cab = cabArea();
+    const auto cab = cabRoom(); // the control box stays where it is, whatever the cab's size
     const float x = cab.getRight() + 70.0f;
     const float width = std::min(360.0f, (float) getWidth() - x - 40.0f);
     return { x, cab.getBottom() - cab.getHeight() * 0.06f - 210.0f, width, 210.0f };
+}
+
+bool CabComponent::backgroundClicked(const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || ! cabArea().contains(e.position))
+        return false;
+
+    showLooksMenu(SlotKind::cab, indexOf(params::id::cabSlot));
+    return true;
+}
+
+juce::String CabComponent::backgroundTooltip() const
+{
+    return cabArea().contains(getMouseXYRelative().toFloat()) ? "Right-click the cab: its speakers (how it is drawn; the sound is the impulse response's)" : juce::String();
 }
 
 std::vector<HardwarePanel::Control> CabComponent::controls() const
@@ -310,6 +399,7 @@ std::vector<float> CabComponent::watchedValues() const
 {
     auto values = HardwarePanel::watchedValues();
     values.push_back((float) indexOf(params::id::cabSlot));
+    values.push_back((float) (look().speakerCount() * 100 + look().speakerInches())); // the box it is drawn as
     return values;
 }
 
@@ -343,7 +433,7 @@ void CabComponent::paint(juce::Graphics& g)
         g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-0.8f, -1.6f));
     }
 
-    ui::drawSpeakerCab(g, cab, { {}, on });
+    ui::drawSpeakerCab(g, cab, { {}, on, look().speakerCount(), look().speakerInches() });
 
     ui::drawRoseGoldPlate(g, plate, 47);
 

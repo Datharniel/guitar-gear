@@ -152,6 +152,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
     src/plugin/ChainStrip.cpp
+    src/plugin/GearLookMenu.cpp
     src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
     src/plugin/DrumsPage.cpp
