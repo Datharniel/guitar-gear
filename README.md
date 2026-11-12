@@ -117,7 +117,7 @@ Your presets on the left. MIDI on the right: the settings, the learned mappings 
 - Your patterns are shared by the app and every plugin instance (`DrumPatterns.json` in the support folder). The pattern playing, edited or not, is saved with the REAPER project and the app.
 - **Kit:** the strip between *Fill bar* and *Save*. Click it to choose:
   - **Purrcussion (synthesized):** no samples; it sounds like a drum machine.
-  - **A recorded kit** from the `DrumKits` folder (see below). It loads in the background (the strip shows how far); the synthesized kit plays until it is ready. Drums the kit has no recordings of (some kits have no china) stay synthesized. Each hit picks one of the kit's recordings by how hard it is played, never the same one twice in a row.
+  - **A recorded kit** from the `DrumKits` folder (see below). It loads in the background in a few seconds (the strip shows how far); the synthesized kit plays until it is ready. Drums the kit has no recordings of (some kits have no china) stay synthesized. Each hit picks one of the kit's recordings by how hard it is played, never the same one twice in a row. Kits with two kick drums play fast kicks (double bass) on both, as with a double pedal.
   - The strip shows the kit's name, author, licence and how much memory it uses. Your choice is remembered for new instances; a REAPER project keeps its own.
 - **Recorded kits:** free kits from [DrumGizmo.org](https://drumgizmo.org/wiki/doku.php?id=kits), licensed CC BY 4.0 (free for any use, including released music, with the credit *Drum samples provided by DrumGizmo.org*). The CrocellKit and the MuldjordKit are metal and rock kits.
   1. Download a kit's zip from its page.

@@ -24,8 +24,10 @@
 // --drums "Rock Beat" [--bars 8] [--tempo 120] renders the drum machine alone (no --in): the
 // pattern by name, with its fill on every fourth bar; --drums all renders every factory pattern
 // into the folder given by --out; --drums kit plays every piece of the kit once, loud then soft.
+// --kit CrocellKit plays a recorded kit from DrumKits in the support folder (prints how long it took to load and its size).
 
 #include "dsp/drums/DrumMachine.h"
+#include "engine/DrumKitLibrary.h"
 #include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
 #include "dsp/Biquad.h"
@@ -55,6 +57,7 @@ struct Options
     int loops = 1;
     bool simpleCab = false;
     juce::String drums; // a pattern name, "all" or "kit"
+    juce::String kit;   // a recorded kit's folder in DrumKits
     int bars = 8;
     double tempo = 120.0;
 };
@@ -107,6 +110,7 @@ std::optional<Options> parse(const juce::StringArray& args)
         else if (key == "--rate") o.rate = value.getDoubleValue();
         else if (key == "--tail") o.tailSeconds = value.getDoubleValue();
         else if (key == "--drums") o.drums = value;
+        else if (key == "--kit") o.kit = value;
         else if (key == "--bars") o.bars = juce::jlimit(1, 256, value.getIntValue());
         else if (key == "--tempo") o.tempo = juce::jlimit(40.0, 300.0, value.getDoubleValue());
         else if (key == "--pedal")
@@ -191,11 +195,47 @@ int renderDrums(const Options& options)
 {
     const double rate = options.rate > 0.0 ? options.rate : 48000.0;
     constexpr int block = 128;
+    std::shared_ptr<const dsg::SampledDrumKit> sampled;
+
+    if (options.kit.isNotEmpty())
+    {
+        const auto kits = dsg::scanDrumKits(dsg::drumKitsFolder());
+        const auto entry = std::find_if(kits.begin(), kits.end(), [&](const auto& k) { return k.folderName == options.kit; });
+
+        if (entry == kits.end())
+        {
+            std::cerr << "No kit \"" << options.kit << "\" in " << dsg::drumKitsFolder().getFullPathName() << std::endl;
+            return 1;
+        }
+
+        const auto start = std::chrono::steady_clock::now();
+        juce::String error;
+        sampled = dsg::loadDrumGizmoKit(*entry, {}, error);
+
+        if (sampled == nullptr)
+        {
+            std::cerr << "Could not load the kit: " << error << std::endl;
+            return 1;
+        }
+
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "Kit: " << sampled->name << " (" << entry->kitFile.getFileName() << ") loaded in " << seconds << " s, "
+                  << (double) sampled->memoryBytes() / (1024.0 * 1024.0) << " MB" << std::endl;
+
+        for (int v = 0; v < dsg::numDrumVoices; ++v)
+        {
+            const auto& piece = sampled->pieces[(size_t) v];
+            std::cout << "  " << dsg::drumVoiceNames()[v] << ": " << (piece.present() ? piece.instrument : juce::String("(synthesized)")) << ", "
+                      << piece.hits.size() << " hits" << (piece.otherHits.empty() ? juce::String() : " + " + juce::String((int) piece.otherHits.size()) + " on the second kick")
+                      << std::endl;
+        }
+    }
 
     const auto render = [&](const dsg::NamedDrumPattern* named, const juce::File& output)
     {
         dsg::DrumMachine machine;
         machine.prepare(rate);
+        machine.setSampledKit(sampled.get());
         dsg::Metronome::Transport transport;
         transport.bpm = options.tempo;
         int total = 0;

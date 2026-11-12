@@ -199,8 +199,19 @@ public:
         {
             const auto& kit = *status.kit;
             main = kit.name;
-            credit = (kit.author.isNotEmpty() ? "by " + kit.author : juce::String()) + (kit.licence.isNotEmpty() ? "   " + kit.licence : juce::String())
-                   + "   " + juce::String((double) kit.memoryBytes() / (1024.0 * 1024.0), 0) + " MB";
+            juce::StringArray parts;
+
+            if (kit.author.isNotEmpty())
+                parts.add("by " + kit.author);
+
+            if (kit.licence.isNotEmpty())
+                parts.add(kit.licence);
+
+            if (kit.website.containsIgnoreCase("drumgizmo"))
+                parts.add("samples from DrumGizmo.org");
+
+            parts.add(juce::String((double) kit.memoryBytes() / (1024.0 * 1024.0), 0) + " MB");
+            credit = parts.joinIntoString("   ");
         }
 
         g.setFont(ui::font(14.0f, ui::Weight::bold, 0.02f));

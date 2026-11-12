@@ -34,8 +34,9 @@ struct SampledDrumKit
 
     struct Piece
     {
-        std::vector<Hit> hits; // sorted from the softest to the hardest
-        juce::String instrument; // the kit's own name for it
+        std::vector<Hit> hits;      // sorted from the softest to the hardest
+        std::vector<Hit> otherHits; // a second drum for fast hits (the other kick of a double pedal), or none
+        juce::String instrument;    // the kit's own name for it
         bool present() const noexcept { return ! hits.empty(); }
     };
 
@@ -51,8 +52,13 @@ struct SampledDrumKit
         std::size_t total = 0;
 
         for (const auto& piece : pieces)
+        {
             for (const auto& hit : piece.hits)
                 total += hit.frames.size() * sizeof(std::int16_t);
+
+            for (const auto& hit : piece.otherHits)
+                total += hit.frames.size() * sizeof(std::int16_t);
+        }
 
         return total;
     }

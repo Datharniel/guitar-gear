@@ -14,6 +14,7 @@
 //       design-sheet-dark.png and design-sheet-light.png.
 
 #include "plugin/Parameters.h"
+#include "engine/DrumKitLibrary.h"
 #include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
@@ -130,6 +131,18 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     // The drums page: playing, 1.2 bars in (the playhead and the beat on the screen show).
     if (page.startsWith("drums"))
     {
+        // The first recorded kit in DrumKits, if there is one (not made the default for new instances).
+        if (const auto kits = dsg::scanDrumKits(dsg::drumKitsFolder()); ! kits.empty())
+        {
+            processor.setDrumKit(kits.front().folderName, false);
+
+            for (int i = 0; i < 3000 && processor.getDrumKitStatus().loading; ++i)
+            {
+                juce::Thread::sleep(10);
+                processor.updateFromEngine();
+            }
+        }
+
         processor.getParameters().getParameter(dsg::params::id::drumsOn)->setValueNotifyingHost(1.0f);
         processor.getParameters().getParameter(dsg::params::id::tempoFollowsHost)->setValueNotifyingHost(0.0f);
         juce::AudioBuffer<float> audio(2, 128);

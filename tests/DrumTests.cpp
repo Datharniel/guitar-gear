@@ -460,15 +460,19 @@ TEST_CASE("Recorded kits: a DrumGizmo kit is found, mixed to stereo and sorted b
     REQUIRE(kit->pieces[(size_t) DrumVoice::snare].hits.size() == 1);
     REQUIRE_FALSE(kit->pieces[(size_t) DrumVoice::china].present()); // not in the kit: stays synthesized
 
-    // The loudest kick or snare hit peaks at 0.8; the trigger click (1.0 at frame 10) is not in the mix.
-    float peak = 0.0f;
+    // Every kit is levelled by its hardest snare hit: 0.12 RMS over its first 150 ms (7200 frames at 48 kHz).
+    const auto& snare = kit->pieces[(size_t) DrumVoice::snare].hits.front();
+    double sum = 0.0;
+
+    for (int i = 0; i < std::min(snare.length, 7200); ++i)
+        sum += 0.5 * ((double) snare.left(i) * snare.left(i) + (double) snare.right(i) * snare.right(i));
+
+    REQUIRE(std::sqrt(sum / std::min(snare.length, 7200)) == Catch::Approx(0.12).margin(0.002));
+
+    // The kick's close mic carries the tone; the trigger click (1.0 at frame 10) is not in the mix.
     const auto& loudest = kick.hits[2];
-
-    for (int i = 0; i < loudest.length; ++i)
-        peak = std::max({ peak, std::abs(loudest.left(i)), std::abs(loudest.right(i)) });
-
-    REQUIRE(peak == Catch::Approx(0.8f).margin(0.01f));
-    REQUIRE(std::abs(loudest.left(10)) < 0.3f); // the tone alone is about 0.14 there; with the trigger it would be over 0.5
+    const float toneAt10 = std::abs(loudest.left(12)); // a frame later, the tone alone
+    REQUIRE(std::abs(loudest.left(10)) < toneAt10 * 1.5f + 0.05f);
 
     // The end of each hit is trimmed (the files are 4800 frames, the tone dies away long before).
     REQUIRE(loudest.length < 4800);

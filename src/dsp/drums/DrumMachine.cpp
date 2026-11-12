@@ -9,7 +9,7 @@ namespace dsg
 namespace
 {
 constexpr float outputScale = 0.35f;  // the synthesized kit: the busiest patterns at Level 0 dB peak around -1 dBFS
-constexpr float sampledScale = 0.7f;  // a recorded kit (its loudest kick or snare at 0.8): about as loud
+constexpr float sampledScale = 0.82f; // a recorded kit (DrumKitLibrary levels them): the busiest patterns at Level 0 dB peak around -1 dBFS
 } // namespace
 
 float DrumMachine::velocityOf(DrumHit hit) noexcept
@@ -71,7 +71,7 @@ float DrumMachine::humanise() noexcept
 void DrumMachine::play(DrumVoice voice, float velocity) noexcept
 {
     if (sampler.hasPiece(voice))
-        sampler.trigger(voice, velocity);
+        sampler.trigger(voice, velocity, sampleCount);
     else
         kit.trigger(voice, velocity);
 }

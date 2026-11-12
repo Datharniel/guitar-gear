@@ -39,6 +39,7 @@ bool DrumSampler::setKit(const SampledDrumKit* newKit) noexcept
 
     kit = newKit;
     lastHit.fill(-1);
+    lastOtherKick = -1;
     return true;
 }
 
@@ -96,14 +97,30 @@ void DrumSampler::fadeOut(Voice& voice, float seconds) noexcept
     voice.fadeStep = 1.0f / std::max(1.0f, seconds * (float) sampleRate);
 }
 
-void DrumSampler::trigger(DrumVoice which, float velocity) noexcept
+void DrumSampler::trigger(DrumVoice which, float velocity, std::int64_t now) noexcept
 {
     if (! hasPiece(which))
         return;
 
     const auto& piece = kit->pieces[(size_t) which];
-    const int index = chooseHit((int) piece.hits.size(), velocity, nextRandom(), lastHit[(size_t) which]);
-    lastHit[(size_t) which] = index;
+    const auto* hits = &piece.hits;
+    int* last = &lastHit[(size_t) which];
+
+    if (which == DrumVoice::kick && ! piece.otherHits.empty())
+    {
+        const bool fast = now - lastKickTime < (std::int64_t) (0.25 * sampleRate);
+        kickSide = fast ? 1 - kickSide : 0;
+        lastKickTime = now;
+
+        if (kickSide == 1)
+        {
+            hits = &piece.otherHits;
+            last = &lastOtherKick;
+        }
+    }
+
+    const int index = chooseHit((int) hits->size(), velocity, nextRandom(), *last);
+    *last = index;
 
     if (which == DrumVoice::closedHat)
         for (auto& voice : voices)
@@ -147,7 +164,7 @@ void DrumSampler::trigger(DrumVoice which, float velocity) noexcept
         return;
 
     target->kit = kit;
-    target->hit = &piece.hits[(size_t) index];
+    target->hit = &(*hits)[(size_t) index];
     target->piece = which;
     target->position = 0.0;
     // The recording already carries how hard it was hit; a slight gain keeps the steps between velocities smooth.

@@ -39,8 +39,11 @@ public:
     /** True when the current kit has recordings of this drum. */
     bool hasPiece(DrumVoice voice) const noexcept { return kit != nullptr && kit->pieces[(size_t) voice].present(); }
 
-    /** Audio thread: a hit now. Does nothing if the kit has no such drum. */
-    void trigger(DrumVoice voice, float velocity) noexcept;
+    /**
+        Audio thread: a hit now (`now` counts samples). Does nothing if the kit has no such drum.
+        With two kicks (a double pedal), fast kicks (under 0.25 s apart) alternate feet; a kick on its own is the main one.
+    */
+    void trigger(DrumVoice voice, float velocity, std::int64_t now) noexcept;
 
     /** Adds one sample of every hit sounding. */
     void renderSample(float& left, float& right) noexcept;
@@ -72,6 +75,8 @@ private:
     std::array<const SampledDrumKit*, 4> retiring {};
     std::array<Voice, maxVoices> voices;
     std::array<int, numDrumVoices> lastHit {};
+    int lastOtherKick = -1, kickSide = 0;
+    std::int64_t lastKickTime = -1000000;
     int activeVoices = 0;
     std::uint32_t counter = 0, random = 0x6d2b79f5u;
 };

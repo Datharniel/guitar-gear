@@ -58,7 +58,68 @@ struct HitSource
 };
 
 constexpr float silenceDb = -80.0f; // the end of a hit is trimmed where it stays below this (relative to its peak)
-constexpr float loudestHitPeak = 0.8f; // the kit is scaled so its loudest kick or snare peaks here
+/**
+    Older kits (CrocellKit, MuldjordKit) have no metadata block: the credits come from the drumkit's
+    description attribute and the README next to it ("Sampled by: ...", the licence sentence).
+*/
+void fillCredits(SampledDrumKit& kit, const juce::XmlElement& kitXml, const juce::File& folder)
+{
+    if (kit.description.isEmpty())
+        kit.description = kitXml.getStringAttribute("description");
+
+    juce::String readme;
+
+    for (const auto& file : folder.findChildFiles(juce::File::findFiles, false))
+    {
+        const auto name = file.getFileName().toLowerCase();
+
+        if ((name.startsWith("readme") || name.startsWith("license") || name.startsWith("licence")) && file.getSize() < 200000)
+            readme << file.loadFileAsString() << "\n";
+    }
+
+    if (kit.licence.isEmpty())
+    {
+        const auto text = (readme + " " + kit.description).toLowerCase();
+
+        if (text.contains("attribution 4.0") && ! text.contains("sharealike 4.0"))
+            kit.licence = "CC BY 4.0";
+        else if (text.contains("attribution-sharealike 4.0") || text.contains("sharealike 4.0"))
+            kit.licence = "CC BY-SA 4.0";
+        else if (text.contains("attribution-sharealike 3.0"))
+            kit.licence = "CC BY-SA 3.0";
+    }
+
+    if (kit.author.isEmpty())
+    {
+        for (const auto* key : { "sampled by:", "author:", "created by" })
+        {
+            for (const auto& line : juce::StringArray::fromLines(readme + "\n" + kit.description))
+            {
+                const auto at = line.toLowerCase().indexOf(key);
+
+                if (at >= 0)
+                {
+                    auto who = line.substring(at + (int) std::strlen(key)).trim();
+                    who = who.upToFirstOccurrenceOf(" for ", false, true).upToFirstOccurrenceOf(".", false, false).trim();
+
+                    if (who.isNotEmpty() && who.length() < 60)
+                    {
+                        kit.author = who;
+                        break;
+                    }
+                }
+            }
+
+            if (kit.author.isNotEmpty())
+                break;
+        }
+    }
+
+    if (kit.website.isEmpty() && (readme + kit.description).containsIgnoreCase("drumgizmo"))
+        kit.website = "DrumGizmo.org";
+}
+
+constexpr float referenceRms = 0.12f; // the hardest snare hit's energy over its first 150 ms, in every kit
 } // namespace
 
 juce::File drumKitsFolder()
@@ -69,8 +130,9 @@ juce::File drumKitsFolder()
 MicMix micMixFor(const juce::String& channelName, juce::StringRef)
 {
     const auto name = channelName.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
-    const bool leftSide = name.endsWith("l") || name.endsWith("left");
-    const bool rightSide = name.endsWith("r") || name.endsWith("right");
+    const bool centre = name.contains("center") || name.contains("centre") || name.endsWith("mid") || name.endsWith("c");
+    const bool leftSide = ! centre && (name.endsWith("l") || name.endsWith("left"));
+    const bool rightSide = ! centre && (name.endsWith("r") || name.endsWith("right"));
     const auto pair = [leftSide, rightSide](float gain) -> MicMix
     {
         if (leftSide)
@@ -91,30 +153,24 @@ MicMix micMixFor(const juce::String& channelName, juce::StringRef)
     if (name.startsWith("oh") || name.contains("overhead"))
         return pair(0.8f);
 
+    const auto closeMic = [](float level) { return MicMix { level, level, true }; };
+
     if (name.contains("hihat") || name.startsWith("hh") || name.contains("hat"))
-        return { 0.55f, 0.3f };
+        return closeMic(0.45f);
 
     if (name.contains("ride"))
-        return { 0.25f, 0.6f };
+        return closeMic(0.45f);
 
     if (name.contains("snare") || name.startsWith("sn"))
-        return name.contains("bot") ? MicMix { 0.3f, 0.3f } : MicMix { 0.7f, 0.7f };
+        return closeMic(name.contains("bot") ? 0.3f : 0.7f);
 
     if (name.contains("kick") || name.contains("kdrum") || name.startsWith("bd") || name.startsWith("kd"))
-        return { 0.6f, 0.6f };
+        return closeMic(0.6f);
 
     if (name.contains("tom"))
-    {
-        if (name.contains("1"))
-            return { 0.65f, 0.4f };
+        return closeMic(0.55f);
 
-        if (name.contains("2"))
-            return { 0.5f, 0.55f };
-
-        return { 0.35f, 0.7f }; // tom 3, 4, floor
-    }
-
-    return { 0.4f, 0.4f };
+    return closeMic(0.4f);
 }
 
 std::vector<DrumKitEntry> scanDrumKits(const juce::File& folder)
@@ -128,28 +184,49 @@ std::vector<DrumKitEntry> scanDrumKits(const juce::File& folder)
 
         DrumKitEntry entry;
         entry.folderName = kitFolder.getFileName();
+        juce::Array<juce::File> kitFiles, mapFiles;
 
         // The drumkit and MIDI map XMLs sit in the kit's folder or one level down (as the zips unpack).
         for (const auto& xmlFile : kitFolder.findChildFiles(juce::File::findFiles, true, "*.xml"))
         {
-            if (xmlFile.getRelativePathFrom(kitFolder).containsChar(juce::File::getSeparatorChar())
-                && xmlFile.getParentDirectory().getParentDirectory() != kitFolder)
-                continue; // deeper than one level: instrument files
+            if (xmlFile.getParentDirectory() != kitFolder && xmlFile.getParentDirectory().getParentDirectory() != kitFolder)
+                continue; // deeper: instrument files
 
             // Only the root tag is needed: read the start of the file.
-            const auto head = xmlFile.loadFileAsString().substring(0, 400);
+            juce::FileInputStream in(xmlFile);
+            juce::MemoryBlock start;
 
-            if (head.contains("<drumkit") && entry.kitFile == juce::File())
-            {
-                entry.kitFile = xmlFile;
+            if (in.openedOk())
+                in.readIntoMemoryBlock(start, 400);
 
-                if (const auto xml = readXml(xmlFile))
-                    entry.title = metadata(*xml, "title").isNotEmpty() ? metadata(*xml, "title") : xml->getStringAttribute("name");
-            }
-            else if (head.contains("<midimap") && entry.midimapFile == juce::File())
-            {
-                entry.midimapFile = xmlFile;
-            }
+            const auto head = start.toString();
+
+            if (head.contains("<drumkit"))
+                kitFiles.add(xmlFile);
+            else if (head.contains("<midimap"))
+                mapFiles.add(xmlFile);
+        }
+
+        // Several versions of one kit (CrocellKit: tiny, small, default, full): the fullest one.
+        const auto rank = [](const juce::File& f)
+        {
+            const auto name = f.getFileNameWithoutExtension().toLowerCase();
+            return name.endsWith("full") ? 0 : name.endsWith("default") ? 1 : name.endsWith("small") || name.endsWith("tiny") ? 3 : 2;
+        };
+
+        std::sort(kitFiles.begin(), kitFiles.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
+
+        if (! kitFiles.isEmpty())
+        {
+            entry.kitFile = kitFiles.getFirst();
+            const auto suffix = entry.kitFile.getFileNameWithoutExtension().fromLastOccurrenceOf("_", false, false).toLowerCase();
+
+            for (const auto& map : mapFiles)
+                if (entry.midimapFile == juce::File() || map.getFileNameWithoutExtension().toLowerCase().endsWith("_" + suffix))
+                    entry.midimapFile = map;
+
+            if (const auto xml = readXml(entry.kitFile))
+                entry.title = metadata(*xml, "title").isNotEmpty() ? metadata(*xml, "title") : xml->getStringAttribute("name");
         }
 
         if (entry.kitFile != juce::File() && entry.midimapFile != juce::File())
@@ -183,6 +260,7 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
     kit->licence = metadata(*kitXml, "license");
     kit->website = metadata(*kitXml, "website");
     kit->description = metadata(*kitXml, "description");
+    fillCredits(*kit, *kitXml, entry.kitFile.getParentDirectory());
 
     // Note -> instrument name, then instrument name -> its XML and channel map.
     std::map<int, juce::String> noteToInstrument;
@@ -198,26 +276,10 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
         return nullptr;
     }
 
-    // Which instrument plays each of our drums, and its hits.
-    std::array<std::vector<HitSource>, numDrumVoices> sources;
-    int totalHits = 0;
-
-    for (int v = 0; v < numDrumVoices; ++v)
+    // An instrument's hits (sorted soft to hard), each with the microphones that make it.
+    const auto collect = [&](const juce::String& instrumentName)
     {
-        juce::String instrumentName;
-
-        for (const int note : notesFor()[(size_t) v])
-        {
-            if (const auto found = noteToInstrument.find(note); found != noteToInstrument.end())
-            {
-                instrumentName = found->second;
-                break;
-            }
-        }
-
-        if (instrumentName.isEmpty())
-            continue; // the kit has no such drum: the synthesized one plays it
-
+        std::vector<HitSource> hits;
         const juce::XmlElement* instrument = nullptr;
 
         for (const auto* candidate : instruments->getChildWithTagNameIterator("instrument"))
@@ -225,7 +287,7 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
                 instrument = candidate;
 
         if (instrument == nullptr)
-            continue;
+            return hits;
 
         // Instrument channel -> kit channel (its name says where the microphone is).
         std::map<juce::String, juce::String> channelMap;
@@ -237,9 +299,7 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
         const auto instrumentXml = readXml(instrumentFile);
 
         if (instrumentXml == nullptr)
-            continue;
-
-        kit->pieces[(size_t) v].instrument = instrumentName;
+            return hits;
 
         if (const auto* samples = instrumentXml->getChildByName("samples"))
         {
@@ -262,12 +322,37 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
                 }
 
                 if (! hit.channels.empty())
-                    sources[(size_t) v].push_back(std::move(hit));
+                    hits.push_back(std::move(hit));
             }
         }
 
-        std::sort(sources[(size_t) v].begin(), sources[(size_t) v].end(), [](const auto& a, const auto& b) { return a.power < b.power; });
-        totalHits += (int) sources[(size_t) v].size();
+        std::sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.power < b.power; });
+        return hits;
+    };
+
+    // Which instrument plays each of our drums. A second kick (a double pedal: notes 35 and 36 on
+    // two drums) is kept too, for fast kicks.
+    std::array<std::array<std::vector<HitSource>, 2>, numDrumVoices> sources;
+    int totalHits = 0;
+
+    for (int v = 0; v < numDrumVoices; ++v)
+    {
+        juce::StringArray names;
+
+        for (const int note : notesFor()[(size_t) v])
+            if (const auto found = noteToInstrument.find(note); found != noteToInstrument.end())
+                names.addIfNotAlreadyThere(found->second);
+
+        if (names.isEmpty())
+            continue; // the kit has no such drum: the synthesized one plays it
+
+        kit->pieces[(size_t) v].instrument = names[0];
+        sources[(size_t) v][0] = collect(names[0]);
+
+        if ((DrumVoice) v == DrumVoice::kick && names.size() > 1)
+            sources[(size_t) v][1] = collect(names[1]);
+
+        totalHits += (int) (sources[(size_t) v][0].size() + sources[(size_t) v][1].size());
     }
 
     if (totalHits == 0)
@@ -282,11 +367,12 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
     int done = 0;
     bool rateKnown = false;
 
-    for (int v = 0; v < numDrumVoices; ++v)
+    for (int n = 0; n < numDrumVoices * 2; ++n)
     {
+        const int v = n / 2, side = n % 2; // each drum, then its second kick if any
         auto& piece = kit->pieces[(size_t) v];
 
-        for (const auto& source : sources[(size_t) v])
+        for (const auto& source : sources[(size_t) v][(size_t) side])
         {
             if (progress && ! progress((float) done++ / (float) totalHits))
             {
@@ -297,49 +383,74 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
             juce::AudioBuffer<float> stereo;
             std::map<juce::String, juce::AudioBuffer<float>> files; // each file read once per hit
 
-            for (const auto& channel : source.channels)
+            // Two passes: overheads and room first (they say where the drum is), then the close mics there.
+            for (const bool closePass : { false, true })
             {
-                const auto key = channel.file.getFullPathName();
+                float pan = 0.0f; // -1 left .. +1 right
 
-                if (files.count(key) == 0)
+                // Kick and snare stay in the middle, as in any mix; the rest sit where the kit has them.
+                const bool centred = (DrumVoice) v == DrumVoice::kick || (DrumVoice) v == DrumVoice::snare;
+
+                if (closePass && ! centred && stereo.getNumSamples() > 0)
                 {
-                    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(channel.file));
-
-                    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0))
-                    {
-                        error = "Could not read " + channel.file.getFileName();
-                        return nullptr;
-                    }
-
-                    if (! rateKnown)
-                    {
-                        kit->sampleRate = reader->sampleRate;
-                        rateKnown = true;
-                    }
-
-                    juce::AudioBuffer<float> audio((int) reader->numChannels, (int) reader->lengthInSamples);
-                    reader->read(&audio, 0, audio.getNumSamples(), 0, true, true);
-                    files[key] = std::move(audio);
+                    const float l = stereo.getRMSLevel(0, 0, stereo.getNumSamples());
+                    const float r = stereo.getRMSLevel(1, 0, stereo.getNumSamples());
+                    pan = l + r > 0.0f ? (r - l) / (r + l) : 0.0f;
                 }
 
-                const auto& audio = files[key];
+                const double angle = (pan + 1.0) * juce::MathConstants<double>::pi * 0.25;
+                const float closeLeft = (float) (std::cos(angle) * juce::MathConstants<double>::sqrt2);
+                const float closeRight = (float) (std::sin(angle) * juce::MathConstants<double>::sqrt2);
 
-                if (channel.fileChannel >= audio.getNumChannels())
-                    continue;
-
-                if (stereo.getNumSamples() < audio.getNumSamples())
+                for (const auto& channel : source.channels)
                 {
-                    juce::AudioBuffer<float> longer(2, audio.getNumSamples());
-                    longer.clear();
+                    if (channel.mix.close != closePass)
+                        continue;
 
-                    for (int c = 0; c < stereo.getNumChannels(); ++c)
-                        longer.copyFrom(c, 0, stereo, c, 0, stereo.getNumSamples());
+                    const auto key = channel.file.getFullPathName();
 
-                    stereo = std::move(longer);
+                    if (files.count(key) == 0)
+                    {
+                        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(channel.file));
+
+                        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0))
+                        {
+                            error = "Could not read " + channel.file.getFileName();
+                            return nullptr;
+                        }
+
+                        if (! rateKnown)
+                        {
+                            kit->sampleRate = reader->sampleRate;
+                            rateKnown = true;
+                        }
+
+                        juce::AudioBuffer<float> audio((int) reader->numChannels, (int) reader->lengthInSamples);
+                        reader->read(&audio, 0, audio.getNumSamples(), 0, true, true);
+                        files[key] = std::move(audio);
+                    }
+
+                    const auto& audio = files[key];
+
+                    if (channel.fileChannel >= audio.getNumChannels())
+                        continue;
+
+                    if (stereo.getNumSamples() < audio.getNumSamples())
+                    {
+                        juce::AudioBuffer<float> longer(2, audio.getNumSamples());
+                        longer.clear();
+
+                        for (int c = 0; c < stereo.getNumChannels(); ++c)
+                            longer.copyFrom(c, 0, stereo, c, 0, stereo.getNumSamples());
+
+                        stereo = std::move(longer);
+                    }
+
+                    const float gainLeft = closePass ? channel.mix.left * closeLeft : channel.mix.left;
+                    const float gainRight = closePass ? channel.mix.right * closeRight : channel.mix.right;
+                    stereo.addFrom(0, 0, audio, channel.fileChannel, 0, audio.getNumSamples(), gainLeft);
+                    stereo.addFrom(1, 0, audio, channel.fileChannel, 0, audio.getNumSamples(), gainRight);
                 }
-
-                stereo.addFrom(0, 0, audio, channel.fileChannel, 0, audio.getNumSamples(), channel.mix.left);
-                stereo.addFrom(1, 0, audio, channel.fileChannel, 0, audio.getNumSamples(), channel.mix.right);
             }
 
             const float peak = stereo.getMagnitude(0, stereo.getNumSamples());
@@ -371,27 +482,49 @@ std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry
                 hit.frames[(size_t) (2 * i + 1)] = (std::int16_t) std::lround(stereo.getSample(1, i) * toInt);
             }
 
-            piece.hits.push_back(std::move(hit));
+            (side == 0 ? piece.hits : piece.otherHits).push_back(std::move(hit));
         }
     }
 
-    // One level for every kit: the loudest kick or snare hit peaks at `loudestHitPeak`.
-    float loudest = 0.0f;
+    // One level for every kit, by ear rather than by peak: the hardest snare hit (or kick, without a
+    // snare) has the same energy over its first 150 ms in every kit.
+    const auto attackRms = [&kit](const SampledDrumKit::Hit& hit)
+    {
+        const int frames = std::min(hit.length, (int) (0.15 * kit->sampleRate));
+        double sum = 0.0;
 
-    for (const auto voice : { DrumVoice::kick, DrumVoice::snare })
+        for (int i = 0; i < frames; ++i)
+            sum += 0.5 * ((double) hit.left(i) * hit.left(i) + (double) hit.right(i) * hit.right(i));
+
+        return frames > 0 ? (float) std::sqrt(sum / frames) : 0.0f;
+    };
+
+    float reference = 0.0f;
+
+    for (const auto voice : { DrumVoice::snare, DrumVoice::kick })
+    {
+        if (reference > 0.0f || ! kit->pieces[(size_t) voice].present())
+            continue;
+
         for (const auto& hit : kit->pieces[(size_t) voice].hits)
-            loudest = std::max(loudest, hit.gain * 32767.0f);
+            reference = std::max(reference, attackRms(hit));
+    }
 
-    if (loudest <= 0.0f)
+    if (reference <= 0.0f)
         for (const auto& piece : kit->pieces)
             for (const auto& hit : piece.hits)
-                loudest = std::max(loudest, hit.gain * 32767.0f);
+                reference = std::max(reference, attackRms(hit));
 
-    const float scale = loudest > 0.0f ? loudestHitPeak / loudest : 1.0f;
+    const float scale = reference > 0.0f ? referenceRms / reference : 1.0f;
 
     for (auto& piece : kit->pieces)
+    {
         for (auto& hit : piece.hits)
             hit.gain *= scale;
+
+        for (auto& hit : piece.otherHits)
+            hit.gain *= scale;
+    }
 
     if (progress)
         progress(1.0f);

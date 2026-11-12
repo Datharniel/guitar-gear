@@ -38,10 +38,15 @@ std::vector<DrumKitEntry> scanDrumKits(const juce::File& folder);
 */
 std::shared_ptr<const SampledDrumKit> loadDrumGizmoKit(const DrumKitEntry& entry, const std::function<bool(float)>& progress, juce::String& error);
 
-/** How a microphone channel goes into the stereo mix, from its name (for tests and the research notes). */
+/**
+    How a microphone channel goes into the stereo mix, from its name (for tests and the research notes).
+    Overheads and room mics keep their side; a close mic (`close`) is placed, for each hit, where the
+    overheads and room hear that drum, so the image is the kit's own whichever way it was recorded.
+*/
 struct MicMix
 {
-    float left = 0.0f, right = 0.0f;
+    float left = 0.0f, right = 0.0f; // for a close mic: its level, the same on both sides until placed
+    bool close = false;
 };
 MicMix micMixFor(const juce::String& channelName, juce::StringRef instrumentGroupHint = {});
 
