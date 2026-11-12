@@ -11,41 +11,62 @@ namespace
 constexpr double knobSmoothingSeconds = 0.03;
 
 /**
-    Finds the fundamental of a single note, cheaply, on the audio thread: the
-    signal is low-passed and decimated to about 3 kHz, and every ~10 ms a small
-    YIN (de Cheveigne and Kawahara, 2002) looks at the last 76 ms. Good from
-    30 Hz (below a low F#1 or E1) to about 1.2 kHz, and robust against the
-    strong second harmonic of low strings, which fools plain zero-crossing
-    counters into the wrong octave. Allocates in prepare() only.
+    Finds the fundamental of a single note, cheaply, on the audio thread, every ~5 ms:
+    - YIN (de Cheveigne and Kawahara, 2002) on the signal low-passed and decimated to about 3 kHz,
+      for 30 to 600 Hz, comparing each candidate period over about one and a half periods of the newest
+      samples: a note is found after two or three of its periods (31 ms on E2; it took 80 ms before
+      12 Nov 2026), and the strong second harmonic of low strings does not fool it into the wrong octave;
+    - the same on a 12 kHz copy for 250 to 1500 Hz (high notes), and every period made exact there with
+      the plain squared difference over about three periods (the whammy is within a cent: it was 4 to
+      6 cents off above E3);
+    - a note still sounding is kept through a missed analysis or two (30 ms).
+    Allocates in prepare() only.
 */
 class FundamentalTracker
 {
 public:
     void prepare(double sampleRate)
     {
-        factor = std::max(1, (int) std::lround(sampleRate / 3000.0));
-        rate = sampleRate / factor;
-        maxLag = (int) std::ceil(rate / 30.0);
-        minLag = std::max(2, (int) std::floor(rate / 1200.0));
-        window = maxLag + 28;
-        history.assign((size_t) (window + maxLag + 2) * 2, 0.0f);
-        difference.assign((size_t) maxLag + 2, 0.0f);
+        // Coarse: YIN at about 3 kHz for 30 to 600 Hz (low B of an 8-string to the 12th fret of the high strings).
+        coarseFactor = std::max(1, (int) std::lround(sampleRate / 3000.0));
+        coarseRate = sampleRate / coarseFactor;
+        coarseMaxLag = (int) std::ceil(coarseRate / 30.0);
+        coarseMinLag = std::max(2, (int) std::floor(coarseRate / 600.0));
+        coarse.assign((size_t) (windowFor(coarseMaxLag, coarseMaxLag) + coarseMaxLag + 2) * 2, 0.0f);
 
-        for (auto& f : antiAlias)
-            f.setup(sampleRate, std::min(1000.0, rate * 0.33), 0.707);
+        // Fine: about 12 kHz, for 250 to 1500 Hz (high notes) and to refine the coarse period.
+        fineFactor = std::max(1, (int) std::lround(sampleRate / 12000.0));
+        fineRate = sampleRate / fineFactor;
+        fineMaxLag = (int) std::ceil(fineRate / 250.0);
+        fineMinLag = std::max(2, (int) std::floor(fineRate / 1500.0));
+        fineLongestPeriod = (int) std::ceil(fineRate / 30.0) + 8;
+        fine.assign((size_t) (2 * fineLongestPeriod + 8) * 2, 0.0f);
+
+        difference.assign((size_t) std::max(coarseMaxLag, fineMaxLag) + 2, 0.0f);
+
+        for (auto& f : coarseAntiAlias)
+            f.setup(sampleRate, std::min(1000.0, coarseRate * 0.33), 0.707);
+
+        for (auto& f : fineAntiAlias)
+            f.setup(sampleRate, std::min(4000.0, fineRate * 0.33), 0.707);
 
         reset();
     }
 
     void reset() noexcept
     {
-        for (auto& f : antiAlias)
+        for (auto& f : coarseAntiAlias)
             f.reset();
 
-        std::fill(history.begin(), history.end(), 0.0f);
-        write = 0;
-        phase = 0;
+        for (auto& f : fineAntiAlias)
+            f.reset();
+
+        std::fill(coarse.begin(), coarse.end(), 0.0f);
+        std::fill(fine.begin(), fine.end(), 0.0f);
+        coarseWrite = fineWrite = 0;
+        coarsePhase = finePhase = 0;
         sinceAnalysis = 0;
+        missed = 0;
         periodSamples = 0.0;
         voiced = false;
     }
@@ -53,21 +74,25 @@ public:
     /** One input sample at the session rate. */
     void push(float x) noexcept
     {
-        float y = x;
+        float c = x, f = x;
 
-        for (auto& f : antiAlias)
-            y = f.process(y).low;
+        for (auto& filter : coarseAntiAlias)
+            c = filter.process(c).low;
 
-        if (++phase < factor)
+        for (auto& filter : fineAntiAlias)
+            f = filter.process(f).low;
+
+        if (++finePhase >= fineFactor)
+        {
+            finePhase = 0;
+            store(fine, fineWrite, f);
+        }
+
+        if (++coarsePhase < coarseFactor)
             return;
 
-        phase = 0;
-
-        // A double-length ring: every window is contiguous in memory.
-        const int size = (int) history.size() / 2;
-        history[(size_t) write] = y;
-        history[(size_t) (write + size)] = y;
-        write = (write + 1) % size;
+        coarsePhase = 0;
+        store(coarse, coarseWrite, c);
 
         if (++sinceAnalysis >= hop)
         {
@@ -83,41 +108,57 @@ public:
     bool isVoiced() const noexcept { return voiced; }
 
 private:
-    void analyse() noexcept
+    /**
+        The window compared for a lag: about one and a half periods of the newest samples, so a note is
+        found after two or three of its periods (not after the longest window, as with plain YIN).
+    */
+    static int windowFor(int lag, int maxLag) noexcept { return std::clamp((3 * lag) / 2 + 4, 16, (3 * maxLag) / 2 + 4); }
+
+    /** A double-length ring: every window is contiguous in memory. */
+    static void store(std::vector<float>& ring, int& write, float value) noexcept
     {
-        const int size = (int) history.size() / 2;
-        const float* x = history.data() + write + size - (window + maxLag + 1); // oldest first
+        const int size = (int) ring.size() / 2;
+        ring[(size_t) write] = value;
+        ring[(size_t) (write + size)] = value;
+        write = (write + 1) % size;
+    }
 
-        double energy = 0.0;
+    /** Pointer to the newest sample + 1 (samples before it are the past, contiguous). */
+    static const float* newestEnd(const std::vector<float>& ring, int write) noexcept
+    {
+        const int size = (int) ring.size() / 2;
+        return ring.data() + write + size;
+    }
 
-        for (int j = 0; j < window; ++j)
-            energy += (double) x[j] * x[j];
+    /** Mean squared difference between the newest `window` samples and the same `lag` samples earlier. */
+    static double meanDifference(const float* end, int lag, int window) noexcept
+    {
+        double sum = 0.0;
 
-        if (energy / window < 1.0e-9)
+        for (int j = 1; j <= window; ++j)
         {
-            voiced = false;
-            return;
+            const double d = (double) end[-j] - end[-j - lag];
+            sum += d * d;
         }
 
-        // Cumulative mean normalised difference.
+        return sum / window;
+    }
+
+    /**
+        YIN (cumulative mean normalised difference, absolute threshold, the first dip under it) between
+        `minLag` and `maxLag`, with windows that grow with the lag. Returns the refined lag, or -1.
+    */
+    double yin(const float* end, int minLag, int maxLag) noexcept
+    {
         double running = 0.0;
         difference[0] = 1.0f;
 
         for (int lag = 1; lag <= maxLag; ++lag)
         {
-            double sum = 0.0;
-
-            for (int j = 0; j < window; ++j)
-            {
-                const double d = (double) x[j] - x[j + lag];
-                sum += d * d;
-            }
-
-            running += sum;
-            difference[(size_t) lag] = running > 0.0 ? (float) (sum * lag / running) : 1.0f;
+            const double d = meanDifference(end, lag, windowFor(lag, maxLag));
+            running += d;
+            difference[(size_t) lag] = running > 0.0 ? (float) (d * lag / running) : 1.0f;
         }
-
-        int best = -1;
 
         for (int lag = minLag; lag <= maxLag; ++lag)
         {
@@ -126,41 +167,124 @@ private:
                 while (lag + 1 <= maxLag && difference[(size_t) lag + 1] < difference[(size_t) lag])
                     ++lag;
 
-                best = lag;
-                break;
+                double refined = lag;
+
+                if (lag > 1 && lag < maxLag)
+                {
+                    const double a = difference[(size_t) lag - 1], b = difference[(size_t) lag], c = difference[(size_t) lag + 1];
+                    const double denominator = a - 2.0 * b + c;
+
+                    if (std::abs(denominator) > 1.0e-12)
+                        refined += 0.5 * (a - c) / denominator;
+                }
+
+                return refined;
             }
         }
 
-        if (best < 0)
+        return -1.0;
+    }
+
+    /**
+        A period made exact on the fine signal: the lag (at the fine rate) with the smallest plain difference
+        within `span` of `guess`, compared over about three periods, then a parabola through the minimum.
+        (YIN's normalised difference finds the right octave but its minimum sits slightly off.)
+    */
+    double refine(double guess, int span) const noexcept
+    {
+        const float* end = newestEnd(fine, fineWrite);
+        const int low = std::max(2, (int) std::floor(guess) - span);
+        const int high = std::min(fineLongestPeriod - 2, (int) std::ceil(guess) + span);
+
+        if (high - low < 2)
+            return guess;
+
+        double best = 1.0e300;
+        int bestLag = low;
+        std::array<double, 64> d {};
+
+        for (int lag = low; lag <= high && lag - low < (int) d.size(); ++lag)
+        {
+            d[(size_t) (lag - low)] = meanDifference(end, lag, std::min(3 * lag, 2 * fineLongestPeriod - lag - 4));
+
+            if (d[(size_t) (lag - low)] < best)
+            {
+                best = d[(size_t) (lag - low)];
+                bestLag = lag;
+            }
+        }
+
+        double refined = bestLag;
+
+        if (bestLag > low && bestLag < high)
+        {
+            const double a = d[(size_t) (bestLag - 1 - low)], b = d[(size_t) (bestLag - low)], c = d[(size_t) (bestLag + 1 - low)];
+            const double denominator = a - 2.0 * b + c;
+
+            if (std::abs(denominator) > 1.0e-30)
+                refined += 0.5 * (a - c) / denominator;
+        }
+
+        return refined;
+    }
+
+    void analyse() noexcept
+    {
+        const float* end = newestEnd(coarse, coarseWrite);
+        double energy = 0.0;
+
+        for (int j = 1; j <= 64; ++j)
+            energy += (double) end[-j] * end[-j];
+
+        if (energy / 64.0 < 1.0e-9)
         {
             voiced = false;
+            missed = holdAnalyses;
             return;
         }
 
-        // Parabolic refinement.
-        double lag = best;
+        const double coarseLag = yin(end, coarseMinLag, coarseMaxLag);
+        double found = 0.0;
 
-        if (best > 1 && best < maxLag)
+        if (coarseLag > 0.0 && coarseRate / coarseLag <= 250.0)
         {
-            const double a = difference[(size_t) best - 1], b = difference[(size_t) best], c = difference[(size_t) best + 1];
-            const double denominator = a - 2.0 * b + c;
-
-            if (std::abs(denominator) > 1.0e-12)
-                lag += 0.5 * (a - c) / denominator;
+            // Low and middle notes: the coarse period, made exact on the fine signal.
+            found = refine(coarseLag * coarseFactor / fineFactor, coarseFactor / fineFactor + 1) * fineFactor;
+        }
+        else if (const double fineLag = yin(newestEnd(fine, fineWrite), fineMinLag, fineMaxLag); fineLag > 0.0)
+        {
+            // High notes: YIN on the fine signal.
+            found = refine(fineLag, 2) * fineFactor;
+        }
+        else if (coarseLag > 0.0)
+        {
+            found = coarseLag * coarseFactor;
         }
 
-        periodSamples = lag * factor;
-        voiced = true;
+        if (found > 0.0)
+        {
+            periodSamples = found;
+            voiced = true;
+            missed = 0;
+        }
+        else if (++missed > holdAnalyses)
+        {
+            // A note still sounding is kept through a missed analysis or two (up to 30 ms):
+            // dropping it for 5 ms would reset whatever follows the note.
+            voiced = false;
+        }
     }
 
-    static constexpr int hop = 32;           // about every 10 ms
+    static constexpr int hop = 16;           // about every 5 ms
+    static constexpr int holdAnalyses = 6;   // about 30 ms
     static constexpr float threshold = 0.2f; // YIN's absolute threshold
 
-    std::array<Svf, 2> antiAlias;
-    std::vector<float> history, difference;
-    int factor = 16, maxLag = 100, minLag = 2, window = 128;
-    int write = 0, phase = 0, sinceAnalysis = 0;
-    double rate = 3000.0, periodSamples = 0.0;
+    std::array<Svf, 2> coarseAntiAlias, fineAntiAlias;
+    std::vector<float> coarse, fine, difference;
+    int coarseFactor = 16, coarseMaxLag = 100, coarseMinLag = 5;
+    int fineFactor = 4, fineMaxLag = 48, fineMinLag = 8, fineLongestPeriod = 408;
+    int coarseWrite = 0, fineWrite = 0, coarsePhase = 0, finePhase = 0, sinceAnalysis = 0, missed = 0;
+    double coarseRate = 3000.0, fineRate = 12000.0, periodSamples = 0.0;
     bool voiced = false;
 };
 
@@ -185,6 +309,7 @@ public:
             s->prepare(sampleRate, knobSmoothingSeconds);
 
         envelopeRelease = (float) std::exp(-1.0 / (0.05 * sampleRate));
+        notePeakRelease = (float) std::exp(-1.0 / (1.5 * sampleRate));
         wetStep = (float) (1.0 / (0.02 * sampleRate));
 
         for (auto& v : voices)
@@ -211,6 +336,7 @@ public:
             v.upHighPass.reset();
             v.subSmooth.reset();
             v.envelope = 0.0f;
+            v.notePeak = 0.0f;
             v.wet = 0.0f;
             v.sign = 1.0f;
             v.armed = false;
@@ -288,8 +414,12 @@ public:
                         }
                     }
 
-                    // The wet fades in over 20 ms on a clear note, and out on noise, chords and silence.
-                    const float level = std::clamp((juce::Decibels::gainToDecibels(v.envelope, -120.0f) + 66.0f) / 12.0f, 0.0f, 1.0f);
+                    // The wet fades in over 20 ms on a clear note, and out on noise, chords and silence. Its gate is
+                    // relative to the note's own peak (45 dB under it, never above -84 dBFS), so a long low note
+                    // keeps its sub as long as it rings, and a quiet passage is not cut early.
+                    v.notePeak = std::max(v.envelope, v.notePeak * notePeakRelease);
+                    const float floorDb = std::max(juce::Decibels::gainToDecibels(v.notePeak, -120.0f) - 45.0f, -84.0f);
+                    const float level = std::clamp((juce::Decibels::gainToDecibels(v.envelope, -120.0f) - floorDb) / 12.0f, 0.0f, 1.0f);
                     const float wetTarget = target * level;
                     v.wet += std::clamp(wetTarget - v.wet, -wetStep, wetStep);
 
@@ -308,7 +438,7 @@ private:
         FundamentalTracker tracker;
         std::array<Svf, 2> lowPass;
         Svf upHighPass, subSmooth;
-        float envelope = 0.0f, wet = 0.0f, sign = 1.0f;
+        float envelope = 0.0f, notePeak = 0.0f, wet = 0.0f, sign = 1.0f;
         bool armed = false;
         int sinceFlip = 1 << 20;
         double cutoff = 0.0;
@@ -320,7 +450,7 @@ private:
     double sampleRate = 48000.0;
     LinearSmoother down, up, dry;
     std::array<Voice, maxChannels> voices;
-    float envelopeRelease = 0.999f, wetStep = 0.001f;
+    float envelopeRelease = 0.999f, notePeakRelease = 0.9999f, wetStep = 0.001f;
 };
 
 

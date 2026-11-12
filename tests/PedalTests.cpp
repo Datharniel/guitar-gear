@@ -1205,3 +1205,160 @@ TEST_CASE("Compressor: Attack takes about as long as its label says", "[pedals]"
         REQUIRE(ms < 2.0 * attackMs + 5.0);
     }
 }
+
+//==============================================================================
+namespace
+{
+/** Power of `x[from..to)` at `hz` (Goertzel), Hann-windowed. */
+double powerAt(const std::vector<float>& x, size_t from, size_t to, double hz, double rate = 48000.0)
+{
+    const double w = 2.0 * std::numbers::pi * hz / rate;
+    const double coefficient = 2.0 * std::cos(w);
+    double s1 = 0.0, s2 = 0.0;
+    const double n = (double) (to - from);
+
+    for (size_t i = from; i < to; ++i)
+    {
+        const double hann = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * (double) (i - from) / n);
+        const double s = hann * x[i] + coefficient * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+
+    return (s1 * s1 + s2 * s2 - coefficient * s1 * s2) / (n * n);
+}
+
+/** One plucked note after 0.3 s of silence, `seconds` long. */
+std::vector<float> pluckedNote(double hz, double seconds, float level = 0.35f)
+{
+    std::vector<float> x((size_t) ((0.3 + seconds) * 48000.0), 0.0f);
+    std::mt19937 random(5);
+    dsg::test::pluck(x, 48000.0, 0.3, hz, seconds, 6.0, level, 0.6f, random);
+    return x;
+}
+} // namespace
+
+TEST_CASE("Octaver: the sub comes in quickly after a rest, and stays one octave down from E1 to E6", "[pedals][pitch]")
+{
+    const auto subOnly = defaults(PedalType::octaver, { { "oct_down", 100.0f }, { "oct_dry", 0.0f } });
+
+    // Onset: when the sub reaches half the level it settles at, after the pick.
+    for (const double hz : { 41.2, 82.41, 146.83 })
+    {
+        const auto in = pluckedNote(hz, 1.0);
+        const auto out = runPedal(PedalType::octaver, in, subOnly);
+        const size_t pick = (size_t) (0.3 * 48000.0), block = 240;
+
+        const auto rmsFrom = [&](size_t start)
+        {
+            double sum = 0.0;
+
+            for (size_t i = start; i < start + block; ++i)
+                sum += (double) out[i] * out[i];
+
+            return std::sqrt(sum / (double) block);
+        };
+
+        const double settled = rmsFrom(pick + (size_t) (0.35 * 48000.0));
+        double onsetMs = 1000.0;
+
+        for (size_t start = pick; start + block < out.size(); start += 48)
+        {
+            if (rmsFrom(start) >= 0.5 * settled)
+            {
+                onsetMs = 1000.0 * (double) (start + block / 2 - pick) / 48000.0;
+                break;
+            }
+        }
+
+        // Any tracker needs two or three periods of a note (a low E1 period is 24 ms); before 12 Nov 2026 it took 60 to 96 ms.
+        const double limitMs = std::max(35.0, 2500.0 / hz + 12.0);
+        std::cout << "  octaver onset at " << hz << " Hz: " << onsetMs << " ms (limit " << limitMs << ")\n";
+        INFO(hz << " Hz: " << onsetMs << " ms");
+        REQUIRE(onsetMs < limitMs);
+    }
+
+    // Chromatic-ish from E1 to E6: the sub at f/2, nothing at f/4.
+    for (const double hz : { 41.2, 61.74, 82.41, 110.0, 164.81, 246.94, 329.63, 440.0, 659.26, 880.0, 1174.66, 1318.51 })
+    {
+        const auto in = pluckedNote(hz, 0.8);
+        const auto out = runPedal(PedalType::octaver, in, subOnly);
+        const size_t from = (size_t) (0.5 * 48000.0), to = (size_t) (1.0 * 48000.0);
+
+        // The string's real pitch (a plucked string is a little off its nominal note, more so up high).
+        double played = hz, playedPower = 0.0;
+
+        for (double cents = -40.0; cents <= 40.0; cents += 0.5)
+        {
+            const double f = hz * std::pow(2.0, cents / 1200.0);
+
+            if (const double power = powerAt(in, from, to, f); power > playedPower)
+            {
+                playedPower = power;
+                played = f;
+            }
+        }
+
+        const double half = powerAt(out, from, to, played / 2.0), quarter = powerAt(out, from, to, played / 4.0);
+        const double ratioDb = 10.0 * std::log10(half / std::max(quarter, 1.0e-30));
+        std::cout << "  octaver " << hz << " Hz: f/2 over f/4 " << ratioDb << " dB\n";
+        INFO(hz << " Hz: f/2 over f/4 " << ratioDb << " dB");
+        REQUIRE(ratioDb > 20.0);
+    }
+}
+
+TEST_CASE("Whammy: octaves up and down are in tune on plucked notes from E2 to E5", "[pedals][pitch]")
+{
+    // Interval choices: 1 = +1 octave, 7 = -1 octave, 8 = -2 octaves.
+    for (const auto& [choice, multiplier] : { std::pair { 1.0f, 2.0 }, std::pair { 7.0f, 0.5 }, std::pair { 8.0f, 0.25 } })
+    for (const double hz : { 82.41, 146.83, 246.94, 329.63, 440.0, 659.26 })
+    {
+        if (hz * multiplier < 30.0)
+            continue;
+
+        const auto toeDown = defaults(PedalType::pitchShifter, { { "yowl_position", 100.0f }, { "yowl_interval", choice }, { "yowl_mix", 100.0f } });
+        const auto in = pluckedNote(hz, 1.2);
+        const auto out = runPedal(PedalType::pitchShifter, in, toeDown);
+        const size_t from = (size_t) (0.6 * 48000.0), to = (size_t) (1.4 * 48000.0);
+
+        // The strongest frequency within +/-40 cents, in 0.25-cent steps: of the note played (a plucked
+        // string is never exactly at its nominal pitch) and of the octave up.
+        const auto strongest = [&](const std::vector<float>& x, double around)
+        {
+            double bestCents = 0.0, bestPower = 0.0;
+
+            for (double cents = -40.0; cents <= 40.0; cents += 0.25)
+            {
+                const double power = powerAt(x, from, to, around * std::pow(2.0, cents / 1200.0));
+
+                if (power > bestPower)
+                {
+                    bestPower = power;
+                    bestCents = cents;
+                }
+            }
+
+            return bestCents;
+        };
+
+        const double bestCents = strongest(out, multiplier * hz) - strongest(in, hz);
+        std::cout << "  whammy x" << multiplier << " at " << hz << " Hz: " << bestCents << " cents\n";
+        INFO(hz << " Hz: " << bestCents << " cents");
+        REQUIRE(std::abs(bestCents) <= 3.0);
+    }
+}
+
+TEST_CASE("Octaver: the sub rings on as long as a low note does", "[pedals][pitch]")
+{
+    // A long, quiet F#1 on an 8-string: the sub must still be there 2.5 s in (it used to stop at about 2.3 s).
+    std::vector<float> in((size_t) (4.0 * 48000.0), 0.0f);
+    std::mt19937 random(9);
+    dsg::test::pluck(in, 48000.0, 0.3, 46.25, 3.6, 8.0, 0.2f, 0.5f, random);
+    const auto out = runPedal(PedalType::octaver, in, defaults(PedalType::octaver, { { "oct_down", 100.0f }, { "oct_dry", 0.0f } }));
+
+    const size_t from = (size_t) (2.6 * 48000.0), to = (size_t) (3.1 * 48000.0);
+    const double inDb = 10.0 * std::log10(powerAt(in, from, to, 46.25) + 1.0e-30);
+    const double subDb = 10.0 * std::log10(powerAt(out, from, to, 46.25 / 2.0) + 1.0e-30);
+    std::cout << "  octaver at 2.6 s: note " << inDb << " dB, sub " << subDb << " dB\n";
+    REQUIRE(subDb > inDb - 12.0);
+}

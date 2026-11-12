@@ -114,6 +114,17 @@ inline void pluck(std::vector<float>& out, double rate, double startSeconds, dou
     for (size_t i = 0; i < burst.size(); ++i)
         line[i % (size_t) size] = burst[i] - (i >= (size_t) pick ? 0.9 * burst[i - (size_t) pick] : 0.0);
 
+    // No DC: the averaging loop keeps it forever, and on very high notes it is nearly all that would be left.
+    double mean = 0.0;
+
+    for (int i = 0; i < (int) period; ++i)
+        mean += line[(size_t) i];
+
+    mean /= std::max(1, (int) period);
+
+    for (int i = 0; i < (int) period; ++i)
+        line[(size_t) i] -= mean;
+
     double largest = 1.0e-9;
 
     for (auto v : line)
@@ -126,7 +137,8 @@ inline void pluck(std::vector<float>& out, double rate, double startSeconds, dou
     const double smoothing = 0.5 - 0.3 * bright;
     const double pickupCoefficient = 1.0 - std::exp(-2.0 * 3.14159265358979 * 4200.0 / rate);
     int write = (int) burst.size() % size;
-    double previous = 0.0, pickup1 = 0.0, pickup2 = 0.0;
+    double previous = 0.0, pickup1 = 0.0, pickup2 = 0.0, dcIn = 0.0, dcOut = 0.0;
+    const double dcPole = std::exp(-2.0 * 3.14159265358979 * 20.0 / rate); // a 20 Hz high-pass, as a guitar's output
 
     for (int i = 0; i < total && start + i < (int) out.size(); ++i)
     {
@@ -143,7 +155,9 @@ inline void pluck(std::vector<float>& out, double rate, double startSeconds, dou
         previous = y;
         write = (write + 1) % size;
 
-        pickup1 += (y - pickup1) * pickupCoefficient;
+        dcOut = y - dcIn + dcPole * dcOut;
+        dcIn = y;
+        pickup1 += (dcOut - pickup1) * pickupCoefficient;
         pickup2 += (pickup1 - pickup2) * pickupCoefficient;
         const double fade = std::min(1.0, (total - i) / (0.004 * rate));
         out[(size_t) (start + i)] += (float) (level * pickup2 * fade);
