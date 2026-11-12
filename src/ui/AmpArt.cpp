@@ -657,8 +657,20 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     {
         juce::Path cable;
         cable.startNewSubPath(jack);
-        cable.cubicTo(jack.translated(0.0f, fp.getHeight() * 0.6f), jack.translated(-W * 0.02f, fp.getHeight() * 1.0f),
-                      { bounds.getX() - W * 0.02f, bounds.getBottom() + W * 0.01f });
+
+        if (look.cableEnd.has_value())
+        {
+            // Down from the jack to the floor in front of the amp, then along the floor and off the stage.
+            const auto end = *look.cableEnd;
+            const juce::Point<float> landing { jack.x - W * 0.03f, end.y };
+            cable.cubicTo(jack.translated(0.0f, (end.y - jack.y) * 0.55f), landing.translated(W * 0.025f, -W * 0.004f), landing);
+            cable.cubicTo(landing.translated(-W * 0.06f, W * 0.002f), end.translated(W * 0.08f, -W * 0.006f), end);
+        }
+        else
+        {
+            cable.cubicTo(jack.translated(0.0f, fp.getHeight() * 0.6f), jack.translated(-W * 0.02f, fp.getHeight() * 1.0f),
+                          { bounds.getX() - W * 0.02f, bounds.getBottom() + W * 0.01f });
+        }
         g.setColour(juce::Colours::black.withAlpha(0.45f));
         g.strokePath(cable, juce::PathStrokeType(jr * 0.95f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(jr * 0.3f, jr * 0.5f));
         g.setColour(juce::Colour(0xff121214));

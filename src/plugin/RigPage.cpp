@@ -363,7 +363,7 @@ void AmpSection::paint(juce::Graphics& g)
 void AmpSection::resized()
 {
     slots.setBounds(getLocalBounds().withWidth(404).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
-    head.setBounds(stage().withTrimmedTop(24).withTrimmedBottom(76).reduced(8, 0));
+    head.setBounds(stage().withTrimmedTop(24).withTrimmedBottom(76)); // full width: the input cable runs off the stage's edge
 }
 
 //==============================================================================

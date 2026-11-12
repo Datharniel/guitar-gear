@@ -2,6 +2,7 @@
 
 #include <juce_graphics/juce_graphics.h>
 
+#include <optional>
 #include <vector>
 
 /**
@@ -30,6 +31,7 @@ struct AmpHeadLook
     bool normalise = true;             // the small toggle
     bool on = true;                    // valves glow, pilot lamp lit
     bool power = true;                 // the power switch (up = on)
+    std::optional<juce::Point<float>> cableEnd; // where the input cable leaves the picture, along the floor (none: just below the head)
 };
 
 /** Where the controls of the amp head sit, for drawing and for the mouse. */

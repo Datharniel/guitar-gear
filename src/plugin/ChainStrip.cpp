@@ -143,7 +143,7 @@ void ChainStrip::paint(juce::Graphics& g)
     g.drawRoundedRectangle(bounds.reduced(0.5f), 12.0f, 1.0f);
 
     const auto items = layoutItems();
-    const float midY = bounds.getCentreY();
+    const float midY = items.front().bounds.getCentreY() - 6.0f; // the jacks' centre: the cable leaves and enters them
 
     // The cable running through the chain: black, with a highlight along it.
     const float x0 = items.front().bounds.getCentreX(), x1 = items.back().bounds.getCentreX();

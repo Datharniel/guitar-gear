@@ -264,6 +264,8 @@ void AmpHeadComponent::paint(juce::Graphics& g)
     look.normalise = valueOf(params::id::ampNormalise) > 0.5f;
     look.power = valueOf(params::id::ampOn) > 0.5f;
     look.on = look.channel >= 0 && look.channel < 4 && look.channelLoaded[(size_t) look.channel]; // the valves glow when a capture plays
+    // The input cable lies on the stage's floor (30 px above the component's bottom) and leaves at the left.
+    look.cableEnd = juce::Point<float> { -12.0f, (float) getHeight() - 18.0f };
     ui::drawAmpHead(g, headArea(), look);
 }
 
@@ -314,26 +316,62 @@ std::vector<float> CabComponent::watchedValues() const
 void CabComponent::paint(juce::Graphics& g)
 {
     const bool on = valueOf(params::id::cabOn) > 0.5f;
-    ui::drawSpeakerCab(g, cabArea(), { {}, on });
-
-    // The control box, with a speaker cable running to the cab.
+    const auto cab = cabArea();
     const auto plate = plateArea();
     const auto all = controls();
+
+    // The speaker cable: plugged into the jack plate on the back of the cab, so it comes out from behind
+    // the cab's right side, lies on the floor and rises to the plug on the control box's left side.
+    // Drawn before the cab, which hides its start.
+    const juce::Point<float> plugEnd { plate.getX() - 30.0f, plate.getY() + plate.getHeight() * 0.74f };
     {
-        const juce::Point<float> from { plate.getX() + 6.0f, plate.getCentreY() + 30.0f };
-        const juce::Point<float> to { cabArea().getRight() - 18.0f, cabArea().getBottom() - cabArea().getHeight() * 0.25f };
+        const juce::Point<float> behind { cab.getRight() - 40.0f, cab.getBottom() - cab.getHeight() * 0.3f };
+        const float floor = cab.getBottom() + 4.0f;
         juce::Path cable;
-        cable.startNewSubPath(from);
-        cable.cubicTo(from.translated(-40.0f, 90.0f), to.translated(30.0f, 120.0f), to);
+        cable.startNewSubPath(behind);
+        cable.cubicTo({ cab.getRight() + 18.0f, behind.y + 10.0f }, { cab.getRight() + 6.0f, floor }, { cab.getRight() + 26.0f, floor });
+        cable.cubicTo({ plugEnd.x - 6.0f, floor }, { plugEnd.x - 26.0f, plugEnd.y }, plugEnd);
+
+        // Its shadow falls on the floor (down and to the right), softer the higher the cable is.
+        g.setColour(juce::Colours::black.withAlpha(0.22f));
+        g.strokePath(cable, juce::PathStrokeType(10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(3.0f, 6.0f));
         g.setColour(juce::Colours::black.withAlpha(0.4f));
-        g.strokePath(cable, juce::PathStrokeType(7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(2.0f, 4.0f));
+        g.strokePath(cable, juce::PathStrokeType(7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation(1.5f, 3.0f));
         g.setColour(juce::Colour(0xff121214));
         g.strokePath(cable, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour(juce::Colours::white.withAlpha(0.16f));
-        g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-1.0f, -1.2f));
+        g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-0.8f, -1.6f));
     }
 
+    ui::drawSpeakerCab(g, cab, { {}, on });
+
     ui::drawRoseGoldPlate(g, plate, 47);
+
+    // The plug in the box's side: a rubber strain relief, then the chrome barrel up to the socket's nut.
+    {
+        const float y = plugEnd.y;
+        const auto relief = juce::Rectangle<float>(plugEnd.x - 2.0f, y - 4.5f, 14.0f, 9.0f);
+        const auto barrel = juce::Rectangle<float>(relief.getRight() - 1.0f, y - 5.5f, plate.getX() - relief.getRight() + 1.0f, 11.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.4f));
+        g.fillRoundedRectangle(relief.getUnion(barrel).translated(1.5f, 3.5f), 3.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2c2b30), 0.0f, relief.getY(), juce::Colour(0xff070708), 0.0f, relief.getBottom(), false));
+        g.fillRoundedRectangle(relief, 3.5f);
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+
+        for (int i = 1; i < 4; ++i) // the strain relief's ribs
+            g.fillRect(relief.getX() + relief.getWidth() * (float) i / 4.0f, relief.getY() + 1.0f, 0.8f, relief.getHeight() - 2.0f);
+
+        juce::ColourGradient chrome(juce::Colour(0xfff2f2f6), 0.0f, barrel.getY(), juce::Colour(0xff3c3c44), 0.0f, barrel.getBottom(), false);
+        chrome.addColour(0.4, juce::Colour(0xffb8b8c0));
+        chrome.addColour(0.55, juce::Colour(0xff66666e));
+        g.setGradientFill(chrome);
+        g.fillRoundedRectangle(barrel, 2.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillRect(barrel.getX() + barrel.getWidth() * 0.45f, barrel.getY(), 1.0f, barrel.getHeight()); // knurl line
+        g.setColour(juce::Colours::white.withAlpha(0.55f));
+        g.fillRect(barrel.getX() + 1.0f, barrel.getY() + 2.0f, barrel.getWidth() - 2.0f, 1.0f);
+    }
+
     const float labelH = 10.5f;
     ui::drawPlateLabel(g, "Cab controls", { plate.getCentreX(), plate.getY() + 18.0f }, labelH);
     const char* const names[] { "High-Pass", "Low-Pass", "Level" };
