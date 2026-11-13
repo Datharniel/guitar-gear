@@ -24,4 +24,10 @@ juce::Font font(float height, Weight weight, float kerning)
     return juce::Font(juce::FontOptions(typeface(weight)).withHeight(height).withKerningFactor(kerning));
 }
 
+juce::Font logoFont(float height, float kerning)
+{
+    static const auto face = juce::Typeface::createSystemTypefaceFor(dsg_assets::MetalManiaRegular_ttf, dsg_assets::MetalManiaRegular_ttfSize);
+    return juce::Font(juce::FontOptions(face).withHeight(height).withKerningFactor(kerning));
+}
+
 } // namespace dsg::ui

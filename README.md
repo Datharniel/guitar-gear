@@ -414,7 +414,7 @@ cmake --build build --config Release --target DarkProwler_VST3 DarkProwler_Stand
 
 Dark Prowler is free software under the GNU Affero General Public License v3 ([LICENSE.md](LICENSE.md)): you may use, share and change it, and whoever shares a build must also offer its complete source code under the same licence.
 
-Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter typeface. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
+Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter and Metal Mania typefaces. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
 Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
 

@@ -96,7 +96,7 @@ configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity
 # An INTERFACE library: every final binary compiles it, together with the JUCE
 # modules, exactly once.
 # ------------------------------------------------------------------------------
-# Fonts and other assets compiled into every binary (Inter, SIL OFL 1.1).
+# Fonts and other assets compiled into every binary (Inter and Metal Mania, SIL OFL 1.1).
 juce_add_binary_data(dsg_assets
     HEADER_NAME DsgAssets.h
     NAMESPACE dsg_assets
@@ -104,7 +104,8 @@ juce_add_binary_data(dsg_assets
         assets/fonts/Inter-Regular.ttf
         assets/fonts/Inter-Medium.ttf
         assets/fonts/Inter-SemiBold.ttf
-        assets/fonts/Inter-Bold.ttf)
+        assets/fonts/Inter-Bold.ttf
+        assets/fonts/MetalMania-Regular.ttf)
 
 # The starter tones (open licences, see assets/starter/CREDITS.md), written into the support folder on first use.
 juce_add_binary_data(dsg_starter
@@ -190,7 +191,6 @@ target_sources(dsg_shared INTERFACE
     src/ui/FretMapArt.cpp
     src/ui/Fonts.cpp
     src/ui/LookAndFeel.cpp
-    src/ui/MetalLogo.cpp
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp
