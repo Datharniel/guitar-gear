@@ -30,6 +30,8 @@
 #include "FontSheet.h"
 #include "PedalSheet.h"
 #include "ui/DesignSheet.h"
+#include "ui/PedalArt.h"
+#include "ui/PedalLooks.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -449,6 +451,32 @@ int main(int argc, char** argv)
             std::cout << "Wrote " << file.getFullPathName() << std::endl;
         }
 
+        return 0;
+    }
+
+    // Every pedal alone, switched on, on a transparent background: <folder>/<key>.png (for documents).
+    if (args.size() >= 2 && args[0] == "pedalimages")
+    {
+        struct OnePedal final : public juce::Component
+        {
+            explicit OnePedal(dsg::PedalType t) : type(t) { setSize(juce::roundToInt(330.0f * 0.62f * dsg::ui::widthFactor(t)), 330); }
+            void paint(juce::Graphics& g) override { dsg::ui::drawPedal(g, getLocalBounds().toFloat().reduced(6.0f), dsg::ui::lookFor(type, nullptr, true)); }
+            dsg::PedalType type;
+        };
+
+        const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(args[1]);
+        folder.createDirectory();
+
+        for (int t = 0; t < dsg::numPedalTypes; ++t)
+        {
+            OnePedal pedal((dsg::PedalType) t);
+            const auto image = pedal.createComponentSnapshot(pedal.getLocalBounds(), true, args.size() >= 3 ? args[2].getFloatValue() : 2.0f);
+
+            if (! writePng(image, folder.getChildFile(juce::String(dsg::describe((dsg::PedalType) t).key) + ".png")))
+                return 1;
+        }
+
+        std::cout << "Wrote " << dsg::numPedalTypes << " pedals into " << folder.getFullPathName() << std::endl;
         return 0;
     }
 
