@@ -71,7 +71,7 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     browse.onClick = [this] { withIntroduction([this] { startBrowse(currentTarget()); }); };
 
     listChoice.addItemList({ "My favorites", "Created by me", "Downloaded by me", "Trending", "Latest" }, 1);
-    listChoice.setSelectedItemIndex(0, juce::dontSendNotification);
+    listChoice.setSelectedItemIndex(3, juce::dontSendNotification); // opens on Trending (listKinds[3])
     listChoice.onChange = [this] { reloadList(false); };
     refresh.onClick = [this] { reloadList(false); };
 
