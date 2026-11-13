@@ -22,3 +22,7 @@ library/
 
 # Installers (scripts/make-installer.sh writes into build/installer; Inno Setup into installer-output)
 installer-output/
+
+# Private notes (their own repository, Datharniel/guitar-gear-notes) and the CLAUDE.md symlink into them
+/notes/
+/CLAUDE.md

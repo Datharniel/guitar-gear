@@ -396,9 +396,7 @@ cmake --build build --config Release --target DarkProwler_VST3 DarkProwler_Stand
 
 ### Documentation for developers
 
-- [CLAUDE.md](CLAUDE.md): build commands, code layout, conventions and the real-time rules.
-- [notes/PLANO.md](notes/PLANO.md) (the plan), [notes/PROGRESSO.md](notes/PROGRESSO.md) (progress and decisions), [notes/ARQUITETURA.md](notes/ARQUITETURA.md) (architecture), all in Portuguese.
-- [notes/research/](notes/research/): notes on each dependency.
+- The code layout, conventions and the real-time rules are described in the source files themselves; start with `src/plugin/PluginProcessor.h` and `CMakeLists.txt`.
 
 ## Credits and licences
 
