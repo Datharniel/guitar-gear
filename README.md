@@ -83,6 +83,7 @@ The amps come from the community collection [NAM_models](https://github.com/pele
   - the name opens the list (load, save as new, open the folder);
   - **SAVE** turns pink when something is unsaved.
 - **Output** knob and meter; CPU, sample rate and latency.
+- **Less on screen:** the small key with an up arrow at the right end of the page keys, the scenes and the chain folds that bar down to a thin strip that still shows the page and preset, the active scene, or the pedals that are on; the page below grows into the room. Click the strip to bring the bar back. Dark Prowler remembers which bars you folded. With the page keys folded, the strip's green light blinks when you are away from the Rig.
 - **Full screen:** the button with four corners, at the right of the tabs. The standalone app goes full screen (or use the title bar's maximise button). In a host, which owns the window, the plugin grows to fill the screen; click again to go back.
 
 ### Scenes
@@ -370,7 +371,7 @@ Everything you made or downloaded lives in one folder, the **support folder**:
 - macOS: `~/Library/Application Support/DarkProwler` (in Finder: Go > Go to Folder..., then paste that path);
 - Windows: `%APPDATA%\DarkProwler`.
 
-It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DarkProwler.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
+It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size, theme and folded bars (`Interface.json`), the app's audio settings (`DarkProwler.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
 
 1. Close the app and REAPER on the old computer.
 2. Copy the whole `DarkProwler` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
