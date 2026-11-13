@@ -73,7 +73,7 @@ public:
         scheduled[(size_t) scheduledCount++] = { midi, velocity, string, std::max(0, delaySamples) };
     }
 
-    /** Audio thread: silence (a 15 ms fade) and forget the notes still to come. */
+    /** Audio thread: silence (a 20 ms fade) and forget the notes still to come. */
     void stopAll() noexcept
     {
         scheduledCount = 0;
