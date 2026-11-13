@@ -21,10 +21,8 @@ class PluginProcessor;
     Settings (theme, size, input, tuner, tempo, about).
 
     Drawn at 1280 x 820 and scaled as a whole from 75% to 200%; the theme and
-    the size are remembered in Interface.json. Full screen: the standalone
-    window goes full screen (macOS), with the drawing scaled to fit and centred;
-    in a host, which owns the window, the button makes the editor as big as the
-    screen allows and back.
+    the size are remembered in Interface.json. Full screen (the standalone
+    window's own title-bar button, macOS): the drawing is scaled to fit and centred.
 */
 class PluginEditor final : public juce::AudioProcessorEditor,
                            private juce::Timer
@@ -54,9 +52,6 @@ public:
 
     /** For snapshots: draw with this theme from now on. */
     void setTheme(const juce::String& themeName);
-
-    /** Standalone: full screen on or off. In a host: as big as the screen allows, or back to the size before. */
-    void toggleFullScreen();
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -93,7 +88,6 @@ private:
     bool settingSize = false;
     int settleTicks = 0;
     float savedScale = 1.0f;
-    float scaleBeforeFit = 0.0f; // in a host: the size to go back to (0: not fitted)
     bool wasFullScreen = false;
     Constrainer constrainer { *this };
     juce::TooltipWindow tooltips { this, 700 };

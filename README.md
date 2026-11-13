@@ -84,7 +84,7 @@ The amps come from the community collection [NAM_models](https://github.com/pele
   - **SAVE** turns pink when something is unsaved.
 - **Output** knob and meter; CPU, sample rate and latency.
 - **Less on screen:** the small key with an up arrow at the right end of the page keys, the scenes and the chain folds that bar down to a thin strip that still shows the page and preset, the active scene, or the pedals that are on; the page below grows into the room. Click the strip to bring the bar back. Dark Prowler remembers which bars you folded. With the page keys folded, the strip's green light blinks when you are away from the Rig.
-- **Full screen:** the button with four corners, at the right of the tabs. The standalone app goes full screen (or use the title bar's maximise button). In a host, which owns the window, the plugin grows to fill the screen; click again to go back.
+- **Full screen:** in the app, the window's green title-bar button (the drawing scales to fit). In a host, drag the window's corner, or set the size in Settings.
 
 ### Scenes
 

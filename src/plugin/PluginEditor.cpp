@@ -81,50 +81,6 @@ private:
 constexpr int scenesHeight = 46;
 constexpr int margin = 16;
 
-/** Four corner brackets: full screen (or, in a host, as big as the screen allows). */
-class FullScreenButton final : public juce::Button
-{
-public:
-    FullScreenButton() : juce::Button("Full screen")
-    {
-        setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip(juce::JUCEApplicationBase::isStandaloneApp() ? "Full screen (click again to leave)"
-                                                                 : "Make the window as big as the screen allows (click again to go back)");
-    }
-
-    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
-    {
-        // A key like the page keys beside it: its wall below, a bevelled top lit from above, sinking when pressed.
-        const auto& theme = ui::currentTheme();
-        const bool dark = theme.name == "Dark";
-        ui::KeycapLook look;
-        look.colour = dark ? juce::Colour(0xff1f1d23) : juce::Colour(0xfff3eef1);
-        look.corner = 8.0f;
-        look.height = 3.0f;
-        look.pressed = down;
-        look.hover = highlighted;
-        look.darkPanel = dark;
-        look.rim = highlighted || down ? theme.accent.withAlpha(down ? 0.9f : 0.6f) : juce::Colour();
-        const auto area = ui::drawKeycap(g, getLocalBounds().toFloat().reduced(1.0f, 0.5f), look);
-
-        // Corner brackets pointing out.
-        const auto icon = area.withSizeKeepingCentre(16.0f, 14.0f);
-        const float arm = 5.0f;
-        juce::Path brackets;
-
-        for (const auto corner : { icon.getTopLeft(), icon.getTopRight(), icon.getBottomLeft(), icon.getBottomRight() })
-        {
-            const float dx = corner.x < icon.getCentreX() ? arm : -arm;
-            const float dy = corner.y < icon.getCentreY() ? arm : -arm;
-            brackets.startNewSubPath(corner.x + dx, corner.y);
-            brackets.lineTo(corner);
-            brackets.lineTo(corner.x, corner.y + dy);
-        }
-
-        g.setColour(highlighted || down ? theme.accentText : theme.text.withAlpha(0.8f));
-        g.strokePath(brackets, juce::PathStrokeType(1.8f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
-    }
-};
 } // namespace
 
 /** Everything inside the window, laid out at the base size; the editor scales it. */
@@ -166,8 +122,6 @@ public:
                 tone3000.browseFor(kind, slot);
         };
 
-        fullScreen.onClick = [this] { if (onFullScreen) onFullScreen(); };
-        addAndMakeVisible(fullScreen);
 
         // The preset bar sits beside the page keys (dark hardware in both themes).
         presetBar.setLookAndFeel(&rackLook);
@@ -228,7 +182,6 @@ public:
     }
 
     std::function<void(Page)> onTab;
-    std::function<void()> onFullScreen;
     std::function<void()> onFoldsChanged; // a bar was folded or opened: the editor saves it
 
     /** Which bars are folded, into the settings saved in Interface.json. */
@@ -356,8 +309,7 @@ public:
             for (auto& tab : tabs)
                 tab.setBounds(t.removeFromLeft(t.getWidth() / (int) (&tabs.back() - &tab + 1)).reduced(2, 0));
 
-            fullScreen.setBounds(tabsRow.getRight() - 40, headerHeight + 4, 40, tabsHeight - 8); // level with the tab pill
-            pagesFold.setBounds(fullScreen.getX() - 8 - FoldKey::width, headerHeight + 4, FoldKey::width, tabsHeight - 8);
+            pagesFold.setBounds(tabsRow.getRight() - FoldKey::width, headerHeight + 4, FoldKey::width, tabsHeight - 8); // level with the tab pill
 
             const int presetLeft = tabArea().getRight() + 24;
             presetBar.setBounds(presetLeft, headerHeight + 2, std::min(440, pagesFold.getX() - 16 - presetLeft), tabsHeight - 4);
@@ -410,7 +362,7 @@ private:
         for (auto& tab : tabs)
             tab.setVisible(! pagesFolded);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &fullScreen, &pagesFold })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &pagesFold })
             c->setVisible(! pagesFolded);
 
         pagesStrip.setVisible(pagesFolded);
@@ -461,7 +413,6 @@ private:
     HeaderBar header;
     PresetBar presetBar;
     std::array<TabKey, 6> tabs;
-    FullScreenButton fullScreen;
     FoldKey pagesFold { "page keys" }, scenesFold { "scenes" };
     FoldedStrip pagesStrip { "Pages" }, scenesStrip { "Scenes" };
     bool pagesFolded = false, scenesFolded = false;
@@ -551,8 +502,7 @@ void PluginEditor::rebuild()
             }
         });
     };
-    content->getSettings().onScaleChange = [this](float scale) { scaleBeforeFit = 0.0f; applyScale(scale); };
-    content->onFullScreen = [this] { toggleFullScreen(); };
+    content->getSettings().onScaleChange = [this](float scale) { applyScale(scale); };
     addAndMakeVisible(*content);
     content->show(page);
     content->showSection(section);
@@ -619,37 +569,6 @@ bool PluginEditor::isFullScreen() const
 
     auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent());
     return window != nullptr && window->isFullScreen();
-}
-
-void PluginEditor::toggleFullScreen()
-{
-    if (juce::JUCEApplicationBase::isStandaloneApp())
-    {
-        if (auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent()))
-            window->setFullScreen(! window->isFullScreen());
-
-        return;
-    }
-
-    // In a host the window is the host's: the most we can do is grow the editor to fill the screen.
-    if (scaleBeforeFit > 0.0f)
-    {
-        const float previous = scaleBeforeFit;
-        scaleBeforeFit = 0.0f;
-        applyScale(previous);
-        return;
-    }
-
-    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
-
-    if (display == nullptr)
-        return;
-
-    const auto room = display->userBounds;
-    const float fit = std::min(((float) room.getWidth() - 20.0f) / (float) baseWidth,
-                               ((float) room.getHeight() - 70.0f) / (float) baseHeight); // the host's title bar and borders
-    scaleBeforeFit = settings.scale;
-    applyScale(fit);
 }
 
 void PluginEditor::Constrainer::checkBounds(juce::Rectangle<int>& bounds, const juce::Rectangle<int>& previous, const juce::Rectangle<int>& limits,
