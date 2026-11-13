@@ -303,11 +303,11 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   2. Press the footswitch.
   3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
 - **Expression pedal** (for example plugged into the Chocolate):
-  1. Presets page > **Expression pedal...** > *Learn MIDI*, then rock the pedal from heel to toe a couple of times. (Also in a scene's right-click menu > *Expression pedal controls*.) Learning a pedal or a knob waits for a controller that moves, so a footswitch or the Bank Select message (CC 0, which many controllers send before each Program Change) is not taken by mistake.
+  1. Presets page > **Expression pedal...** > *Learn MIDI*, then rock the pedal from heel to toe a couple of times. (Also in a scene's right-click menu > *Expression pedal controls*.) Learning a pedal or a knob waits for a controller whose value changes three times, so a footswitch is not taken by mistake; do not press footswitches while learning.
   2. That is all: every scene starts on **Auto**, where the pedal moves the foot pedal that is on in that scene (Prowl Wah, Yowl or Tiptoe; the first in the chain if several are on). Switch the wah on in one scene and the whammy in another, and the pedal follows as you change scenes, or as you stomp them on and off.
   3. To choose yourself: right-click a scene > *Expression pedal controls* > any knob, or *None*. *Use this scene's choice in every scene* copies it to all eight.
   - The wah follows the pedal only with its Mode on *Expression* (on *Auto* it follows your picking).
-  4. If heel and toe are the wrong way round: **Expression pedal...** > *Invert*.
+  4. If the pedal does not sweep the whole range (the MIDI monitor in Settings shows, say, 0 to 53 instead of 0 to 127), or heel and toe are the wrong way round: **Expression pedal...** > *Calibrate heel and toe...*. Rock it heel down and press *Set heel*, then toe down and press *Set toe*: its travel now moves the whole range. *Reset to 0-127* undoes it; learning the pedal again also starts over. Calibrate first and fix what you can on the controller: a pedal that sends only a handful of values still moves in steps.
   - The treadle stays where your foot left it when the scene changes, and moving it does not mark the scene as changed.
   - Right-clicking the wah's treadle and learning it also works, but then it moves the wah in every scene and nothing else.
 - **Which presets a footswitch works in:**
