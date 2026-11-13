@@ -1,6 +1,7 @@
 #include "ui/AmpArt.h"
 
 #include "ui/Fonts.h"
+#include "ui/MetalLogo.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
@@ -881,16 +882,16 @@ void drawBadge(juce::Graphics& g, juce::Rectangle<float> badge, bool on, const j
     drawPedalIcon(g, inner.removeFromLeft(inner.getHeight() * 1.15f), PedalIcon::catHead, ink, juce::Colour(0xff121014), 79);
     inner.removeFromLeft(inner.getHeight() * 0.15f);
     const auto small = note.isEmpty() ? juce::Rectangle<float>() : inner.removeFromRight(inner.getWidth() * 0.34f);
-    g.setFont(font(inner.getHeight() * 0.72f, Weight::bold, 0.12f));
+    const auto name = metalLogo("PROWLER", inner, juce::Justification::centredLeft, 0.0f);
 
     if (on)
     {
         g.setColour(pink.withAlpha(0.25f)); // a little neon glow
-        g.drawFittedText("PROWLER", inner.translated(0.0f, 0.5f).expanded(1.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+        g.strokePath(name, juce::PathStrokeType(1.5f), juce::AffineTransform::translation(0.0f, 0.5f));
     }
 
     g.setColour(ink);
-    g.drawFittedText("PROWLER", inner.toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+    g.fillPath(name);
 
     if (note.isNotEmpty())
     {
@@ -1161,8 +1162,7 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     auto logo = juce::Rectangle<float>(fp.getWidth() * 0.075f, fp.getHeight() * 0.6f).withCentre({ fp.getX() + fp.getWidth() * 0.955f, fp.getCentreY() + fp.getHeight() * 0.04f });
     drawPedalIcon(g, logo.removeFromTop(logo.getHeight() * 0.6f), PedalIcon::catHead, faceInk, roseGold, 11);
     g.setColour(faceInk);
-    g.setFont(font(logo.getHeight() * 0.62f, Weight::bold, 0.1f));
-    g.drawText("DP", logo, juce::Justification::centredTop); // Dark Prowler
+    g.fillPath(metalLogo("PROWLER", logo.withTrimmedTop(logo.getHeight() * 0.08f).withHeight(logo.getHeight() * 0.6f).reduced(logo.getWidth() * 0.06f, 0.0f), juce::Justification::centredTop, 0.0f));
 }
 
 //==============================================================================

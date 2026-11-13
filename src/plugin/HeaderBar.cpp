@@ -7,6 +7,7 @@
 #include "ui/PedalArt.h"
 #include "ui/Fonts.h"
 #include "ui/LookAndFeel.h"
+#include "ui/MetalLogo.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
 
@@ -553,20 +554,20 @@ void HeaderBar::paintPanel(juce::Graphics& g) const
             ui::drawScrew(g, { x, y }, 4.2f, seed += 53u);
         }
 
-    // The name: enamel pink, lighter at the top, with its shadow on the metal; the line under it engraved.
+    // The name, lettered like a metal band's logo, in enamel pink, lighter at the top, with its shadow on the metal.
     auto logo = area.withTrimmedTop(strip).removeFromLeft(222.0f).reduced(18.0f, 0.0f);
     const auto nameArea = logo.withTrimmedBottom(18.0f);
-    const auto name = juce::String::fromUTF8(identity::pluginName);
-    g.setFont(ui::font(25.0f, ui::Weight::bold, 0.02f));
+    const auto name = ui::metalLogo(juce::String::fromUTF8(identity::pluginName), nameArea.reduced(0.0f, 3.0f), juce::Justification::centred, 0.6f);
     g.setColour(juce::Colours::black.withAlpha(0.75f));
-    g.drawText(name, nameArea.translated(0.8f, 1.6f), juce::Justification::bottomLeft);
+    g.fillPath(name, juce::AffineTransform::translation(0.8f, 1.6f));
     g.setColour(pink.withAlpha(0.1f));
 
     for (const auto offset : { juce::Point<float>(-1.5f, 0.0f), juce::Point<float>(1.5f, 0.0f), juce::Point<float>(0.0f, -1.5f) })
-        g.drawText(name, nameArea.translated(offset.x, offset.y), juce::Justification::bottomLeft);
+        g.fillPath(name, juce::AffineTransform::translation(offset));
 
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff7dbd), 0.0f, nameArea.getBottom() - 26.0f, pink, 0.0f, nameArea.getBottom() - 6.0f, false));
-    g.drawText(name, nameArea, juce::Justification::bottomLeft);
+    const auto letters = name.getBounds();
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffff7dbd), 0.0f, letters.getY(), pink, 0.0f, letters.getBottom(), false));
+    g.fillPath(name);
 
     const auto tagline = juce::String::fromUTF8("AMPS \xc2\xb7 PEDALS \xc2\xb7 SCENES");
     const auto taglineArea = logo.withTrimmedTop(logo.getHeight() - 22.0f);
