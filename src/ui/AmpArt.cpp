@@ -796,6 +796,51 @@ void drawBadge(juce::Graphics& g, juce::Rectangle<float> badge, bool on, const j
 }
 } // namespace
 
+void drawSlotScreen(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& letter, const juce::String& name, const juce::String& detail,
+                    juce::Colour colour, juce::Colour detailColour, bool highlighted)
+{
+    const float h = area.getHeight();
+
+    // The pocket the screen sits in: a dark rim milled into the panel, lit along its lower lip.
+    g.setColour(juce::Colours::white.withAlpha(0.35f));
+    g.fillRoundedRectangle(area.expanded(3.0f).translated(0.0f, 1.0f), h * 0.14f + 3.0f);
+    g.setColour(juce::Colour(0xff060507));
+    g.fillRoundedRectangle(area.expanded(3.0f), h * 0.14f + 3.0f);
+    drawGlassScreen(g, area, h * 0.12f, h >= 30.0f);
+
+    if (highlighted)
+    {
+        g.setColour(pink.withAlpha(0.8f));
+        g.drawRoundedRectangle(area.expanded(1.0f), h * 0.12f + 1.0f, 1.4f);
+    }
+
+    // The slot's letter in its own cell, then the name over the detail.
+    auto inner = area.reduced(h * 0.16f, h * 0.1f);
+    const auto cell = inner.removeFromLeft(h * 0.62f);
+    g.setColour(colour.withAlpha(0.14f));
+    g.fillRoundedRectangle(cell.reduced(0.0f, h * 0.06f), h * 0.1f);
+    g.setFont(font(h * 0.5f, Weight::bold));
+    drawScreenText(g, letter, cell, juce::Justification::centred, colour.withMultipliedAlpha(0.95f));
+    inner.removeFromLeft(h * 0.14f);
+
+    const bool twoLines = detail.isNotEmpty() && h >= 24.0f;
+    const auto top = twoLines ? inner.removeFromTop(inner.getHeight() * 0.58f) : inner;
+    auto nameFont = font(std::min(top.getHeight() * 0.82f, 17.0f), Weight::bold, 0.02f);
+    const float width = juce::GlyphArrangement::getStringWidth(nameFont, name);
+
+    if (width > top.getWidth())
+        nameFont = nameFont.withHeight(std::max(nameFont.getHeight() * 0.7f, nameFont.getHeight() * top.getWidth() / width));
+
+    g.setFont(nameFont);
+    drawScreenText(g, name, top, juce::Justification::centredLeft, colour);
+
+    if (twoLines)
+    {
+        g.setFont(font(std::min(inner.getHeight() * 0.8f, 11.5f), Weight::medium));
+        drawScreenText(g, detail, inner, juce::Justification::centredLeft, detailColour, false);
+    }
+}
+
 float ampAspect(int speakers, int inches)
 {
     if (speakers <= 0)
@@ -847,6 +892,7 @@ AmpHeadParts ampHeadParts(juce::Rectangle<float> b, size_t knobCount, int speake
         parts.channels.push_back(juce::Rectangle<float>(cw, cw).withCentre({ fp.getX() + fp.getWidth() * (0.14f + 0.043f * (float) i),
                                                                                fp.getCentreY() + fp.getHeight() * 0.08f }));
 
+    parts.screen = { fp.getX() + fp.getWidth() * 0.105f, fp.getY() + fp.getHeight() * 0.09f, fp.getWidth() * 0.21f, fp.getHeight() * 0.31f };
     parts.normalise = { fp.getX() + fp.getWidth() * 0.825f, fp.getCentreY() + fp.getHeight() * 0.08f };
     parts.power = { fp.getX() + fp.getWidth() * 0.885f, fp.getCentreY() + fp.getHeight() * 0.08f };
     parts.toggleSize = fp.getHeight() * 0.06f;
@@ -963,10 +1009,7 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
         g.fillRoundedRectangle(juce::Rectangle<float>(jr * 0.95f, jr * 1.6f).withCentre(jack.translated(0.0f, jr * 0.5f)), jr * 0.3f);
     }
 
-    // Channel buttons A-D.
-    label("Channel", { (parts.channels.front().getCentreX() + parts.channels.back().getCentreX()) * 0.5f,
-                       parts.channels.front().getY() - labelH * 1.2f }, W * 0.16f);
-
+    // Channel buttons A-D, under the screen that names the channel's capture (the amp's owner draws it).
     for (int i = 0; i < 4; ++i)
     {
         const auto r = parts.channels[(size_t) i];

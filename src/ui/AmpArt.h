@@ -41,6 +41,7 @@ struct AmpHeadParts
 {
     juce::Rectangle<float> body, grille, faceplate;
     juce::Rectangle<float> cloth;      // combos: the speakers' grille cloth (a head has the valve grille instead)
+    juce::Rectangle<float> screen;     // the glass screen on the panel, above the channel buttons: the capture's name
     std::vector<juce::Point<float>> knobs;
     float knobRadius = 0.0f;
     std::vector<juce::Rectangle<float>> channels; // A..D buttons
@@ -53,6 +54,13 @@ AmpHeadParts ampHeadParts(juce::Rectangle<float> bounds, size_t knobCount, int s
 
 /** The amp (a head, or a combo when look.speakers is not 0): a box with real depth, seen a little from above. */
 void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHeadLook& look);
+
+/**
+    The screen of an amp or cab slot, set into a panel: black glass with the slot's letter, the name of
+    what is in it and a smaller line under it, glowing in `colour`.
+*/
+void drawSlotScreen(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& letter, const juce::String& name, const juce::String& detail,
+                    juce::Colour colour, juce::Colour detailColour, bool highlighted);
 
 /** Width over height of the amp's bounds: a head, or a combo by its speakers. */
 float ampAspect(int speakers, int inches);

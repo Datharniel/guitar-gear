@@ -6,43 +6,11 @@
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
+#include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
 namespace dsg
 {
-
-namespace
-{
-void drawCard(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title)
-{
-    ui::drawPanel(g, area, title);
-}
-
-void selectedSlotText(PluginProcessor& p, SlotKind kind, juce::String& name, juce::String& credit)
-{
-    const int slot = juce::roundToInt(p.getParameters().getRawParameterValue(kind == SlotKind::amp ? params::id::ampSlot : params::id::cabSlot)->load());
-    const auto status = p.getEngine().getSlotStatus(kind, slot);
-    credit.clear();
-
-    if (status.state != Engine::SlotStatus::State::loaded)
-    {
-        name = "Slot " + params::slotNames[slot] + " is empty";
-        return;
-    }
-
-    name = status.file.getFileNameWithoutExtension();
-
-    if (const auto entry = p.getRig().getTone3000Library().find(status.file))
-    {
-        name = entry->toneTitle;
-        credit = "TONE3000  |  by " + entry->creator + "  |  " + t3k::licenseLabel(entry->license);
-    }
-    else
-    {
-        credit = status.detail;
-    }
-}
-} // namespace
 
 //==============================================================================
 PedalShelf::PedalShelf(PluginProcessor& processorToUse, PedalZone zoneToShow)
@@ -291,140 +259,287 @@ void PedalShelf::BoardRow::paint(juce::Graphics& g)
 //==============================================================================
 namespace
 {
-/** The capture's or IR's name and credit, centred under the gear. */
-void drawNameplate(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& kind, const juce::String& name, const juce::String& credit)
+bool drawerStartsOpen[2] { false, false }; // amp, cab: for the session
+
+bool& drawerState(SlotKind kind)
 {
-    const auto& theme = ui::currentTheme();
-    const bool dark = theme.name == "Dark";
-    g.setColour(theme.accentText);
-    g.setFont(ui::font(11.0f, ui::Weight::bold, 0.3f));
-    g.drawText(kind, area.removeFromTop(16.0f), juce::Justification::centred);
-    g.setColour(dark ? juce::Colours::white : theme.text);
-    g.setFont(ui::font(20.0f, ui::Weight::semibold, 0.02f));
-    g.drawText(name, area.removeFromTop(26.0f), juce::Justification::centred, true);
-    g.setColour(theme.dimText);
-    g.setFont(ui::font(12.0f));
-    g.drawText(credit, area.removeFromTop(18.0f), juce::Justification::centred, true);
+    return drawerStartsOpen[kind == SlotKind::amp ? 0 : 1];
+}
+
+void drawStageIn(juce::Graphics& g, juce::Rectangle<float> area, float floorY, juce::uint32 seed)
+{
+    juce::Path clip;
+    clip.addRoundedRectangle(area, 12.0f);
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(clip);
+    ui::drawStage(g, area, floorY, seed);
 }
 } // namespace
 
-AmpSection::AmpSection(PluginProcessor& processorToUse)
-    : processor(processorToUse),
-      slots(processorToUse, SlotKind::amp, params::id::ampSlot),
-      head(processorToUse)
+void setSlotDrawerOpen(SlotKind kind, bool open)
 {
-    slots.onTone3000 = [this](SlotKind k, int s, int t)
+    drawerState(kind) = open;
+}
+
+SlotDrawer::SlotDrawer(PluginProcessor& processorToUse, SlotKind slotKind, const char* slotParameterId, const juce::String& titleToShow)
+    : list(processorToUse, slotKind, slotParameterId),
+      processor(processorToUse),
+      kind(slotKind),
+      slotParameter(processorToUse.getParameters().getParameter(slotParameterId)),
+      title(titleToShow)
+{
+    setTooltip("The four slots: load, TONE3000, clear, or drop a file on a row. Click to open or close.");
+    addAndMakeVisible(list);
+    setOpen(drawerState(kind), false);
+}
+
+SlotDrawer::~SlotDrawer()
+{
+    if (listening)
+        juce::Desktop::getInstance().removeGlobalMouseListener(&outside);
+}
+
+bool SlotDrawer::isOpen() const
+{
+    return drawerState(kind);
+}
+
+juce::Rectangle<int> SlotDrawer::boundsFor(bool open) const
+{
+    const int height = getParentComponent() != nullptr ? getParentHeight() : getHeight();
+    return { open ? 0 : -panelWidth, 0, panelWidth + handleWidth, height };
+}
+
+void SlotDrawer::place()
+{
+    juce::Desktop::getInstance().getAnimator().cancelAnimation(this, false);
+    setBounds(boundsFor(isOpen()));
+}
+
+void SlotDrawer::setOpen(bool shouldBeOpen, bool animate)
+{
+    drawerState(kind) = shouldBeOpen;
+
+    if (shouldBeOpen != listening)
+    {
+        // While open, a click on the stage beside it closes it.
+        if (shouldBeOpen)
+            juce::Desktop::getInstance().addGlobalMouseListener(&outside);
+        else
+            juce::Desktop::getInstance().removeGlobalMouseListener(&outside);
+
+        listening = shouldBeOpen;
+    }
+
+    if (shouldBeOpen)
+        list.refresh();
+
+    if (animate && isShowing())
+        juce::Desktop::getInstance().getAnimator().animateComponent(this, boundsFor(shouldBeOpen), 1.0f, 170, false, 1.0, 0.0);
+    else
+        place();
+
+    repaint();
+}
+
+void SlotDrawer::Outside::mouseDown(const juce::MouseEvent& e)
+{
+    auto* parent = drawer.getParentComponent();
+
+    if (parent == nullptr || ! drawer.isOpen() || e.eventComponent == &drawer || drawer.isParentOf(e.eventComponent))
+        return;
+
+    if (e.eventComponent == parent || parent->isParentOf(e.eventComponent))
+        drawer.setOpen(false, true);
+}
+
+std::vector<int> SlotDrawer::slotStates() const
+{
+    // Per slot: 0 empty, 1 has a file, 2 busy, 3 a problem; plus 10 for the slot that plays.
+    const int selected = slotParameter != nullptr ? juce::roundToInt(slotParameter->convertFrom0to1(slotParameter->getValue())) : 0;
+    std::vector<int> states;
+
+    for (int i = 0; i < Engine::numSlots; ++i)
+    {
+        const auto d = describeSlot(processor, kind, i);
+        const int state = d.tone == SlotDescription::Tone::problem || d.detailIsProblem ? 3 : d.tone == SlotDescription::Tone::busy ? 2 : d.hasFile ? 1 : 0;
+        states.push_back(state + (i == selected ? 10 : 0));
+    }
+
+    return states;
+}
+
+void SlotDrawer::refresh()
+{
+    if (isOpen())
+        list.refresh();
+
+    if (auto states = slotStates(); states != shownStates)
+    {
+        shownStates = std::move(states);
+        repaint();
+    }
+}
+
+juce::Rectangle<float> SlotDrawer::tab() const
+{
+    const float height = std::min(204.0f, (float) getHeight() - 40.0f);
+    return { (float) panelWidth - 3.0f, ((float) getHeight() - height) * 0.5f, (float) handleWidth + 1.0f, height };
+}
+
+bool SlotDrawer::hitTest(int x, int y)
+{
+    return (x < panelWidth && getX() > -panelWidth) || tab().contains((float) x, (float) y); // closed: only the handle
+}
+
+void SlotDrawer::mouseDown(const juce::MouseEvent& e)
+{
+    if (tab().contains(e.position))
+        setOpen(! isOpen(), true);
+}
+
+void SlotDrawer::resized()
+{
+    list.setBounds(juce::Rectangle<int>(0, 0, panelWidth, getHeight()).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
+}
+
+void SlotDrawer::paint(juce::Graphics& g)
+{
+    const juce::Colour pink(0xffff2e93);
+    const auto pull = tab();
+
+    // The pull tab: dark anodised metal standing off the stage, rounded at its free end, lit from the top left.
+    {
+        juce::Path shape;
+        shape.addRoundedRectangle(pull.getX(), pull.getY(), pull.getWidth(), pull.getHeight(), 9.0f, 9.0f, false, true, false, true);
+        juce::DropShadow(juce::Colours::black.withAlpha(0.6f), 8, { 3, 5 }).drawForPath(g, shape);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff34323a), pull.getX(), pull.getY(), juce::Colour(0xff131216), pull.getRight(), pull.getBottom(), false));
+        g.fillPath(shape);
+        juce::ColourGradient bevel(juce::Colours::white.withAlpha(0.22f), pull.getX(), pull.getY(), juce::Colours::black.withAlpha(0.5f), pull.getRight(), pull.getBottom(), false);
+        bevel.addColour(0.4, juce::Colours::white.withAlpha(0.04f));
+        g.setGradientFill(bevel);
+        g.strokePath(shape, juce::PathStrokeType(1.4f), juce::AffineTransform::translation(-0.6f, 0.0f));
+        g.setColour(juce::Colours::black.withAlpha(0.8f));
+        g.strokePath(shape, juce::PathStrokeType(1.0f));
+    }
+
+    const float cx = pull.getCentreX() + 1.0f;
+
+    // A chevron (the way it moves), grip grooves, the engraved name, then a light and a letter per slot.
+    {
+        const float s = 4.0f, y = pull.getY() + 16.0f, dir = isOpen() ? -1.0f : 1.0f;
+        juce::Path chevron;
+        chevron.startNewSubPath(cx - dir * s * 0.5f, y - s);
+        chevron.lineTo(cx + dir * s * 0.5f, y);
+        chevron.lineTo(cx - dir * s * 0.5f, y + s);
+        g.setColour(pink);
+        g.strokePath(chevron, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const float y = pull.getY() + 30.0f + (float) i * 4.0f;
+        g.setColour(juce::Colours::black.withAlpha(0.7f));
+        g.fillRect(pull.getX() + 8.0f, y, pull.getWidth() - 15.0f, 1.2f);
+        g.setColour(juce::Colours::white.withAlpha(0.12f));
+        g.fillRect(pull.getX() + 8.0f, y + 1.2f, pull.getWidth() - 15.0f, 0.8f);
+    }
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        const juce::Point<float> at { cx, pull.getY() + 76.0f };
+        g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi, at.x, at.y));
+        g.setFont(ui::font(10.5f, ui::Weight::bold, 0.3f));
+        const auto text = juce::Rectangle<float>(70.0f, 14.0f).withCentre(at);
+        g.setColour(juce::Colours::black.withAlpha(0.8f)); // engraved: its shade, then the paint in it
+        g.drawText("SLOTS", text.translated(0.0f, -1.0f), juce::Justification::centred);
+        g.setColour(juce::Colour(0xffc9c5d0));
+        g.drawText("SLOTS", text, juce::Justification::centred);
+    }
+
+    const auto states = slotStates();
+
+    for (int i = 0; i < (int) states.size(); ++i)
+    {
+        const int state = states[(size_t) i] % 10;
+        const bool selected = states[(size_t) i] >= 10;
+        const float y = pull.getY() + pull.getHeight() - 84.0f + (float) i * 20.0f;
+        const auto colour = state == 3 ? juce::Colour(0xffff5a5a) : state == 2 ? juce::Colour(0xffffc23d) : pink;
+        ui::drawJewelLed(g, { pull.getX() + 10.0f, y }, 3.6f, selected || state >= 2, colour);
+        g.setFont(ui::font(11.0f, ui::Weight::bold));
+        g.setColour(selected ? juce::Colours::white : state == 0 ? juce::Colour(0xff6c6c74) : juce::Colour(0xffc9c5d0));
+        g.drawText(params::slotNames[i], juce::Rectangle<float>(12.0f, 14.0f).withCentre({ pull.getX() + 22.0f, y }), juce::Justification::centred);
+    }
+
+    // The drawer itself: the slots' card.
+    if (getX() > -panelWidth)
+        ui::drawPanel(g, juce::Rectangle<float>(0.0f, 0.0f, (float) panelWidth, (float) getHeight()), title);
+}
+
+//==============================================================================
+AmpSection::AmpSection(PluginProcessor& processorToUse)
+    : head(processorToUse),
+      drawer(processorToUse, SlotKind::amp, params::id::ampSlot, "Amp slots  (NAM captures)")
+{
+    drawer.list.onTone3000 = head.onTone3000 = [this](SlotKind k, int s, int t)
     {
         if (onTone3000)
             onTone3000(k, s, t);
     };
 
-    addAndMakeVisible(slots);
     addAndMakeVisible(head);
+    addAndMakeVisible(drawer);
     refresh();
 }
 
 void AmpSection::refresh()
 {
-    slots.refresh();
+    drawer.refresh();
     head.refresh();
-    juce::String name, credit;
-    selectedSlotText(processor, SlotKind::amp, name, credit);
-
-    if (name != captureName || credit != captureCredit)
-    {
-        captureName = name;
-        captureCredit = credit;
-        repaint();
-    }
-}
-
-juce::Rectangle<int> AmpSection::stage() const
-{
-    return getLocalBounds().withTrimmedLeft(420);
 }
 
 void AmpSection::paint(juce::Graphics& g)
 {
-    drawCard(g, getLocalBounds().withWidth(404).toFloat(), "Amp slots  (NAM captures)");
-
-    const auto area = stage().toFloat();
-    {
-        juce::Path clip;
-        clip.addRoundedRectangle(area, 12.0f);
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(clip);
-        ui::drawStage(g, area, (float) head.getBottom() - 30.0f, 3);
-    }
-
-    drawNameplate(g, area.withTop((float) head.getBottom() + 4.0f).reduced(24.0f, 0.0f), "AMP", captureName, captureCredit);
+    drawStageIn(g, getLocalBounds().toFloat(), (float) head.getBottom() - 30.0f, 3);
 }
 
 void AmpSection::resized()
 {
-    slots.setBounds(getLocalBounds().withWidth(404).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
-    head.setBounds(stage().withTrimmedTop(24).withTrimmedBottom(76)); // full width: the input cable runs off the stage's edge
+    head.setBounds(getLocalBounds().withTrimmedTop(24).withTrimmedBottom(40)); // full width: the input cable runs off the stage's edge
+    drawer.place();
 }
 
 //==============================================================================
 CabSection::CabSection(PluginProcessor& processorToUse)
-    : processor(processorToUse),
-      slots(processorToUse, SlotKind::cab, params::id::cabSlot),
-      cabinet(processorToUse)
+    : cabinet(processorToUse),
+      drawer(processorToUse, SlotKind::cab, params::id::cabSlot, "Cab slots  (impulse responses)")
 {
-    slots.onTone3000 = [this](SlotKind k, int s, int t)
+    drawer.list.onTone3000 = cabinet.onTone3000 = [this](SlotKind k, int s, int t)
     {
         if (onTone3000)
             onTone3000(k, s, t);
     };
 
-    addAndMakeVisible(slots);
     addAndMakeVisible(cabinet);
+    addAndMakeVisible(drawer);
     refresh();
 }
 
 void CabSection::refresh()
 {
-    slots.refresh();
+    drawer.refresh();
     cabinet.refresh();
-    juce::String name, credit;
-    selectedSlotText(processor, SlotKind::cab, name, credit);
-
-    if (name != irName || credit != irCredit)
-    {
-        irName = name;
-        irCredit = credit;
-        repaint();
-    }
-}
-
-juce::Rectangle<int> CabSection::stage() const
-{
-    return getLocalBounds().withTrimmedLeft(420);
 }
 
 void CabSection::paint(juce::Graphics& g)
 {
-    drawCard(g, getLocalBounds().withWidth(404).toFloat(), "Cab slots  (impulse responses)");
-
-    const auto area = stage().toFloat();
-    {
-        juce::Path clip;
-        clip.addRoundedRectangle(area, 12.0f);
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(clip);
-        ui::drawStage(g, area, (float) cabinet.getBottom() - 40.0f, 5);
-    }
-
-    // The IR's name above the control box.
-    const auto plate = cabinet.plateArea().translated((float) cabinet.getX(), (float) cabinet.getY());
-    drawNameplate(g, plate.withY(area.getY() + 40.0f).withHeight(64.0f).expanded(30.0f, 0.0f), "CAB", irName, irCredit);
+    drawStageIn(g, getLocalBounds().toFloat(), (float) cabinet.getBottom() - 40.0f, 5);
 }
 
 void CabSection::resized()
 {
-    slots.setBounds(getLocalBounds().withWidth(404).reduced(14, 0).withTrimmedTop(40).withTrimmedBottom(14));
-    cabinet.setBounds(stage().withTrimmedTop(20).withTrimmedBottom(10).reduced(8, 0));
+    cabinet.setBounds(getLocalBounds().withTrimmedTop(20).withTrimmedBottom(10).reduced(8, 0));
+    drawer.place();
 }
 
 //==============================================================================

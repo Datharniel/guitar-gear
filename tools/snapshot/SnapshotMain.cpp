@@ -10,6 +10,9 @@
 //   dsg_snapshot tone3000 <output.png> [scale]
 //       The editor's TONE3000 page.
 //
+//   dsg_snapshot amp-drawer|cab-drawer <output.png>
+//       The amp or cab page with its slot drawer open (add "-light" after it for the light theme).
+//
 //   dsg_snapshot amp|cab <output.png> <scale> <look>
 //       The amp or the cab drawn as a look: "head", "combo 2x12", "combo 1x10"...; "4x12", "2x12", "1x10"...
 //
@@ -21,6 +24,7 @@
 #include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "plugin/RigPage.h"
 #include "AmpSheet.h"
 #include "FontSheet.h"
 #include "PedalSheet.h"
@@ -223,6 +227,10 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
 
         processor.updateFromEngine();
     }
+
+    // "amp-drawer", "cab-drawer": with the slot drawer open.
+    dsg::setSlotDrawerOpen(dsg::SlotKind::amp, page.contains("-drawer"));
+    dsg::setSlotDrawerOpen(dsg::SlotKind::cab, page.contains("-drawer"));
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditorAndMakeActive());
 

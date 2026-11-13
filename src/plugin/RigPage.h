@@ -57,7 +57,61 @@ private:
     bool built = false;
 };
 
-/** The amp: its four slots, and the amp head on a stage (knobs, A-D channels, Normalise). */
+/**
+    The slot list (A-D: file, status, Load, T3K, Clear, drop a file on a row) as a drawer at the left
+    edge of the amp's or the cab's stage. Closed, only its handle shows: a pull tab with the four
+    slots' lights (pink: the slot that plays; red: a missing or failed file; amber: loading). Click
+    the tab to slide the drawer over the stage; click it again, or the stage, to close it. Open or
+    closed is remembered per page for the session.
+*/
+class SlotDrawer final : public juce::Component,
+                         public juce::SettableTooltipClient
+{
+public:
+    SlotDrawer(PluginProcessor& processor, SlotKind kind, const char* slotParameterId, const juce::String& title);
+    ~SlotDrawer() override;
+
+    static constexpr int panelWidth = 404, handleWidth = 30;
+
+    SlotList list;
+
+    /** Puts the drawer where it belongs in its parent (call from the parent's resized). */
+    void place();
+    void setOpen(bool shouldBeOpen, bool animate);
+    bool isOpen() const;
+    void refresh();
+
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+    bool hitTest(int x, int y) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+
+private:
+    /** Closes the drawer when the stage beside it is clicked (listens to every click while the drawer is open). */
+    struct Outside final : public juce::MouseListener
+    {
+        explicit Outside(SlotDrawer& d) : drawer(d) {}
+        void mouseDown(const juce::MouseEvent& e) override;
+        SlotDrawer& drawer;
+    };
+
+    juce::Rectangle<float> tab() const;
+    juce::Rectangle<int> boundsFor(bool open) const;
+    std::vector<int> slotStates() const;
+
+    PluginProcessor& processor;
+    SlotKind kind;
+    juce::RangedAudioParameter* slotParameter = nullptr;
+    juce::String title;
+    Outside outside { *this };
+    bool listening = false;
+    std::vector<int> shownStates;
+};
+
+/** Whether the slot drawer of the amp's or the cab's page is open when its page is next built (this session; snapshots use it). */
+void setSlotDrawerOpen(SlotKind kind, bool open);
+
+/** The amp on its stage (knobs, the channel's screen, A-D channels, Normalise, Power), and its slots in a drawer. */
 class AmpSection final : public juce::Component
 {
 public:
@@ -69,15 +123,11 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    juce::Rectangle<int> stage() const;
-
-    PluginProcessor& processor;
-    SlotList slots;
     AmpHeadComponent head;
-    juce::String captureName, captureCredit;
+    SlotDrawer drawer;
 };
 
-/** The cab: its four slots, and the cab with its control box on a stage. */
+/** The cab with its control box on its stage, and its slots in a drawer. */
 class CabSection final : public juce::Component
 {
 public:
@@ -89,12 +139,8 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    juce::Rectangle<int> stage() const;
-
-    PluginProcessor& processor;
-    SlotList slots;
     CabComponent cabinet;
-    juce::String irName, irCredit;
+    SlotDrawer drawer;
 };
 
 /** The Rig page: the chain strip and the section in focus. */
