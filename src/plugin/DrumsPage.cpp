@@ -5,6 +5,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/RigPanels.h"
+#include "ui/LookAndFeel.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
@@ -598,6 +599,7 @@ DrumsPage::DrumsPage(PluginProcessor& processorToUse)
 
     swing.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     swing.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    ui::letHardwareOverhang(swing);
     swing.setRange(0.0, 1.0, 0.01);
     swing.setDoubleClickReturnValue(true, 0.0);
     swing.setTooltip("Swing: every second 8th or 16th comes later (50 % straight, 67 % a triplet feel, 75 % dotted). Only on 8ths and 16ths.");

@@ -404,6 +404,17 @@ GearLook Rig::getSlotLook(SlotKind kind, int slot) const
         if (const auto chosen = gearLookFromText(stored.look, kind))
             return *chosen;
 
+    return guessSlotLook(kind, slot);
+}
+
+bool Rig::hasSlotFile(SlotKind kind, int slot) const
+{
+    return slot >= 0 && slot < slotCount(kind) && slotFileInEngine(kind, slot) != juce::File();
+}
+
+GearLook Rig::guessSlotLook(SlotKind kind, int slot) const
+{
+    const auto file = slotFileInEngine(kind, slot);
     auto names = file.getFileNameWithoutExtension();
     bool withCab = false;
 

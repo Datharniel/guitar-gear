@@ -10,6 +10,12 @@
 //   dsg_snapshot tone3000 <output.png> [scale]
 //       The editor's TONE3000 page.
 //
+//   dsg_snapshot amp-drawer|cab-drawer <output.png>
+//       The amp or cab page with its slot drawer open (add "-light" after it for the light theme).
+//
+//   dsg_snapshot amp|cab <output.png> <scale> <look>
+//       The amp or the cab drawn as a look: "head", "combo 2x12", "combo 1x10"...; "4x12", "2x12", "1x10"...
+//
 //   dsg_snapshot design <output-folder> [scale]
 //       design-sheet-dark.png and design-sheet-light.png.
 
@@ -18,11 +24,13 @@
 #include "plugin/PluginEditor.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "plugin/RigPage.h"
 #include "AmpSheet.h"
 #include "FontSheet.h"
 #include "PedalSheet.h"
 #include "ui/DesignSheet.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <chrono>
@@ -58,7 +66,7 @@ void waitForLoads(dsg::PluginProcessor& processor)
     processor.updateFromEngine();
 }
 
-int renderEditor(const juce::File& output, float scale, const juce::String& page)
+int renderEditor(const juce::File& output, float scale, const juce::String& page, const juce::String& lookText = {})
 {
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
@@ -92,7 +100,44 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     }
 #endif
 
+    // A look for the amp or the cab ("combo 2x12", "head"; "2x12", "1x10"...): the cab gets a small
+    // impulse response to carry it (a look belongs to the file in the slot).
+    const bool cabPage = page.startsWith("cab");
+
+    if (lookText.isNotEmpty() && cabPage)
+    {
+        const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("dsg-snapshot-ir.wav");
+        file.deleteFile();
+        juce::AudioBuffer<float> impulse(1, 2048);
+        impulse.clear();
+        juce::Random random(3);
+
+        for (int i = 0; i < impulse.getNumSamples(); ++i)
+            impulse.setSample(0, i, (i == 0 ? 0.8f : 0.2f * (random.nextFloat() - 0.5f)) * std::exp(-(float) i / 300.0f));
+
+        juce::WavAudioFormat wav;
+
+        {
+            std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
+
+            if (auto writer = stream != nullptr ? wav.createWriterFor(stream, juce::AudioFormatWriterOptions {}.withSampleRate(48000.0).withNumChannels(1).withBitsPerSample(24)) : nullptr)
+                writer->writeFromAudioSampleBuffer(impulse, 0, impulse.getNumSamples());
+        }
+
+        processor.getEngine().requestLoad(dsg::SlotKind::cab, 0, file);
+    }
+
     waitForLoads(processor);
+
+    if (lookText.isNotEmpty())
+    {
+        const auto kind = cabPage ? dsg::SlotKind::cab : dsg::SlotKind::amp;
+
+        if (const auto look = dsg::gearLookFromText(lookText, kind))
+            processor.getRig().setSlotLook(kind, 0, look);
+        else
+            std::cerr << "Unknown look: " << lookText << std::endl;
+    }
 
     // The looper first on the post board, playing a two-second loop it has just recorded.
     if (page.startsWith("looper"))
@@ -182,6 +227,10 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
 
         processor.updateFromEngine();
     }
+
+    // "amp-drawer", "cab-drawer": with the slot drawer open.
+    dsg::setSlotDrawerOpen(dsg::SlotKind::amp, page.contains("-drawer"));
+    dsg::setSlotDrawerOpen(dsg::SlotKind::cab, page.contains("-drawer"));
 
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditorAndMakeActive());
 
@@ -293,7 +342,7 @@ int main(int argc, char** argv)
     if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
-                            args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);
+                            args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0], args.size() >= 4 ? args[3] : juce::String());
 
     if (args.size() >= 2 && args[0] == "design")
         return renderDesignSheets(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),

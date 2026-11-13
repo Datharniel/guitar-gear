@@ -1,10 +1,13 @@
 #include "plugin/HardwareComponents.h"
 
+#include "plugin/GearLookMenu.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
+#include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
 
@@ -39,15 +42,130 @@ std::vector<float> HardwarePanel::watchedValues() const
     return values;
 }
 
+int HardwarePanel::selectedSlot() const
+{
+    return juce::jlimit(0, Engine::numSlots - 1, indexOf(slotParameterId()));
+}
+
 void HardwarePanel::refresh()
 {
     auto values = watchedValues();
+    auto description = describeSlot(processor, slotKind(), selectedSlot());
 
-    if (values != lastValues)
+    if (values != lastValues || ! (description == lastDescription))
     {
         lastValues = std::move(values);
+        lastDescription = std::move(description);
         repaint();
     }
+}
+
+void HardwarePanel::paintSlotScreen(juce::Graphics& g) const
+{
+    const auto d = describeSlot(processor, slotKind(), selectedSlot());
+    const auto problem = slotToneColour(SlotDescription::Tone::problem);
+    ui::drawSlotScreen(g, screenArea(), params::slotNames[selectedSlot()], d.name, d.detail, slotToneColour(d.tone),
+                       d.detailIsProblem ? problem.withAlpha(0.85f) : slotToneColour(SlotDescription::Tone::loaded).withAlpha(0.55f), dropHover);
+}
+
+void HardwarePanel::chooseFile()
+{
+    static juce::File lastFolder[2] { juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads"),
+                                      juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads") };
+    const auto kind = slotKind();
+    const int slot = selectedSlot();
+    const int which = kind == SlotKind::amp ? 0 : 1;
+
+    chooser = std::make_unique<juce::FileChooser>(kind == SlotKind::amp ? "Load an amp capture (.nam) into slot " + params::slotNames[slot]
+                                                                        : "Load a cab impulse response into slot " + params::slotNames[slot],
+                                                  lastFolder[which], kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [safe = juce::Component::SafePointer<HardwarePanel>(this), kind, slot, which](const juce::FileChooser& picked)
+                         {
+                             const auto file = picked.getResult();
+
+                             if (safe == nullptr || ! file.existsAsFile())
+                                 return;
+
+                             lastFolder[which] = file.getParentDirectory();
+                             safe->processor.getRig().loadSlotFile(kind, slot, file);
+                             safe->refresh();
+                         });
+}
+
+void HardwarePanel::showSlotMenu()
+{
+    auto& rig = processor.getRig();
+    const auto kind = slotKind();
+    const int slot = selectedSlot();
+    const auto d = describeSlot(processor, kind, slot);
+    const bool amp = kind == SlotKind::amp;
+    constexpr int loadId = 1, browseId = 2, replaceId = 3, clearId = 4, firstLookId = 100;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader(juce::String(amp ? "Amp slot " : "Cab slot ") + params::slotNames[slot] + (d.hasFile ? ":  " + d.name : juce::String("  (empty)")));
+    menu.addItem(loadId, amp ? "Load a capture (.nam)..." : "Load an impulse response (.wav)...");
+    menu.addItem(browseId, "Find on TONE3000...");
+
+    if (d.needsReplacement)
+        menu.addItem(replaceId, "Find a replacement on TONE3000...");
+
+    menu.addItem(clearId, "Clear", d.hasFile);
+    menu.addSeparator();
+
+    juce::PopupMenu looks;
+    const int lookCount = addGearLookItems(looks, rig, kind, slot, firstLookId);
+    menu.addSubMenu(juce::String("Looks like  (") + gearLookLabel(rig.getSlotLook(kind, slot), kind) + ")", looks, canChooseGearLook(rig, kind, slot));
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(),
+                       [safe = juce::Component::SafePointer<HardwarePanel>(this), kind, slot, lookCount](int result)
+                       {
+                           if (safe == nullptr || result == 0)
+                               return;
+
+                           auto& p = safe->processor;
+
+                           if (result == loadId)
+                               safe->chooseFile();
+                           else if ((result == browseId || result == replaceId) && safe->onTone3000)
+                               safe->onTone3000(kind, slot, result == replaceId ? p.getRig().getRecovery(kind, slot).toneId : 0);
+                           else if (result == clearId)
+                               p.getEngine().requestLoad(kind, slot, {});
+                           else if (result >= firstLookId && result < firstLookId + lookCount)
+                               chooseGearLook(p.getRig(), kind, slot, result - firstLookId);
+
+                           safe->refresh();
+
+                           if (auto* parent = safe->getParentComponent())
+                               parent->repaint();
+                       });
+}
+
+bool HardwarePanel::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return files.size() == 1
+           && (slotKind() == SlotKind::amp ? juce::File(files[0]).hasFileExtension(".nam") : juce::File(files[0]).hasFileExtension(".wav;.aif;.aiff;.flac"));
+}
+
+void HardwarePanel::fileDragEnter(const juce::StringArray&, int, int)
+{
+    dropHover = true;
+    repaint();
+}
+
+void HardwarePanel::fileDragExit(const juce::StringArray&)
+{
+    dropHover = false;
+    repaint();
+}
+
+void HardwarePanel::filesDropped(const juce::StringArray& files, int, int)
+{
+    dropHover = false;
+    processor.getRig().loadSlotFile(slotKind(), selectedSlot(), juce::File(files[0]));
+    refresh();
+    repaint();
 }
 
 int HardwarePanel::findControl(juce::Point<float> position) const
@@ -72,7 +190,7 @@ void HardwarePanel::mouseMove(const juce::MouseEvent& e)
 
     if (index < 0)
     {
-        setMouseCursor(juce::MouseCursor::NormalCursor);
+        setMouseCursor(screenArea().contains(e.position) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         return;
     }
 
@@ -84,7 +202,13 @@ void HardwarePanel::mouseDown(const juce::MouseEvent& e)
     const int index = findControl(e.position);
 
     if (index < 0)
+    {
+        // The screen (any click) or the gear itself (right-click): the slot's menu.
+        if (screenArea().contains(e.position) || (e.mods.isPopupMenu() && gearArea().contains(e.position)))
+            showSlotMenu();
+
         return;
+    }
 
     const auto control = controls()[(size_t) index];
     auto* parameter = parameterOf(control);
@@ -182,6 +306,24 @@ void HardwarePanel::mouseDoubleClick(const juce::MouseEvent& e)
     }
 }
 
+juce::String HardwarePanel::getTooltip()
+{
+    const auto at = getMouseXYRelative().toFloat();
+
+    if (findControl(at) >= 0)
+        return {};
+
+    const bool amp = slotKind() == SlotKind::amp;
+
+    if (screenArea().contains(at))
+        return lastDescription.detail + (lastDescription.detail.isNotEmpty() ? "\n" : "")
+               + (amp ? "Click: load a capture, find one on TONE3000, clear, or choose how the amp looks. Or drop a .nam on the amp."
+                      : "Click: load an impulse response, find one on TONE3000, clear, or choose how the cab looks. Or drop a .wav on the cab.");
+
+    return gearArea().contains(at) ? juce::String(amp ? "Right-click the amp: its capture and how it looks (head or combo)" : "Right-click the cab: its impulse response and how it looks")
+                                   : juce::String();
+}
+
 void HardwarePanel::paintOverChildren(juce::Graphics& g)
 {
     if (bubble.isEmpty())
@@ -216,16 +358,30 @@ AmpHeadComponent::AmpHeadComponent(PluginProcessor& processorToUse)
     refresh();
 }
 
+GearLook AmpHeadComponent::look() const
+{
+    return processor.getRig().getSlotLook(SlotKind::amp, indexOf(params::id::ampSlot));
+}
+
+int AmpHeadComponent::speakers() const
+{
+    const auto current = look();
+    return current.combo ? current.speakerCount() : 0;
+}
+
 juce::Rectangle<float> AmpHeadComponent::headArea() const
 {
-    const auto b = getLocalBounds().toFloat().withTrimmedLeft(34.0f).withTrimmedRight(44.0f).withTrimmedTop(6.0f).withTrimmedBottom(34.0f);
-    const float width = std::min(b.getWidth(), b.getHeight() * 2.4f);
-    return b.withSizeKeepingCentre(width, width / 2.4f);
+    // Standing on the stage's floor, as wide as fits: a head is wide and low, a combo taller.
+    const auto b = getLocalBounds().toFloat().withTrimmedLeft(52.0f).withTrimmedRight(52.0f).withTrimmedTop(6.0f).withTrimmedBottom(12.0f);
+    const float aspect = ui::ampAspect(speakers(), look().speakerInches());
+    const float width = std::min(b.getWidth(), b.getHeight() * aspect);
+    const float height = width / aspect;
+    return { b.getCentreX() - width * 0.5f, b.getBottom() - height, width, height };
 }
 
 std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
 {
-    const auto parts = ui::ampHeadParts(headArea(), std::size(ampKnobIds));
+    const auto parts = ui::ampHeadParts(headArea(), std::size(ampKnobIds), speakers());
     std::vector<Control> result;
 
     for (size_t i = 0; i < parts.knobs.size(); ++i)
@@ -239,6 +395,16 @@ std::vector<HardwarePanel::Control> AmpHeadComponent::controls() const
     return result;
 }
 
+const char* AmpHeadComponent::slotParameterId() const
+{
+    return params::id::ampSlot;
+}
+
+juce::Rectangle<float> AmpHeadComponent::screenArea() const
+{
+    return ui::ampHeadParts(headArea(), std::size(ampKnobIds), speakers()).screen;
+}
+
 std::vector<float> AmpHeadComponent::watchedValues() const
 {
     auto values = HardwarePanel::watchedValues();
@@ -246,6 +412,7 @@ std::vector<float> AmpHeadComponent::watchedValues() const
     for (int i = 0; i < 4; ++i)
         values.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded ? 1.0f : 0.0f);
 
+    values.push_back((float) (speakers() * 100 + look().speakerInches())); // the box it is drawn as
     return values;
 }
 
@@ -257,6 +424,8 @@ void AmpHeadComponent::paint(juce::Graphics& g)
         look.knobs.push_back({ ampKnobNames[i], valueOf(ampKnobIds[i]) });
 
     look.channel = indexOf(params::id::ampSlot);
+    look.speakers = speakers();
+    look.speakerInches = this->look().speakerInches();
 
     for (int i = 0; i < 4; ++i)
         look.channelLoaded.push_back(processor.getEngine().getSlotStatus(SlotKind::amp, i).state == Engine::SlotStatus::State::loaded);
@@ -267,6 +436,7 @@ void AmpHeadComponent::paint(juce::Graphics& g)
     // The input cable lies on the stage's floor (30 px above the component's bottom) and leaves at the left.
     look.cableEnd = juce::Point<float> { -12.0f, (float) getHeight() - 18.0f };
     ui::drawAmpHead(g, headArea(), look);
+    paintSlotScreen(g);
 }
 
 //==============================================================================
@@ -276,40 +446,78 @@ CabComponent::CabComponent(PluginProcessor& processorToUse)
     refresh();
 }
 
-juce::Rectangle<float> CabComponent::cabArea() const
+GearLook CabComponent::look() const
 {
+    return processor.getRig().getSlotLook(SlotKind::cab, indexOf(params::id::cabSlot));
+}
+
+namespace
+{
+constexpr float plateHeight = 292.0f, plateKnobs = 82.0f; // the box, and how far its knobs sit below where they were before the screen
+}
+
+const char* CabComponent::slotParameterId() const
+{
+    return params::id::cabSlot;
+}
+
+juce::Rectangle<float> CabComponent::cabRoom() const
+{
+    // The cab and its control box, centred on the stage.
     const auto b = getLocalBounds().toFloat().withTrimmedTop(6.0f).withTrimmedBottom(20.0f);
     const float height = std::min(b.getHeight(), b.getWidth() * 0.5f);
-    return b.withTrimmedLeft(30.0f).withWidth(height * 1.04f).withSizeKeepingCentre(height * 1.04f, height);
+    const float group = height * 1.04f + 70.0f + 360.0f;
+    return { std::max(b.getX() + 48.0f, b.getCentreX() - group * 0.5f), b.getBottom() - height, height * 1.04f, height };
+}
+
+juce::Rectangle<float> CabComponent::cabArea() const
+{
+    const auto current = look();
+    return ui::cabBounds(cabRoom(), current.speakerCount(), current.speakerInches());
 }
 
 juce::Rectangle<float> CabComponent::plateArea() const
 {
-    const auto cab = cabArea();
+    const auto cab = cabRoom(); // the control box stays where it is, whatever the cab's size
     const float x = cab.getRight() + 70.0f;
     const float width = std::min(360.0f, (float) getWidth() - x - 40.0f);
-    return { x, cab.getBottom() - cab.getHeight() * 0.06f - 210.0f, width, 210.0f };
+    return { x, cab.getBottom() - cab.getHeight() * 0.06f - plateHeight, width, plateHeight };
+}
+
+juce::Rectangle<float> CabComponent::screenArea() const
+{
+    const auto plate = plateArea();
+    return { plate.getX() + 22.0f, plate.getY() + 32.0f, plate.getWidth() - 44.0f, 46.0f };
 }
 
 std::vector<HardwarePanel::Control> CabComponent::controls() const
 {
     const auto plate = plateArea();
     const float radius = std::min(30.0f, plate.getWidth() / 9.0f);
-    const float y = plate.getY() + plate.getHeight() * 0.47f;
+    const float y = plate.getY() + plateKnobs + 210.0f * 0.47f;
     std::vector<Control> result;
     const char* const ids[] { params::id::cabHighPass, params::id::cabLowPass, params::id::cabLevel };
 
     for (int i = 0; i < 3; ++i)
         result.push_back({ Control::Kind::knob, ids[i], { plate.getX() + plate.getWidth() * (0.2f + 0.3f * (float) i), y }, radius / 0.735f, 0 });
 
-    result.push_back({ Control::Kind::toggle, params::id::cabOn, { plate.getX() + plate.getWidth() * 0.2f, plate.getBottom() - plate.getHeight() * 0.17f }, 16.0f, 0 });
+    result.push_back({ Control::Kind::toggle, params::id::cabOn, { plate.getX() + plate.getWidth() * 0.2f, plate.getBottom() - 210.0f * 0.17f }, 16.0f, 0 });
+
+    // The slot keys A-D, in a row under the screen.
+    for (int i = 0; i < Engine::numSlots; ++i)
+        result.push_back({ Control::Kind::choice, params::id::cabSlot, { plate.getCentreX() + ((float) i - 1.5f) * 46.0f, plate.getY() + 99.0f }, 17.0f, i });
+
     return result;
 }
 
 std::vector<float> CabComponent::watchedValues() const
 {
     auto values = HardwarePanel::watchedValues();
-    values.push_back((float) indexOf(params::id::cabSlot));
+    values.push_back((float) (look().speakerCount() * 100 + look().speakerInches())); // the box it is drawn as
+
+    for (int i = 0; i < Engine::numSlots; ++i)
+        values.push_back(processor.getEngine().getSlotStatus(SlotKind::cab, i).state == Engine::SlotStatus::State::loaded ? 1.0f : 0.0f);
+
     return values;
 }
 
@@ -343,7 +551,7 @@ void CabComponent::paint(juce::Graphics& g)
         g.strokePath(cable, juce::PathStrokeType(1.2f), juce::AffineTransform::translation(-0.8f, -1.6f));
     }
 
-    ui::drawSpeakerCab(g, cab, { {}, on });
+    ui::drawSpeakerCab(g, cab, { {}, on, look().speakerCount(), look().speakerInches() });
 
     ui::drawRoseGoldPlate(g, plate, 47);
 
@@ -373,7 +581,28 @@ void CabComponent::paint(juce::Graphics& g)
     }
 
     const float labelH = 10.5f;
-    ui::drawPlateLabel(g, "Cab controls", { plate.getCentreX(), plate.getY() + 18.0f }, labelH);
+    ui::drawPlateLabel(g, "Cab", { plate.getCentreX(), plate.getY() + 17.0f }, labelH);
+
+    // The slot's screen, and the four slot keys under it (lit: the slot that plays; bright letter: a slot with a file).
+    paintSlotScreen(g);
+    const int selected = selectedSlot();
+
+    for (int i = 0; i < Engine::numSlots; ++i)
+    {
+        const auto& control = all[(size_t) (4 + i)];
+        const bool lit = i == selected;
+        const bool loaded = processor.getEngine().getSlotStatus(SlotKind::cab, i).state == Engine::SlotStatus::State::loaded;
+        ui::KeycapLook key;
+        key.colour = lit ? juce::Colour(0xffff2e93) : juce::Colour(0xff1c1c20);
+        key.corner = 5.0f;
+        key.height = 3.0f;
+        key.glow = lit ? juce::Colour(0xffff2e93) : juce::Colour();
+        const auto top = ui::drawKeycap(g, juce::Rectangle<float>(38.0f, 25.0f).withCentre(control.centre.translated(1.0f, 1.5f)), key);
+        g.setColour(lit ? juce::Colours::black : (loaded ? juce::Colour(0xffe8e8ee) : juce::Colour(0xff6c6c74)));
+        g.setFont(ui::font(13.0f, ui::Weight::bold));
+        g.drawText(params::slotNames[i], top, juce::Justification::centred);
+    }
+
     const char* const names[] { "High-Pass", "Low-Pass", "Level" };
 
     for (int i = 0; i < 3; ++i)

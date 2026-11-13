@@ -35,21 +35,15 @@ public:
         const bool dark = theme.name == "Dark";
         const bool active = getToggleState();
         const juce::Colour pink(0xffff2e93);
-        auto r = getLocalBounds().toFloat().reduced(1.0f, 1.5f);
-
-        if (down)
-            r = r.translated(0.0f, 0.8f);
-
-        g.setColour(juce::Colours::black.withAlpha(dark ? 0.5f : 0.15f));
-        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 8.0f);
-        const auto top = active ? (dark ? juce::Colour(0xff3a2030) : juce::Colour(0xffffe3ef)) : (dark ? juce::Colour(0xff2a282e) : juce::Colour(0xfffbf8fa));
-        const auto bottom = active ? (dark ? juce::Colour(0xff1d1018) : juce::Colour(0xfff6c8dc)) : (dark ? juce::Colour(0xff151418) : juce::Colour(0xffe9e4e8));
-        g.setGradientFill(juce::ColourGradient(top.brighter(highlighted ? 0.08f : 0.0f), r.getX(), r.getY(), bottom, r.getX(), r.getBottom(), false));
-        g.fillRoundedRectangle(r, 8.0f);
-        g.setColour(juce::Colours::white.withAlpha(dark ? 0.1f : 0.8f));
-        g.drawLine(r.getX() + 8.0f, r.getY() + 1.0f, r.getRight() - 8.0f, r.getY() + 1.0f, 1.0f);
-        g.setColour(active ? pink.withAlpha(0.9f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f));
-        g.drawRoundedRectangle(r, 8.0f, active ? 1.4f : 1.0f);
+        ui::KeycapLook look;
+        look.colour = active ? (dark ? juce::Colour(0xff2a1722) : juce::Colour(0xfffbd5e6)) : (dark ? juce::Colour(0xff1f1d23) : juce::Colour(0xfff3eef1));
+        look.corner = 8.0f;
+        look.height = 3.0f;
+        look.pressed = down;
+        look.hover = highlighted;
+        look.darkPanel = dark;
+        look.rim = active ? pink.withAlpha(0.9f) : juce::Colour();
+        const auto r = ui::drawKeycap(g, getLocalBounds().toFloat().reduced(1.0f, 0.5f), look);
 
         ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
 
@@ -77,23 +71,18 @@ public:
 
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override
     {
-        // A key like the page keys beside it: its wall below, a body lit from above, sinking when pressed.
+        // A key like the page keys beside it: its wall below, a bevelled top lit from above, sinking when pressed.
         const auto& theme = ui::currentTheme();
         const bool dark = theme.name == "Dark";
-        auto area = getLocalBounds().toFloat().reduced(1.0f, 1.5f).withTrimmedBottom(1.5f);
-        g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.18f));
-        g.fillRoundedRectangle(area.translated(0.0f, 2.0f), 8.0f);
-
-        if (down)
-            area = area.translated(0.0f, 1.0f);
-
-        g.setGradientFill(juce::ColourGradient((dark ? juce::Colour(0xff2a282e) : juce::Colour(0xfffbf8fa)).brighter(highlighted ? 0.08f : 0.0f), area.getX(),
-                                               area.getY(), dark ? juce::Colour(0xff151418) : juce::Colour(0xffe9e4e8), area.getX(), area.getBottom(), false));
-        g.fillRoundedRectangle(area, 8.0f);
-        g.setColour(juce::Colours::white.withAlpha(dark ? 0.1f : 0.8f));
-        g.drawLine(area.getX() + 8.0f, area.getY() + 1.0f, area.getRight() - 8.0f, area.getY() + 1.0f, 1.0f);
-        g.setColour(highlighted || down ? theme.accent.withAlpha(down ? 0.9f : 0.6f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.14f));
-        g.drawRoundedRectangle(area, 8.0f, highlighted || down ? 1.2f : 1.0f);
+        ui::KeycapLook look;
+        look.colour = dark ? juce::Colour(0xff1f1d23) : juce::Colour(0xfff3eef1);
+        look.corner = 8.0f;
+        look.height = 3.0f;
+        look.pressed = down;
+        look.hover = highlighted;
+        look.darkPanel = dark;
+        look.rim = highlighted || down ? theme.accent.withAlpha(down ? 0.9f : 0.6f) : juce::Colour();
+        const auto area = ui::drawKeycap(g, getLocalBounds().toFloat().reduced(1.0f, 0.5f), look);
 
         // Corner brackets pointing out.
         const auto icon = area.withSizeKeepingCentre(16.0f, 14.0f);

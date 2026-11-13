@@ -153,6 +153,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
     src/plugin/ChainStrip.cpp
+    src/plugin/GearLookMenu.cpp
     src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
     src/plugin/DrumsPage.cpp
@@ -171,6 +172,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp
+    src/ui/Rendered.cpp
     src/ui/Theme.cpp)
 
 target_include_directories(dsg_shared INTERFACE
