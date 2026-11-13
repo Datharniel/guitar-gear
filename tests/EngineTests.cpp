@@ -3,6 +3,7 @@
 #include "engine/AmpStage.h"
 #include "engine/Engine.h"
 #include "engine/ImportedFiles.h"
+#include "engine/SupportFolder.h"
 #include "engine/Preset.h"
 #include "dsp/CabImpulse.h"
 #include "plugin/Parameters.h"
@@ -689,4 +690,18 @@ TEST_CASE("Files from outside the support folder are gathered into Imported; pat
 
     outside.deleteRecursively();
     dsg::importedFilesFolder().deleteRecursively();
+}
+
+TEST_CASE("Paths into the support folder of the old name (DsGuitarGear) resolve into the current one", "[engine][imported]")
+{
+    const auto relative = juce::String("Imported") + juce::File::getSeparatorString() + "Amps" + juce::File::getSeparatorString() + "old.nam";
+    const auto stored = dsg::legacySupportFolder().getChildFile(relative).getFullPathName();
+
+    // The old folder is gone (moved): the path is found in the current support folder.
+    REQUIRE_FALSE(juce::File(stored).exists());
+    CHECK(dsg::resolvePortablePath(stored) == dsg::supportFolder().getChildFile(relative).getFullPathName());
+
+    // Other absolute paths are left alone.
+    const auto elsewhere = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("elsewhere.nam").getFullPathName();
+    CHECK(dsg::resolvePortablePath(elsewhere) == elsewhere);
 }

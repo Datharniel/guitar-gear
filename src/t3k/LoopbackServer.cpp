@@ -7,12 +7,12 @@ namespace
 {
 juce::String landingPage()
 {
-    return "<!doctype html><html><head><meta charset=\"utf-8\"><title>D's Guitar Gear</title>"
+    return "<!doctype html><html><head><meta charset=\"utf-8\"><title>Dark Prowler</title>"
            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
            "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;"
            "background:#0b0b0d;color:#fff;font:16px/1.5 -apple-system,Helvetica,Arial,sans-serif}"
            "main{text-align:center;padding:32px}h1{font-size:22px;margin:0 0 8px;color:#ff2e93}p{margin:0;opacity:.75}</style>"
-           "</head><body><main><h1>Back to D's Guitar Gear</h1>"
+           "</head><body><main><h1>Back to Dark Prowler</h1>"
            "<p>You can close this tab and return to the plugin.</p></main></body></html>";
 }
 

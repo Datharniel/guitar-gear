@@ -1,5 +1,5 @@
 // Loads an installed VST3 or AU plugin and prints the latency it reports to the
-// host at 48 kHz and 128 samples. Used to compare D's Guitar Gear with the
+// host at 48 kHz and 128 samples. Used to compare Dark Prowler with the
 // Archetype Gojira X (notes/ARQUITETURA.md, "Latência").
 //
 //   dsg_latency_probe "/Library/Audio/Plug-Ins/VST3/Archetype Gojira X.vst3"

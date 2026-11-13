@@ -37,7 +37,7 @@ public:
     /** Loads the global settings and the preset numbered 0 (or the built-in starter rig). */
     void initialiseForNewInstance();
 
-    /** ~/Library/Application Support/DsGuitarGear (or $DSG_SUPPORT_FOLDER, used by the tests). */
+    /** ~/Library/Application Support/DarkProwler (or $DSG_SUPPORT_FOLDER, used by the tests). */
     static juce::File supportFolder();
 
     //==========================================================================

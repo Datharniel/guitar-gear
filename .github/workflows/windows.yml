@@ -1,7 +1,7 @@
 # Windows build: the VST3 and the Standalone app, with the unit tests and pluginval.
 # Run by hand (Actions tab > Windows build > Run workflow, or: gh workflow run windows.yml),
 # so it never spends GitHub minutes on every push. The results to download from the run: the installer
-# (DsGuitarGear-<version>-Windows-setup.exe, made with Inno Setup 6) and the same files as a zip.
+# (DarkProwler-<version>-Windows-setup.exe, made with Inno Setup 6) and the same files as a zip.
 #
 # TONE3000: add the publishable key (t3k_pub_...) as a repository secret named
 # T3K_PUBLISHABLE_KEY to enable the TONE3000 page in this build. Without it the page says how to add one.
@@ -34,7 +34,7 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DDSG_BUILD_TESTS=ON
 
       - name: Build the VST3, the Standalone app and the tests
-        run: cmake --build build --config Release --parallel --target DsGuitarGear_VST3 DsGuitarGear_Standalone dsg_tests
+        run: cmake --build build --config Release --parallel --target DarkProwler_VST3 DarkProwler_Standalone dsg_tests
 
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
@@ -44,14 +44,14 @@ jobs:
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
           7z x -y pluginval.zip > /dev/null
-          ./pluginval.exe --strictness-level 10 --timeout-ms 120000 --output-dir pluginval-logs --validate "build/DsGuitarGear_artefacts/Release/VST3/DsGuitarGear.vst3"
+          ./pluginval.exe --strictness-level 10 --timeout-ms 120000 --output-dir pluginval-logs --validate "build/DarkProwler_artefacts/Release/VST3/DarkProwler.vst3"
 
       - name: Package
         shell: bash
         run: |
           mkdir -p package
-          cp -r "build/DsGuitarGear_artefacts/Release/VST3/DsGuitarGear.vst3" package/
-          cp "build/DsGuitarGear_artefacts/Release/Standalone/DsGuitarGear.exe" package/
+          cp -r "build/DarkProwler_artefacts/Release/VST3/DarkProwler.vst3" package/
+          cp "build/DarkProwler_artefacts/Release/Standalone/DarkProwler.exe" package/
           cp docs/WINDOWS.md package/README-Windows.md
 
       - name: Installer (Inno Setup 6)
@@ -60,20 +60,20 @@ jobs:
           $version = (Select-String -Path CMakeLists.txt -Pattern 'set\(DSG_VERSION\s+"([^"]+)"').Matches[0].Groups[1].Value
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=$version" "/DPackageDir=$PWD\package" installer\windows\DsGuitarGear.iss
+          & $iscc "/DAppVersion=$version" "/DPackageDir=$PWD\package" installer\windows\DarkProwler.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload the installer
         uses: actions/upload-artifact@v4
         with:
-          name: DsGuitarGear-Windows-setup
+          name: DarkProwler-Windows-setup
           path: installer-output/*.exe
           retention-days: 30
 
       - name: Upload the zip (no installer)
         uses: actions/upload-artifact@v4
         with:
-          name: DsGuitarGear-Windows-x64
+          name: DarkProwler-Windows-x64
           path: package
           retention-days: 30
 

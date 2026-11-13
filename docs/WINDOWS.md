@@ -1,16 +1,16 @@
-# D's Guitar Gear on Windows
+# Dark Prowler on Windows
 
 A guitar amp simulator: NAM amp captures and cab IRs (from TONE3000 or your own files), a pedalboard, eight scenes per preset, and MIDI foot controller support. This zip has the 64-bit Windows build.
 
 ## What is in the zip
 
-- `DsGuitarGear.vst3`: the plugin, for REAPER, Ableton Live, Cubase, Studio One, FL Studio and most other hosts.
-- `DsGuitarGear.exe`: the standalone app, for playing without a host.
+- `DarkProwler.vst3`: the plugin, for REAPER, Ableton Live, Cubase, Studio One, FL Studio and most other hosts.
+- `DarkProwler.exe`: the standalone app, for playing without a host.
 
 ## Install
 
 1. Close your DAW.
-2. Copy the whole `DsGuitarGear.vst3` folder into `C:\Program Files\Common Files\VST3`. Windows asks for administrator permission; allow it.
+2. Copy the whole `DarkProwler.vst3` folder into `C:\Program Files\Common Files\VST3`. Windows asks for administrator permission; allow it.
 3. Open your DAW and rescan plugins. In REAPER: Options > Preferences > Plug-ins > VST > Re-scan.
 4. Put the plugin on a track with your guitar input armed and monitoring on. Start at a low volume.
 
@@ -20,11 +20,11 @@ For the lowest latency, use the VST3 inside a DAW with your interface's ASIO dri
 
 ## Your files
 
-Presets, settings and downloaded tones live in `%APPDATA%\DsGuitarGear` (paste that into the Explorer address bar).
+Presets, settings and downloaded tones live in `%APPDATA%\DarkProwler` (paste that into the Explorer address bar).
 
 - **TONE3000**: open the TONE3000 page and sign in with your own free TONE3000 account to browse and download amps, cabs, pedals and spaces.
 - **Factory presets** (Modern Metal 8- and 6-String, Classic Rock, Hard Rock, Blues) are in the preset list from the first launch. Sign in to TONE3000 first: their amps and cabs then download by themselves the first time you load each preset.
-- **Presets from a friend**: copy the `.dsgpreset` files into `%APPDATA%\DsGuitarGear\Presets`.
+- **Presets from a friend**: copy the `.dsgpreset` files into `%APPDATA%\DarkProwler\Presets`.
   - Amps and cabs that came from TONE3000 download again by themselves when you are signed in.
   - Files the preset's author loaded from their own disk show as missing. Load your own files into those slots.
 
@@ -35,6 +35,6 @@ Presets, settings and downloaded tones live in `%APPDATA%\DsGuitarGear` (paste t
 
 ## Licence
 
-D's Guitar Gear is built with JUCE (AGPLv3), NeuralAmpModelerCore (MIT), Eigen (MPL-2.0), nlohmann/json (MIT), Signalsmith Stretch and Linear (MIT) and the Inter font (SIL OFL 1.1). Under the AGPLv3 you may ask for the complete source code of this build.
+Dark Prowler is built with JUCE (AGPLv3), NeuralAmpModelerCore (MIT), Eigen (MPL-2.0), nlohmann/json (MIT), Signalsmith Stretch and Linear (MIT) and the Inter font (SIL OFL 1.1). Under the AGPLv3 you may ask for the complete source code of this build.
 
 Amp and cab tones belong to their creators on TONE3000, under the licence shown on each tone. TONE3000: https://www.tone3000.com

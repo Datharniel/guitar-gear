@@ -48,7 +48,7 @@ jobs:
       - name: Build (Release) and unit tests
         run: |
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DDSG_INSTALL_STANDALONE=OFF
-          cmake --build build -j 4 --target DsGuitarGear_VST3 DsGuitarGear_AU DsGuitarGear_Standalone dsg_tests
+          cmake --build build -j 4 --target DarkProwler_VST3 DarkProwler_AU DarkProwler_Standalone dsg_tests
           ctest --test-dir build --output-on-failure
 
       - name: Installer
@@ -82,12 +82,12 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           [[ "$GITHUB_REF_TYPE" == "tag" ]] || tag="v$version"
           {
-            echo "D's Guitar Gear $version"
+            echo "Dark Prowler $version"
             echo
-            echo "- **macOS** (Apple silicon, macOS 12+): \`DsGuitarGear-$version-macOS.pkg\`. Not signed by Apple: right-click > Open the first time (or System Settings > Privacy & Security > Open Anyway). Installs into your home folder, no password."
-            echo "- **Windows** 10/11 (64-bit): \`DsGuitarGear-$version-Windows-setup.exe\`. Not signed: SmartScreen > More info > Run anyway."
+            echo "- **macOS** (Apple silicon, macOS 12+): \`DarkProwler-$version-macOS.pkg\`. Not signed by Apple: right-click > Open the first time (or System Settings > Privacy & Security > Open Anyway). Installs into your home folder, no password."
+            echo "- **Windows** 10/11 (64-bit): \`DarkProwler-$version-Windows-setup.exe\`. Not signed: SmartScreen > More info > Run anyway."
             echo
             echo "Recorded drum kits download from the Drums page. Amps and cabs come from TONE3000 (your own account) or your own files."
           } > notes.md
-          gh release create "$tag" --title "D's Guitar Gear $version" --notes-file notes.md \
-            artefacts/macos-installer/*.pkg artefacts/DsGuitarGear-Windows-setup/*.exe
+          gh release create "$tag" --title "Dark Prowler $version" --notes-file notes.md \
+            artefacts/macos-installer/*.pkg artefacts/DarkProwler-Windows-setup/*.exe

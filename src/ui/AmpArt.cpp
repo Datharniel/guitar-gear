@@ -742,7 +742,7 @@ void drawBaffle(juce::Graphics& g, juce::Rectangle<float> cloth, int count, int 
     g.fillRect(cloth.withLeft(cloth.getRight() - unit * 0.025f));
 }
 
-/** Our badge: a chrome-rimmed black plate standing off what is behind it, the cat, "D'S" (lit pink when on) and a small note. */
+/** Our badge: a chrome-rimmed black plate standing off what is behind it, the cat, "PROWLER" (lit pink when on) and a small note. */
 void drawBadge(juce::Graphics& g, juce::Rectangle<float> badge, bool on, const juce::String& note)
 {
     juce::Path plate;
@@ -771,21 +771,21 @@ void drawBadge(juce::Graphics& g, juce::Rectangle<float> badge, bool on, const j
     auto inner = face.reduced(face.getHeight() * 0.14f);
 
     if (note.isEmpty())
-        inner = inner.withSizeKeepingCentre(std::min(inner.getWidth(), inner.getHeight() * 2.9f), inner.getHeight());
+        inner = inner.withSizeKeepingCentre(std::min(inner.getWidth(), inner.getHeight() * 5.2f), inner.getHeight());
 
     drawPedalIcon(g, inner.removeFromLeft(inner.getHeight() * 1.15f), PedalIcon::catHead, ink, juce::Colour(0xff121014), 79);
     inner.removeFromLeft(inner.getHeight() * 0.15f);
     const auto small = note.isEmpty() ? juce::Rectangle<float>() : inner.removeFromRight(inner.getWidth() * 0.34f);
-    g.setFont(font(inner.getHeight() * 0.86f, Weight::bold, 0.06f));
+    g.setFont(font(inner.getHeight() * 0.72f, Weight::bold, 0.12f));
 
     if (on)
     {
         g.setColour(pink.withAlpha(0.25f)); // a little neon glow
-        g.drawText("D'S", inner.translated(0.0f, 0.5f).expanded(1.0f), juce::Justification::centredLeft);
+        g.drawFittedText("PROWLER", inner.translated(0.0f, 0.5f).expanded(1.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
     }
 
     g.setColour(ink);
-    g.drawText("D'S", inner, juce::Justification::centredLeft);
+    g.drawFittedText("PROWLER", inner.toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
 
     if (note.isNotEmpty())
     {
@@ -1057,7 +1057,7 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
     drawPedalIcon(g, logo.removeFromTop(logo.getHeight() * 0.6f), PedalIcon::catHead, faceInk, roseGold, 11);
     g.setColour(faceInk);
     g.setFont(font(logo.getHeight() * 0.62f, Weight::bold, 0.1f));
-    g.drawText("D'S", logo, juce::Justification::centredTop);
+    g.drawText("DP", logo, juce::Justification::centredTop); // Dark Prowler
 }
 
 //==============================================================================

@@ -78,7 +78,15 @@ juce::String portablePath(const juce::String& absolutePath)
 juce::String resolvePortablePath(const juce::String& stored)
 {
     if (! stored.startsWith(portablePrefix))
+    {
+        // An absolute path into the support folder of the old name (before the rename): now in the new one.
+        const auto legacy = legacySupportFolder().getFullPathName() + juce::File::getSeparatorString();
+
+        if (stored.startsWith(legacy) && ! juce::File(stored).exists())
+            return supportFolder().getChildFile(stored.substring(legacy.length())).getFullPathName();
+
         return stored;
+    }
 
     return supportFolder().getChildFile(stored.substring((int) std::strlen(portablePrefix))).getFullPathName();
 }

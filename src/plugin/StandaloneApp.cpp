@@ -10,7 +10,7 @@
 //   (for example a Bluetooth foot controller).
 // - The first launch proposes 48 kHz and 128 samples. Saved settings win afterwards.
 // - The title bar has a maximise button, which switches full screen.
-// - Settings live in ~/Library/Application Support/DsGuitarGear/, a path without
+// - Settings live in ~/Library/Application Support/DarkProwler/, a path without
 //   an apostrophe, next to the user library.
 
 #include <juce_core/system/juce_TargetPlatform.h>
@@ -26,6 +26,7 @@
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 
 #include "DsgIdentity.h"
+#include "engine/SupportFolder.h"
 
 namespace dsg
 {
@@ -35,6 +36,8 @@ class StandaloneApp final : public juce::JUCEApplication
 public:
     StandaloneApp()
     {
+        migrateLegacySupportFolder(); // before the audio settings file is read from it
+
         juce::PropertiesFile::Options options;
         options.applicationName = identity::productName;
         options.filenameSuffix = ".settings";
