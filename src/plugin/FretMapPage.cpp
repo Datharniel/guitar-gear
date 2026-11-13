@@ -3,7 +3,6 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/RigPanels.h"
-#include "plugin/TunerViews.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/FretMapArt.h"
@@ -33,7 +32,6 @@ const char* modeName(FretMapMode mode)
         case FretMapMode::arpeggios: return "Arpeggios";
         case FretMapMode::nameChord: return "Name a chord";
         case FretMapMode::practice: return "Practice";
-        case FretMapMode::tuner: return "Tuner";
     }
 
     return "";
@@ -192,7 +190,7 @@ struct FretMapPage::Derived
         return s.intervalLabels ? fret::intervalLabel(interval) : fret::spellInterval(root, interval, s.accidentals);
     }
 
-    void compute(const FretMapState& state, const juce::String& tuningName)
+    void compute(const FretMapState& state)
     {
         s = state;
         map.fill(-1);
@@ -348,25 +346,6 @@ struct FretMapPage::Derived
                     subtitle = held < 2 ? "Place at least two notes on the neck to name a chord." : "These notes do not match a chord in the list.";
                 }
 
-                break;
-            }
-
-            case FretMapMode::tuner:
-            {
-                for (int i = 0; i < numStrings; ++i)
-                {
-                    NeckDot d;
-                    d.string = i;
-                    d.fret = 0;
-                    d.colour = i == s.tunerTarget ? pink : ui::familyColour(fret::Family::other);
-                    d.label = fret::pitchClassName(t[(size_t) i], acc);
-                    d.root = i == s.tunerTarget;
-                    dots.push_back(d);
-                }
-
-                kicker = "TUNER";
-                title = "Tune to " + tuningName;
-                subtitle = tuningNotes(t, acc, true);
                 break;
             }
         }
@@ -815,13 +794,6 @@ public:
                     paintBeat(g, area);
                 else
                     paintTrainer(g, area);
-                break;
-
-            case FretMapMode::tuner:
-                if (left)
-                    paintTuner(g, area);
-                else
-                    paintTips(g, area);
                 break;
         }
     }
@@ -1316,128 +1288,6 @@ private:
         paragraph(g, status, c, 12.5f, dim);
     }
 
-    void paintTuner(juce::Graphics& g, juce::Rectangle<float> area)
-    {
-        const auto& d = *owner.derived;
-        ui::drawPanel(g, area, "Tuner");
-        const auto screen = content.withTrimmedBottom(2.0f);
-        ui::drawGlassScreen(g, screen, 7.0f);
-        auto inner = screen.reduced(16.0f, 8.0f);
-        const auto& reader = owner.tuner;
-        const auto& t = d.s.tuning;
-        const auto acc = d.s.accidentals;
-
-        if (! reader.hasReading())
-        {
-            g.setFont(ui::font(34.0f, ui::Weight::bold));
-            ui::drawScreenText(g, utf8("\xe2\x80\x93"), inner.removeFromLeft(80.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.3f), false);
-            g.setFont(ui::font(12.5f, ui::Weight::semibold));
-            ui::drawScreenText(g, "Play one string and let it ring.", inner, juce::Justification::centredLeft, screenPink.withAlpha(0.7f), false);
-            return;
-        }
-
-        const float reference = owner.processor.getParameters().getRawParameterValue(params::id::tunerReference)->load();
-        const double exact = 69.0 + 12.0 * std::log2((double) reader.getFrequency() / (double) reference);
-        int target = juce::roundToInt(exact);
-        juce::String where;
-
-        if (d.s.tunerTarget >= 0 && d.s.tunerTarget < (int) t.size())
-        {
-            target = t[(size_t) d.s.tunerTarget];
-            where = "Target " + fret::midiName(target, acc) + ". ";
-        }
-        else
-        {
-            int best = -1;
-            double distance = 9.0;
-
-            for (size_t i = 0; i < t.size(); ++i)
-                if (std::abs((double) t[i] - exact) < distance)
-                    distance = std::abs((double) t[i] - exact), best = (int) i;
-
-            if (best >= 0 && distance <= 0.6)
-            {
-                target = t[(size_t) best];
-                where = "String " + juce::String((int) t.size() - best) + ", " + fret::midiName(target, acc) + ". ";
-            }
-        }
-
-        const double cents = (exact - (double) target) * 100.0;
-        const bool inTune = std::abs(cents) <= 5.0;
-        const int heard = juce::roundToInt(exact);
-        const auto colour = inTune ? ui::currentTheme().good.withAlpha(1.0f) : std::abs(cents) < 15.0 ? amber : screenPink;
-
-        auto noteArea = inner.removeFromLeft(96.0f);
-        g.setFont(ui::font(46.0f, ui::Weight::bold));
-        ui::drawScreenText(g, fret::pitchClassName(heard, acc), noteArea.withTrimmedRight(22.0f), juce::Justification::centredRight, colour);
-        g.setFont(ui::font(14.0f, ui::Weight::bold));
-        ui::drawScreenText(g, juce::String((int) std::floor(heard / 12.0) - 1), noteArea.removeFromRight(20.0f).withTrimmedTop(26.0f), juce::Justification::centredLeft,
-                           colour.withAlpha(0.8f), false);
-
-        // The meter: LED segments from -50 to +50 cents, the centre one green.
-        auto meter = inner.removeFromTop(inner.getHeight() * 0.56f).reduced(8.0f, 6.0f);
-        const int count = 21;
-        const float step = meter.getWidth() / (float) count;
-        const int lit = juce::jlimit(0, count - 1, count / 2 + juce::roundToInt(juce::jlimit(-50.0, 50.0, cents) / 5.0));
-
-        for (int i = 0; i < count; ++i)
-        {
-            const bool centre = i == count / 2;
-            const float h = meter.getHeight() * (centre ? 1.0f : 0.75f - 0.25f * (float) std::abs(i - count / 2) / (float) (count / 2));
-            const auto seg = juce::Rectangle<float>(meter.getX() + step * (float) i + step * 0.2f, meter.getCentreY() - h * 0.5f, step * 0.6f, h);
-            const auto base = centre ? ui::currentTheme().good : std::abs(i - count / 2) <= 2 ? amber : screenPink;
-
-            if (i == lit)
-            {
-                g.setColour(colour.withAlpha(0.35f));
-                g.fillRoundedRectangle(seg.expanded(3.0f), 3.0f);
-                g.setColour(colour);
-            }
-            else
-            {
-                g.setColour(base.withAlpha(centre ? 0.25f : 0.1f));
-            }
-
-            g.fillRoundedRectangle(seg, 1.5f);
-        }
-
-        juce::String advice;
-
-        if (std::abs(cents) >= 100.0)
-        {
-            const int semis = juce::roundToInt(std::abs(cents) / 100.0);
-            advice = "Tune " + juce::String(cents < 0.0 ? "up" : "down") + " about " + juce::String(semis) + (semis > 1 ? " semitones." : " semitone.");
-        }
-        else
-        {
-            advice = inTune ? juce::String("In tune.")
-                            : juce::String(juce::roundToInt(std::abs(cents))) + (cents < 0.0 ? " cents flat: tune up." : " cents sharp: tune down.");
-        }
-
-        g.setFont(ui::font(13.0f, ui::Weight::semibold));
-        ui::drawScreenText(g, where + advice, inner.removeFromTop(20.0f).withTrimmedLeft(8.0f), juce::Justification::centredLeft, colour, false);
-        g.setFont(ui::font(11.0f, ui::Weight::semibold, 0.06f));
-        ui::drawScreenText(g, juce::String(reader.getFrequency(), 1) + " Hz   A4 = " + juce::String(reference, 0) + " Hz", inner.withTrimmedLeft(8.0f),
-                           juce::Justification::centredLeft, screenPink.withAlpha(0.55f), false);
-    }
-
-    void paintTips(juce::Graphics& g, juce::Rectangle<float> area)
-    {
-        ui::drawPanel(g, area, "Tuning tips");
-        auto c = content;
-
-        for (const char* tip : { "Pluck one string at a time and let it ring; mute the others so the tuner hears one note.",
-                                 "Tune up to the note. If a string is sharp, go a little below and come back up: it holds its pitch better.",
-                                 "For drop and low tunings, choose the string above (or click its note on the neck) to lock the tuner to it: Auto "
-                                 "follows the nearest string, which can jump when a string is far off.",
-                                 "After a big change, go through the strings twice: the neck's tension shifts as you go." })
-        {
-            g.setColour(pink);
-            g.fillEllipse(c.getX(), c.getY() + 6.0f, 5.0f, 5.0f);
-            c.removeFromTop(paragraph(g, tip, c.withTrimmedLeft(14.0f), 12.5f, text) + 5.0f);
-        }
-    }
-
     void paintEditor(juce::Graphics& g)
     {
         auto& o = owner;
@@ -1542,17 +1392,38 @@ void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
         return;
     }
 
-    g.setFont(ui::font(12.5f, lit ? ui::Weight::bold : ui::Weight::semibold, 0.02f));
+    const auto f = ui::font(12.5f, lit ? ui::Weight::bold : ui::Weight::semibold, 0.02f);
+    g.setFont(f);
+    const auto colour = lit ? juce::Colours::white : juce::Colour(0xffd9d6de);
+
+    // A note with a flat or a sharp: the sign comes from a fallback font with wide side bearings, so the
+    // letter and the sign are set closer together by hand, and the pair centred on the key.
+    if (text.length() == 2 && (text.endsWith(fret::flatSign()) || text.endsWith(fret::sharpSign())))
+    {
+        const auto letter = text.substring(0, 1), sign = text.substring(1);
+        const float lw = juce::GlyphArrangement::getStringWidth(f, letter), sw = juce::GlyphArrangement::getStringWidth(f, sign);
+        const float overlap = sw * 0.12f;
+        const float x = r.getCentreX() - (lw + sw - overlap) * 0.5f;
+
+        for (const auto& [c, dy] : { std::pair { juce::Colours::black.withAlpha(0.6f), 1.0f }, std::pair { colour, 0.0f } })
+        {
+            g.setColour(c);
+            g.drawText(letter, juce::Rectangle<float>(x, r.getY() + dy, lw + 1.0f, r.getHeight()), juce::Justification::centredLeft, false);
+            g.drawText(sign, juce::Rectangle<float>(x + lw - overlap, r.getY() + dy, sw + 1.0f, r.getHeight()), juce::Justification::centredLeft, false);
+        }
+
+        return;
+    }
+
     g.setColour(juce::Colours::black.withAlpha(0.6f));
     g.drawText(text, r.translated(0.0f, 1.0f), juce::Justification::centred);
-    g.setColour(lit ? juce::Colours::white : juce::Colour(0xffd9d6de));
+    g.setColour(colour);
     g.drawText(text, r, juce::Justification::centred);
 }
 
 //==============================================================================
-FretMapPage::FretMapPage(PluginProcessor& processorToUse, const TunerReader& tunerToUse)
+FretMapPage::FretMapPage(PluginProcessor& processorToUse)
     : processor(processorToUse),
-      tuner(tunerToUse),
       derived(std::make_unique<Derived>()),
       neck(std::make_unique<Neck>(*this)),
       titleScreen(std::make_unique<Screen>()),
@@ -1565,9 +1436,9 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse, const TunerReader& tun
       editorPanel(std::make_unique<InfoPanel>(*this, InfoPanel::Side::editor)),
       shapes(std::make_unique<ShapeStrip>(*this))
 {
-    derived->compute(processor.getFretMap().getState(), processor.getFretMap().tuningName());
+    derived->compute(processor.getFretMap().getState());
 
-    for (int m = 0; m <= (int) FretMapMode::tuner; ++m)
+    for (int m = 0; m <= (int) FretMapMode::practice; ++m)
     {
         const auto mode = (FretMapMode) m;
         auto& k = addKey(modeKeys, modeName(mode), {}, [this, mode] { setMode(mode); });
@@ -1579,7 +1450,6 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse, const TunerReader& tun
     modeKeys[2]->setTooltip("A chord's notes across the neck, and the scales that fit over it");
     modeKeys[3]->setTooltip("Click notes on the neck and FretMap names the chord");
     modeKeys[4]->setTooltip("Light up a scale one note per beat of the Click or the Drums, to play along");
-    modeKeys[5]->setTooltip("The plugin's tuner, following the strings of this tuning");
 
     for (int pc = 0; pc < 12; ++pc)
     {
@@ -1633,7 +1503,7 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse, const TunerReader& tun
         // The notes, each with its colour and interval.
         float x = r.getX();
 
-        if (d.s.mode == FretMapMode::tuner || d.intervals.empty())
+        if (d.intervals.empty())
             return;
 
         for (const int interval : d.intervals)
@@ -1849,14 +1719,14 @@ void FretMapPage::rebuild()
     auto& session = processor.getFretMap();
     builtVersion = session.getVersion();
     derived = std::make_unique<Derived>();
-    derived->compute(session.getState(), session.tuningName());
+    derived->compute(session.getState());
     const auto& s = derived->s;
 
     if (s.mode == FretMapMode::chords && s.voicing >= (int) derived->voicings.size() && s.voicing > 0)
     {
         session.change([](FretMapState& st) { st.voicing = 0; }, false);
         builtVersion = session.getVersion();
-        derived->compute(session.getState(), session.tuningName());
+        derived->compute(session.getState());
     }
 
     for (int m = 0; m < (int) modeKeys.size(); ++m)
@@ -1910,7 +1780,7 @@ void FretMapPage::rebuildKeys()
     rowBKeys.clear();
     rowDKeys.clear();
 
-    const bool roots = s.mode != FretMapMode::nameChord && s.mode != FretMapMode::tuner;
+    const bool roots = s.mode != FretMapMode::nameChord;
 
     for (auto& k : rootKeys)
         k->setVisible(roots);
@@ -1922,23 +1792,6 @@ void FretMapPage::rebuildKeys()
     {
         addKey(rowBKeys, "Clear", "Take every note off the neck", [this] { change([](FretMapState& st) { std::fill(st.picked.begin(), st.picked.end(), -1); }); });
         addKey(rowBKeys, "Play", "Strum the notes placed", [this] { playShape(derived->s.picked); });
-    }
-    else if (s.mode == FretMapMode::tuner)
-    {
-        addKey(rowBKeys, "Auto", "Follow the nearest string", [this] { change([](FretMapState& st) { st.tunerTarget = -1; }); }, s.tunerTarget < 0);
-
-        for (int i = 0; i < (int) s.tuning.size(); ++i)
-            addKey(rowBKeys, fret::midiName(s.tuning[(size_t) i], s.accidentals), "Tune string " + juce::String((int) s.tuning.size() - i) + " (and hear it)", [this, i]
-            {
-                change([i](FretMapState& st) { st.tunerTarget = i; });
-                playNote(i, 0);
-            }, s.tunerTarget == i);
-
-        addKey(rowBKeys, "Play all", "Every open string, low to high", [this]
-        {
-            for (int i = 0; i < (int) derived->s.tuning.size(); ++i)
-                playNote(i, 0, (float) i * 450.0f);
-        });
     }
 
     if (s.mode == FretMapMode::chords)
@@ -2016,10 +1869,6 @@ void FretMapPage::update()
         updateTrainer();
         leftPanel->repaint();
         rightPanel->repaint();
-    }
-    else if (d.s.mode == FretMapMode::tuner)
-    {
-        leftPanel->repaint();
     }
     else if (editing && messageUntil != 0)
     {
@@ -2154,13 +2003,6 @@ void FretMapPage::neckClicked(int string, int fret)
             neck->flash(string, fret, 20.0f, 450.0f);
         }
 
-        return;
-    }
-
-    if (s.mode == FretMapMode::tuner && fret == 0)
-    {
-        change([string](FretMapState& st) { st.tunerTarget = string; });
-        playNote(string, 0);
         return;
     }
 
@@ -2421,7 +2263,6 @@ void FretMapPage::editTuning(std::function<void(fret::Tuning&)> edit)
         s.picked.assign(s.tuning.size(), -1);
         s.voicing = 0;
         s.boxIndex = 0;
-        s.tunerTarget = -1;
     });
 }
 
@@ -2566,7 +2407,7 @@ void FretMapPage::paint(juce::Graphics& g)
     above(*fretsScreen, "NECK");
 
     if (! rowBKeys.empty())
-        above(*rowBKeys.front(), s.mode == FretMapMode::tuner ? "TUNE TO" : "NOTES", 300.0f);
+        above(*rowBKeys.front(), "NOTES", 300.0f);
 
     if (! rowDKeys.empty())
         above(*rowDKeys.front(), s.mode == FretMapMode::chords ? "SHAPE" : "WHERE ON THE NECK", 300.0f);
@@ -2574,23 +2415,17 @@ void FretMapPage::paint(juce::Graphics& g)
     if (s.mode == FretMapMode::nameChord)
         engrave(g, "Click the neck to place one note per string (beside the nut: an open string); click a note again to take it off.",
                 { 30.0f, 378.0f, 800.0f, 14.0f }, juce::Justification::centredLeft, 11.0f, juce::Colour(0xffb9b5c1));
-    else if (s.mode == FretMapMode::tuner)
-        engrave(g, "Click a string's note on the neck, or its key above, to lock the tuner to it and hear it.", { 30.0f, 378.0f, 800.0f, 14.0f },
-                juce::Justification::centredLeft, 11.0f, juce::Colour(0xffb9b5c1));
 
     // The legend: what each colour means, with a small LED each.
-    if (s.mode != FretMapMode::tuner)
-    {
-        float x = 846.0f;
-        const float y = 388.0f;
+    float x = 846.0f;
+    const float y = 388.0f;
 
-        for (const auto& [family, name] : { std::pair { fret::Family::root, "ROOT" }, std::pair { fret::Family::third, "3RD" }, std::pair { fret::Family::fifth, "5TH" },
-                                            std::pair { fret::Family::seventh, "7TH" }, std::pair { fret::Family::other, "OTHER" } })
-        {
-            ui::drawJewelLed(g, { x + 4.0f, y }, 3.5f, true, ui::familyColour(family));
-            engrave(g, name, { x + 12.0f, y - 7.0f, 46.0f, 14.0f }, juce::Justification::centredLeft, 9.5f);
-            x += family == fret::Family::other ? 60.0f : 50.0f;
-        }
+    for (const auto& [family, name] : { std::pair { fret::Family::root, "ROOT" }, std::pair { fret::Family::third, "3RD" }, std::pair { fret::Family::fifth, "5TH" },
+                                        std::pair { fret::Family::seventh, "7TH" }, std::pair { fret::Family::other, "OTHER" } })
+    {
+        ui::drawJewelLed(g, { x + 4.0f, y }, 3.5f, true, ui::familyColour(family));
+        engrave(g, name, { x + 12.0f, y - 7.0f, 46.0f, 14.0f }, juce::Justification::centredLeft, 9.5f);
+        x += family == fret::Family::other ? 60.0f : 50.0f;
     }
 
     engrave(g, "LEVEL", { 1112.0f, 381.0f, 50.0f, 14.0f }, juce::Justification::centredRight, 9.5f);
@@ -2600,8 +2435,14 @@ void FretMapPage::resized()
 {
     const int keyH = 30;
 
+    // Three mode keys above, two wider ones below, filling the same width.
     for (int m = 0; m < (int) modeKeys.size(); ++m)
-        modeKeys[(size_t) m]->setBounds(210 + (m % 3) * 108, 36 + (m / 3) * 34, 104, keyH);
+    {
+        if (m < 3)
+            modeKeys[(size_t) m]->setBounds(210 + m * 108, 36, 104, keyH);
+        else
+            modeKeys[(size_t) m]->setBounds(210 + (m - 3) * 162, 70, 158, keyH);
+    }
 
     titleScreen->setBounds(540, 24, 364, 80);
     tuningScreen->setBounds(914, 24, 200, 80);
@@ -2620,7 +2461,7 @@ void FretMapPage::resized()
     sharpKey.setBounds(1065, 124, 66, keyH);
     fretsScreen->setBounds(1138, 122, 80, 34);
 
-    // Row B's own keys (Name a chord, Tuner) and row D's (shape options, where on the neck).
+    // Row B's own keys (Name a chord) and row D's (shape options, where on the neck).
     int x = 30;
 
     for (auto& k : rowBKeys)

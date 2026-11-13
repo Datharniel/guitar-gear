@@ -203,7 +203,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     }
 
     // The FretMap page (milestone 13): fretmap shows a chord; fretmapscales, fretmaparps, fretmapname, fretmappractice and
-    // fretmaptuner the other modes (the tuner hears the flat low E below).
+    // the other modes.
     if (page.startsWith("fretmap"))
     {
         const auto name = page.upToFirstOccurrenceOf("-", false, false);
@@ -219,7 +219,6 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
                    : name == "fretmaparps" ? dsg::FretMapMode::arpeggios
                    : name == "fretmapname" ? dsg::FretMapMode::nameChord
                    : name == "fretmappractice" ? dsg::FretMapMode::practice
-                   : name == "fretmaptuner" ? dsg::FretMapMode::tuner
                                             : dsg::FretMapMode::chords;
             s.positionMode = name == "fretmappractice" ? dsg::fret::PositionMode::threeNotesPerString : dsg::fret::PositionMode::caged;
             s.scale = name == "fretmappractice" ? "minor" : "minor_pent";
@@ -252,7 +251,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     }
 
     // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
-    if (page.startsWith("tuner") || page.startsWith("fretmaptuner"))
+    if (page.startsWith("tuner"))
     {
         if (page.startsWith("tuner") && ! page.startsWith("tunerlcd"))
             processor.getParameters().getParameter(dsg::params::id::tunerOn)->setValueNotifyingHost(1.0f);
@@ -406,9 +405,9 @@ int main(int argc, char** argv)
     const juce::StringArray args(argv + 1, argc - 1);
 
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums | fretmap (and
-    // fretmapscales, fretmaparps, fretmapname, fretmappractice, fretmaptuner), each with an optional "-light".
+    // fretmapscales, fretmaparps, fretmapname, fretmappractice), each with an optional "-light".
     if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums", "fretmap", "fretmapscales",
-                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmaptuner", "fretmapbass", "fretmap9" }
+                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0], args.size() >= 4 ? args[3] : juce::String());

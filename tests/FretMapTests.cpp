@@ -484,7 +484,7 @@ TEST_CASE("FretMap: the page's state is saved with the plugin's state", "[fretma
         dsg::PluginProcessor processor;
         processor.getFretMap().change([](dsg::FretMapState& s)
         {
-            s.mode = dsg::FretMapMode::tuner;
+            s.mode = dsg::FretMapMode::practice;
             s.chord = "m7b5";
             s.leftHanded = true;
         }, false);
@@ -493,7 +493,7 @@ TEST_CASE("FretMap: the page's state is saved with the plugin's state", "[fretma
 
     dsg::PluginProcessor processor;
     processor.setStateInformation(saved.getData(), (int) saved.getSize());
-    CHECK(processor.getFretMap().getState().mode == dsg::FretMapMode::tuner);
+    CHECK(processor.getFretMap().getState().mode == dsg::FretMapMode::practice);
     CHECK(processor.getFretMap().getState().chord == "m7b5");
     CHECK(processor.getFretMap().getState().leftHanded);
 

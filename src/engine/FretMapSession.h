@@ -16,8 +16,7 @@ enum class FretMapMode
     scales,
     arpeggios,
     nameChord,
-    practice,
-    tuner
+    practice
 };
 
 /** Everything the FretMap page remembers: saved with the plugin's state, and the default for new instances. */
@@ -55,8 +54,6 @@ struct FretMapState
     bool trainerOn = false;
     int trainerStep = 5, trainerBars = 4, trainerTop = 160;
 
-    // Tuner: the string to tune to (-1: the nearest)
-    int tunerTarget = -1;
 
     // The level of the notes the page plays, in dB
     float levelDb = -6.0f;

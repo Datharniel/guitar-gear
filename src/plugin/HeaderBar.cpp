@@ -114,11 +114,29 @@ void HardwareKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
     const auto r = ui::drawKeycap(g, getLocalBounds().toFloat(), look);
 
     ui::drawJewelLed(g, { r.getX() + 13.0f, r.getCentreY() }, 4.0f, lit, pink);
-    g.setFont(ui::font(12.5f, ui::Weight::semibold, 0.08f));
+
+    // The name in the room right of the jewel, with the same gap on both sides; a long name gets a smaller
+    // font (then tighter letters) rather than running into the jewel.
+    const auto text = getButtonText();
+    const auto room = r.withTrimmedLeft(22.0f).withTrimmedRight(6.0f);
+    float size = 12.5f, tracking = 0.08f;
+    auto f = ui::font(size, ui::Weight::semibold, tracking);
+
+    while (juce::GlyphArrangement::getStringWidth(f, text) > room.getWidth() && size > 9.5f)
+    {
+        if (tracking > 0.0f)
+            tracking = std::max(0.0f, tracking - 0.04f);
+        else
+            size -= 0.5f;
+
+        f = ui::font(size, ui::Weight::semibold, tracking);
+    }
+
+    g.setFont(f);
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawText(getButtonText(), r.withTrimmedLeft(20.0f).translated(0.0f, 1.0f), juce::Justification::centred);
+    g.drawText(text, room.translated(0.0f, 1.0f), juce::Justification::centred, false);
     g.setColour(lit ? juce::Colours::white : juce::Colour(0xffd9d6de));
-    g.drawText(getButtonText(), r.withTrimmedLeft(20.0f), juce::Justification::centred);
+    g.drawText(text, room, juce::Justification::centred, false);
 }
 
 MetronomePanel::MetronomePanel(PluginProcessor& processorToUse)

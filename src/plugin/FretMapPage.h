@@ -14,7 +14,6 @@ namespace dsg
 {
 
 class PluginProcessor;
-class TunerReader;
 
 /** A small dark metal key without a jewel (roots, Prev and Next): lit, it glows pink round its edge. */
 class FretKey final : public juce::Button
@@ -29,23 +28,23 @@ public:
     The FretMap page (milestone 13): a fretboard study tool, ported from the FretMap web app.
 
     The top is hardware (dark in both themes): the name plate, the mode keys (Chords, Scales,
-    Arpeggios, Name a chord, Practice, Tuner), a screen with what is shown, the tuning screen (click
+    Arpeggios, Name a chord, Practice), a screen with what is shown, the tuning screen (click
     for instruments and tunings), Edit and Lefty keys; root keys, the chord or scale screen with
     Prev/Next, and the display keys (notes or intervals, flats or sharps, frets). Under them the neck,
     the whole of it, and a row of keys for where on the neck (whole neck, part, one string, CAGED,
     3 notes per string) or the chord shape options, with the colour legend and the level.
 
     Under the hardware, two panels in the theme's colours explain what is shown: how it is built,
-    the shapes to play, the chords of the key, possible names, the beat and speed trainer, the tuner.
+    the shapes to play, the chords of the key, possible names, the beat and speed trainer.
 
     Sound: the page's notes go to the processor's FretMapAudio (after the drums, before the limiter).
-    Practice lights one note per beat of the plugin's metronome or drums; the tuner reads the header's.
+    Practice lights one note per beat of the plugin's metronome or drums.
 */
 class FretMapPage final : public juce::Component,
                           private juce::AsyncUpdater
 {
 public:
-    FretMapPage(PluginProcessor& processor, const TunerReader& tuner);
+    explicit FretMapPage(PluginProcessor& processor);
     ~FretMapPage() override;
 
     /** Message thread, about 30 times a second while the page shows. */
@@ -93,7 +92,6 @@ private:
                         bool lit = false);
 
     PluginProcessor& processor;
-    const TunerReader& tuner;
     ui::LookAndFeel rackLook { ui::Theme::dark() };
     std::unique_ptr<Derived> derived;
 

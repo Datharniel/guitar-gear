@@ -5,7 +5,8 @@ namespace dsg
 
 namespace
 {
-const char* const modeIds[] { "chords", "scales", "arps", "identify", "practice", "tuner" };
+// "tuner" is gone (the plugin has its own tuner): a state saved with it opens on chords.
+const char* const modeIds[] { "chords", "scales", "arps", "identify", "practice" };
 const char* const positionIds[] { "neck", "range", "string", "caged", "3nps" };
 
 template <size_t N>
@@ -94,7 +95,6 @@ void FretMapState::sanitise()
     trainerStep = juce::jlimit(1, 40, trainerStep);
     trainerBars = juce::jlimit(1, 32, trainerBars);
     trainerTop = juce::jlimit(40, 300, trainerTop);
-    tunerTarget = juce::jlimit(-1, numStrings - 1, tunerTarget);
     levelDb = juce::jlimit(-40.0f, 0.0f, levelDb);
 }
 
@@ -133,7 +133,6 @@ juce::var FretMapState::toVar() const
     o->setProperty("trainerStep", trainerStep);
     o->setProperty("trainerBars", trainerBars);
     o->setProperty("trainerTop", trainerTop);
-    o->setProperty("tunerTarget", tunerTarget);
     o->setProperty("level", levelDb);
     return juce::var(o.release());
 }
@@ -180,7 +179,6 @@ FretMapState FretMapState::fromVar(const juce::var& v)
     s.trainerStep = (int) get("trainerStep", s.trainerStep);
     s.trainerBars = (int) get("trainerBars", s.trainerBars);
     s.trainerTop = (int) get("trainerTop", s.trainerTop);
-    s.tunerTarget = (int) get("tunerTarget", s.tunerTarget);
     s.levelDb = (float) (double) get("level", s.levelDb);
     s.sanitise();
     return s;
@@ -290,7 +288,6 @@ void FretMapSession::selectTuning(const juce::String& id)
         s.picked.assign(notes.size(), -1);
         s.voicing = 0;
         s.boxIndex = 0;
-        s.tunerTarget = -1;
     });
 }
 

@@ -120,7 +120,7 @@ public:
           tone3000(p),
           settings(p, interfaceSettings.theme, interfaceSettings.scale),
           drums(p),
-          fretMap(p, header.getTunerReader()),
+          fretMap(p),
           tunerDisplay(header.getTunerReader(), p)
     {
         for (size_t i = 0; i < tabs.size(); ++i)
