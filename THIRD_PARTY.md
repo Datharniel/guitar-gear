@@ -28,7 +28,18 @@ Dark Prowler is a personal project. This file keeps the licence notices of every
 
 ## Tones
 
-Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DarkProwler/TONE3000`, or `%APPDATA%\DarkProwler\TONE3000` on Windows).
+### Starter tones (built into the plugin)
+
+| Files | Authors | Licence | Source |
+|---|---|---|---|
+| Four NAM amp captures in `assets/starter/amps` (Fender Twin Reverb, Vox AC15, Marshall JVM, Peavey 5150) | Tim R, Phillipe P, Helga B (NAM community) | GPL-3.0 (text in `assets/starter/GPL-3.0.txt`, compatible with this project's AGPLv3). Modified: renamed, metadata (name, author, gear, measured loudness) added; weights unchanged | https://github.com/pelennor2170/NAM_models |
+| Four cab IRs in `assets/starter/cabs` (`AK-SPKRS_001`, `006`, `011`, `014`, renamed) | Adventure Kid (www.adventurekid.se) | CC BY 4.0 | https://www.adventurekid.se/akrt/free-reverb-impulse-responses/ |
+
+The plugin copies them, with `CREDITS.md` and the GPL text, into `Starter` in the support folder. Details: `assets/starter/CREDITS.md`.
+
+### TONE3000
+
+Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. TONE3000 tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DarkProwler/TONE3000`, or `%APPDATA%\DarkProwler\TONE3000` on Windows).
 
 ## Licence texts
 

@@ -106,6 +106,22 @@ juce_add_binary_data(dsg_assets
         assets/fonts/Inter-SemiBold.ttf
         assets/fonts/Inter-Bold.ttf)
 
+# The starter tones (open licences, see assets/starter/CREDITS.md), written into the support folder on first use.
+juce_add_binary_data(dsg_starter
+    HEADER_NAME DsgStarter.h
+    NAMESPACE dsg_starter
+    SOURCES
+        "assets/starter/amps/Peavey 5150 - Block Letter.nam"
+        "assets/starter/amps/Fender Twin Reverb - Normal Bright.nam"
+        "assets/starter/amps/Vox AC15 - Top Boost.nam"
+        "assets/starter/amps/Marshall JVM - OD1 Green.nam"
+        "assets/starter/cabs/Adventure Kid Cab 14.wav"
+        "assets/starter/cabs/Adventure Kid Cab 01.wav"
+        "assets/starter/cabs/Adventure Kid Cab 11.wav"
+        "assets/starter/cabs/Adventure Kid Cab 06.wav"
+        assets/starter/CREDITS.md
+        assets/starter/GPL-3.0.txt)
+
 add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
@@ -150,6 +166,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/Preset.cpp
     src/engine/SlotLoader.cpp
     src/engine/SpacePedal.cpp
+    src/engine/StarterPack.cpp
     src/plugin/Parameters.cpp
     src/plugin/PluginProcessor.cpp
     src/plugin/Rig.cpp
@@ -188,6 +205,7 @@ target_link_libraries(dsg_shared INTERFACE
     nam_resampler
     signalsmith-stretch
     dsg_assets
+    dsg_starter
     juce::juce_audio_utils
     juce::juce_cryptography     # SHA-256 for the OAuth PKCE challenge (part of JUCE)
     juce::juce_dsp)
@@ -344,6 +362,7 @@ if(DSG_BUILD_TESTS)
         tests/PedalTests.cpp
         tests/PresetMidiTests.cpp
         tests/SceneTests.cpp
+        tests/StarterTests.cpp
         tests/T3kTests.cpp
         tests/TestEnvironment.cpp
         tests/ProcessorTests.cpp)

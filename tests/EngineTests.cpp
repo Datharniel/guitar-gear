@@ -449,10 +449,12 @@ TEST_CASE("Plugin state saves and restores the slot files", "[engine][state]")
     {
         dsg::PluginProcessor source;
         source.prepareToPlay(48000.0, 128);
+        source.getEngine().requestLoad(dsg::SlotKind::amp, 0, {}); // the starter rig's amp out: an empty slot is saved empty
         source.getEngine().requestLoad(dsg::SlotKind::amp, 1, exampleModel("wavenet.nam"));
         REQUIRE(pump(source.getEngine(), [&]
         {
-            return source.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded;
+            return source.getEngine().getSlotStatus(dsg::SlotKind::amp, 1).state == Status::loaded
+                && source.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == Status::empty;
         }));
         source.getStateInformation(saved);
     }

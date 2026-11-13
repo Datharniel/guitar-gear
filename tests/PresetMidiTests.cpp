@@ -1,3 +1,4 @@
+#include "engine/StarterPack.h"
 #include "engine/MidiMapping.h"
 #include "engine/FactoryPresets.h"
 #include "engine/Preset.h"
@@ -220,15 +221,26 @@ TEST_CASE("Presets survive a JSON round trip", "[preset]")
     REQUIRE(*parsed.preset == preset);
 }
 
-TEST_CASE("The starter rig has the three planned scenes", "[preset]")
+TEST_CASE("The starter rig: six scenes over the four starter amps, each with its own cab", "[preset]")
 {
     const auto preset = dsg::Preset::starterRig();
-    REQUIRE(preset.scenes[0].name == "Distortion");
-    REQUIRE(preset.scenes[1].name == "Clean");
-    REQUIRE(preset.scenes[2].name == "Ambient Clean");
+    const char* names[] { "Distortion", "Clean", "Ambient Clean", "Crunch", "Chime", "Lead" };
+    const float slots[] { 0.0f, 1.0f, 1.0f, 3.0f, 2.0f, 0.0f };
+
+    for (int i = 0; i < 6; ++i)
+    {
+        REQUIRE(preset.scenes[(size_t) i].name == names[i]);
+        REQUIRE(preset.scenes[(size_t) i].values.at(dsg::params::id::ampSlot) == slots[i]);
+        REQUIRE(preset.scenes[(size_t) i].values.at(dsg::params::id::cabSlot) == slots[i]);
+    }
+
     REQUIRE(preset.scenes[0].values.at(dsg::params::id::gateOn) == 1.0f);
-    REQUIRE(preset.scenes[0].values.at(dsg::params::id::ampSlot) == 0.0f);
-    REQUIRE(preset.scenes[1].values.at(dsg::params::id::ampSlot) == 1.0f);
+
+    for (int i = 0; i < dsg::Preset::numSlots; ++i)
+    {
+        REQUIRE(preset.amps[(size_t) i].path == dsg::starter::ampPath(dsg::starter::amps[i]));
+        REQUIRE(preset.cabs[(size_t) i].path == dsg::starter::cabPath(dsg::starter::cabs[i]));
+    }
 
     // Every scene stores every scene-scope parameter.
     for (const auto& scene : preset.scenes)
@@ -293,10 +305,15 @@ TEST_CASE("Factory presets: complete, numbered, portable, and installed once wit
             for (const auto& id : dsg::params::sceneParameterIds())
                 REQUIRE(scene.values.count(id) == 1);
 
-        // TONE3000 tones by id only: they work on any computer.
+        // TONE3000 tones by id only, or the starter tones inside the support folder: they work on any computer.
+        const auto starterFolder = dsg::starter::folder();
+        const auto json = preset.toJson();
+
         for (int i = 0; i < dsg::Preset::numSlots; ++i)
             for (const auto* slot : { &preset.amps[(size_t) i], &preset.cabs[(size_t) i] })
-                REQUIRE(slot->path.isEmpty()); // no file path from this computer
+                REQUIRE((slot->path.isEmpty() || juce::File(slot->path).isAChildOf(starterFolder)));
+
+        REQUIRE_FALSE(json.contains(starterFolder.getFullPathName())); // saved as support:Starter/...
 
         // And they survive a save and load.
         const auto parsed = dsg::Preset::fromJson(preset.toJson());

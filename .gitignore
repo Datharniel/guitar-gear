@@ -11,6 +11,9 @@ library/
 *.wav
 !tests/data/**/*.nam
 !tests/data/**/*.wav
+# The starter tones (open licences, assets/starter/CREDITS.md) are the only tones in the repository
+!assets/starter/**/*.nam
+!assets/starter/**/*.wav
 
 # macOS / editors
 .DS_Store

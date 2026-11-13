@@ -6,6 +6,7 @@
 #include "engine/SupportFolder.h"
 
 #include "engine/Pedalboard.h"
+#include "engine/StarterPack.h"
 
 #include "plugin/Parameters.h"
 
@@ -75,6 +76,31 @@ std::map<juce::String, float> sceneValues(float gate, float threshold, float amp
         { id::ampLevel, 0.0f }, { id::cabSlot, 0.0f }, { id::cabOn, 1.0f }, { id::cabHighPass, highPass }, { id::cabLowPass, lowPass },
         { id::cabLevel, 0.0f },
     };
+}
+
+/**
+    The Starter Rig as versions before 0.2 wrote it: no files in any slot, and its three scenes. It gets
+    the starter tones; a starter rig the player changed (a file loaded, a scene renamed) is kept.
+*/
+bool isFirstStarterRig(const PresetParseResult& loaded)
+{
+    if (! loaded.preset || loaded.preset->name != "Starter Rig")
+        return false;
+
+    const auto& p = *loaded.preset;
+
+    for (int i = 0; i < Preset::numSlots; ++i)
+        if (! p.amps[(size_t) i].isEmpty() || ! p.cabs[(size_t) i].isEmpty() || p.amps[(size_t) i].toneId.isNotEmpty())
+            return false;
+
+    if (p.scenes[0].name != "Distortion" || p.scenes[1].name != "Clean" || p.scenes[2].name != "Ambient Clean")
+        return false;
+
+    for (int i = 3; i < Preset::numScenes; ++i)
+        if (p.scenes[(size_t) i].name != "Scene " + juce::String(i + 1))
+            return false;
+
+    return true;
 }
 } // namespace
 
@@ -216,7 +242,7 @@ Preset Preset::starterRig()
     Preset preset;
     preset.name = "Starter Rig";
     preset.number = 0;
-    preset.values = { { params::id::inputGain, 0.0f }, { params::id::outputVolume, 0.0f }, { params::id::ampNormalise, 1.0f } };
+    preset.values = { { params::id::inputGain, 0.0f }, { params::id::outputVolume, -6.5f }, { params::id::ampNormalise, 1.0f } };
 
     // Every pedal at its defaults (off), then the scene's own pedal settings.
     const auto with = [](std::map<juce::String, float> sceneMap, std::initializer_list<std::pair<const char*, float>> pedals)
@@ -229,27 +255,57 @@ Preset Preset::starterRig()
         return sceneMap;
     };
 
-    // Distortion: amp A, gate on and fairly tight, slight low cut; the overdrive as a clean boost in front.
+    // The starter tones (StarterPack): A Peavey 5150, B Fender Twin Reverb, C Vox AC15, D Marshall JVM, each with its cab.
+    for (size_t i = 0; i < (size_t) numSlots; ++i)
+    {
+        preset.amps[i] = { starter::ampPath(starter::amps[i]), {}, {}, {} };
+        preset.cabs[i] = { starter::cabPath(starter::cabs[i]), {}, {}, {} };
+    }
+
+    const auto on = [](std::map<juce::String, float> sceneMap, float slot)
+    {
+        sceneMap[params::id::cabSlot] = slot;
+        return sceneMap;
+    };
+
+    // Distortion: the 5150, gate on and fairly tight, slight low cut; the overdrive as a clean boost in front.
     preset.scenes[0] = { "Distortion",
-                         with(sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f),
+                         with(on(sceneValues(1.0f, -55.0f, 0.0f, 5.0f, 5.5f, 5.5f, 35.0f, 12000.0f), 0.0f),
                               { { "od_on", 1.0f }, { "od_drive", 1.0f }, { "od_tone", 6.0f }, { "od_level", 6.0f } }),
                          {} };
-    // Clean: amp B, gate off, cab filters off; compressor and a short room.
+    // Clean: the Twin, gate off, cab filters off; compressor and a short room.
     preset.scenes[1] = { "Clean",
-                         with(sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f),
+                         with(on(sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f), 1.0f),
                               { { "comp_on", 1.0f }, { "comp_sustain", 4.0f }, { "comp_attack", 15.0f }, { "comp_blend", 70.0f },
                                 { "reverb_on", 1.0f }, { "reverb_mode", 0.0f }, { "reverb_decay", 1.2f }, { "reverb_mix", 20.0f } }),
                          {} };
-    // Ambient Clean: the same clean amp; chorus, delay and a long hall with a high mix.
+    // Ambient Clean: the Twin again; chorus, delay and a long hall with a high mix.
     preset.scenes[2] = { "Ambient Clean",
-                         with(sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f),
+                         with(on(sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f), 1.0f),
                               { { "chorus_on", 1.0f }, { "chorus_rate", 0.5f }, { "chorus_mix", 40.0f },
                                 { "delay_on", 1.0f }, { "delay_time", 450.0f }, { "delay_feedback", 35.0f }, { "delay_mix", 25.0f },
                                 { "reverb_on", 1.0f }, { "reverb_mode", 1.0f }, { "reverb_decay", 6.0f },
                                 { "reverb_predelay", 30.0f }, { "reverb_mix", 35.0f } }),
                          {} };
+    // Crunch: the JVM's OD1 channel, a light gate and a small room.
+    preset.scenes[3] = { "Crunch",
+                         with(on(sceneValues(1.0f, -62.0f, 3.0f, 5.0f, 6.0f, 5.5f, 60.0f, 11000.0f), 3.0f),
+                              { { "reverb_on", 1.0f }, { "reverb_mode", 0.0f }, { "reverb_decay", 1.0f }, { "reverb_mix", 14.0f } }),
+                         {} };
+    // Chime: the AC15's Top Boost with a spring reverb.
+    preset.scenes[4] = { "Chime",
+                         with(on(sceneValues(0.0f, -60.0f, 2.0f, 5.0f, 5.0f, 5.0f, 60.0f, 12000.0f), 2.0f),
+                              { { "reverb_on", 1.0f }, { "reverb_mode", 4.0f }, { "reverb_decay", 2.0f }, { "reverb_mix", 20.0f } }),
+                         {} };
+    // Lead: the 5150 boosted, with a delay and a hall.
+    preset.scenes[5] = { "Lead",
+                         with(on(sceneValues(1.0f, -62.0f, 0.0f, 5.0f, 6.5f, 5.5f, 35.0f, 11000.0f), 0.0f),
+                              { { "od_on", 1.0f }, { "od_drive", 2.0f }, { "od_tone", 6.0f }, { "od_level", 8.0f },
+                                { "delay_on", 1.0f }, { "delay_time", 400.0f }, { "delay_feedback", 30.0f }, { "delay_mix", 20.0f },
+                                { "reverb_on", 1.0f }, { "reverb_mode", 1.0f }, { "reverb_decay", 2.5f }, { "reverb_mix", 18.0f } }),
+                         {} };
 
-    for (int i = 3; i < numScenes; ++i)
+    for (int i = 6; i < numScenes; ++i)
         preset.scenes[(size_t) i] = { "Scene " + juce::String(i + 1), preset.scenes[1].values, {} };
 
     // Only the pedals the scenes use; the others are one "Add pedal" away.
@@ -399,7 +455,7 @@ void PresetLibrary::installFactoryPresets()
     {
         const auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
 
-        if (! file.exists())
+        if (! file.exists() || isFirstStarterRig(load(file)))
         {
             juce::String error;
             save(preset, file, error);
@@ -412,6 +468,7 @@ void PresetLibrary::installFactoryPresets()
 
 void PresetLibrary::ensureStarterRig()
 {
+    starter::install();
     folder.createDirectory();
     rescan();
 

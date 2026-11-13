@@ -117,7 +117,9 @@ TEST_CASE("The looks menu: the guess first, then every look; a choice goes throu
     processor.prepareToPlay(48000.0, 128);
     auto& rig = processor.getRig();
 
-    // An empty slot has nothing to choose a look for.
+    // An empty slot has nothing to choose a look for (the starter rig's amp taken out first).
+    processor.getEngine().requestLoad(SlotKind::amp, 2, {});
+    REQUIRE(runUntil(processor, [&] { return stateOf(processor, SlotKind::amp, 2) == SlotState::empty; }));
     CHECK_FALSE(dsg::canChooseGearLook(rig, SlotKind::amp, 2));
 
     processor.getEngine().requestLoad(SlotKind::amp, 2, juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile("lstm.nam"));
@@ -168,6 +170,10 @@ TEST_CASE("A slot's screen says what is in it: empty, loaded, or a problem in re
     processor.prepareToPlay(48000.0, 128);
     using Tone = dsg::SlotDescription::Tone;
 
+    // The starter rig's amps taken out: empty slots (a file that fails to load keeps the previous one playing).
+    processor.getEngine().requestLoad(SlotKind::amp, 2, {});
+    processor.getEngine().requestLoad(SlotKind::amp, 3, {});
+    REQUIRE(runUntil(processor, [&] { return stateOf(processor, SlotKind::amp, 2) == SlotState::empty && stateOf(processor, SlotKind::amp, 3) == SlotState::empty; }));
     const auto empty = dsg::describeSlot(processor, SlotKind::amp, 2);
     CHECK(empty.name == "EMPTY");
     CHECK(empty.tone == Tone::empty);

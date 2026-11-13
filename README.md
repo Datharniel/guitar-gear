@@ -51,9 +51,22 @@ The same run also has a plain zip, for copying by hand ([docs/WINDOWS.md](docs/W
 
 1. **Standalone:** open the app, then Options > Audio/MIDI Settings. Choose your audio interface, 48 kHz, and a buffer of 128 samples (64 if your computer keeps up). The audio input is never muted at launch: the guitar is the input.
 2. **Settings > Input > Guitar on:** the input your guitar is plugged into (Input 1, Input 2 or both).
-3. The first time, a short setup asks for an amp. Load a `.nam` capture into slot A, or find one on TONE3000.
-4. Play. Set **Input** in the header so the input meter peaks around the middle. Set **Output** for your listening level.
-5. The **Starter Rig** preset has three scenes to start from: Distortion, Clean and Ambient Clean.
+3. Play: the **Starter Rig** opens with four amps and their cabs already loaded (the [starter tones](#starter-tones)), and six scenes: Distortion, Clean, Ambient Clean, Crunch, Chime and Lead. No account and no download needed.
+4. Set **Input** in the header so the input meter peaks around the middle. Set **Output** for your listening level.
+5. For more amps, load your own `.nam` captures and IR `.wav` files into the slots, or find thousands on the TONE3000 page (free account). If the Starter Rig's amps were removed, a short setup asks for an amp.
+
+### Starter tones
+
+Four amp captures and four cab IRs come with the plugin, under open licences, and go into the `Starter` folder of the support folder the first time it opens (a tone you delete there stays deleted):
+
+| Slot | Amp | Cab |
+|---|---|---|
+| A | Peavey 5150, Block Letter (captured by Helga B) | Adventure Kid Cab 14 |
+| B | Fender Twin Reverb, Normal channel with Bright (Tim R) | Adventure Kid Cab 01 |
+| C | Vox AC15, Top Boost (Phillipe P) | Adventure Kid Cab 11 |
+| D | Marshall JVM, OD1 Green (Phillipe P) | Adventure Kid Cab 06 |
+
+The amps come from the community collection [NAM_models](https://github.com/pelennor2170/NAM_models) (GPL v3); the cabs are [Adventure Kid](https://www.adventurekid.se/akrt/free-reverb-impulse-responses/) speaker IRs (CC BY 4.0). Credits, changes and licence: `Starter/CREDITS.md` (in the source: [assets/starter/CREDITS.md](assets/starter/CREDITS.md)).
 
 ## The interface
 
@@ -249,11 +262,11 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 ### Factory presets
 
-The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted.
+The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted. (One exception: a Starter Rig saved by version 0.1, still empty and unchanged, is replaced by the one with the starter tones.)
 
 | # | Preset | Scenes | Tones (TONE3000, by their creators) |
 |---|---|---|---|
-| 0 | Starter Rig | Distortion, Clean, Ambient Clean | your own files |
+| 0 | Starter Rig | Distortion, Clean, Ambient Clean, Crunch, Chime, Lead | the [starter tones](#starter-tones) (no TONE3000 needed) |
 | 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient, Crunch, Atmos Lead | EVH 5150 50W Stealth (petrc), 1971 Fender Twin Reverb (dahmanmusic), Mesa Dual Rectifier 2025 (Deathblossomaudio); Mesa Oversized 4x12 V30 (jpisoutoftune), Mesa OS 4x12 (scottcorgan), Matchless 2x12 (wendycabs) |
 | 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | the same |
 | 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | Marshall Plexi Super Lead 1959 (diogodamin), 1971 Fender Twin Reverb, Vox AC30HW (bhindman); Marshall 1960TV 4x12 Greenback (OutmodedElectronics), Matchless 2x12 |
@@ -404,5 +417,7 @@ Dark Prowler is free software under the GNU Affero General Public License v3 ([L
 Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter typeface. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
 Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
+
+The starter tones: amp captures by Tim R, Phillipe P and Helga B from the NAM_models collection (GPL v3), and speaker IRs by Adventure Kid, www.adventurekid.se (CC BY 4.0); see [assets/starter/CREDITS.md](assets/starter/CREDITS.md).
 
 Powered by [TONE3000](https://www.tone3000.com): browsing and downloads use each player's own TONE3000 account. Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.

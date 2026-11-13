@@ -1,6 +1,7 @@
 #include "plugin/Rig.h"
 
 #include "engine/ImportedFiles.h"
+#include "engine/StarterPack.h"
 #include "engine/SupportFolder.h"
 
 #include "plugin/Parameters.h"
@@ -94,7 +95,9 @@ void Rig::initialiseForNewInstance()
     loadGlobalSettings();
     publishMidi();
 
-    // The presets that come with the plugin, once; then preset 0 from the library, or the built-in starter rig.
+    // The starter tones and the presets that come with the plugin, once; then preset 0 from the library, or the
+    // built-in starter rig.
+    starter::install();
     library.installFactoryPresets();
     gatherPresetFiles();
     library.rescan();
