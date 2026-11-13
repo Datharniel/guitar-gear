@@ -28,6 +28,9 @@ PluginProcessor::PluginProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, "DsGuitarGear", params::createLayout()) // the state's tag in saved projects: never rename
 {
+    for (auto& value : lastControllerValue)
+        value.store(-1, std::memory_order_relaxed);
+
     for (auto* parameter : juce::AudioProcessor::getParameters())
     {
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter))
@@ -460,6 +463,9 @@ void PluginProcessor::handleMidi(const juce::MidiBuffer& midi) noexcept
     {
         const auto event = MidiEvent::fromMessage(metadata.getMessage(), samplePosition + metadata.samplePosition);
         midiMonitor.push(event);
+
+        if (event.type == MidiEvent::Type::controlChange)
+            lastControllerValue[event.number].store((std::int16_t) event.value, std::memory_order_relaxed);
 
         // While learning, the first usable message becomes the mapping and does nothing else.
         if (learning.load(std::memory_order_acquire) && MidiSource::fromEvent(event).has_value()

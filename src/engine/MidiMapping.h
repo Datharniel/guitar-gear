@@ -91,11 +91,19 @@ struct MidiMapping
     float maximum = 1.0f;
     bool invert = false;
 
+    // Calibration of a continuous controller (an expression pedal that does not reach 0 and 127, or runs backwards):
+    // the values it sends heel down and toe down. Its travel between them becomes the whole 0..1.
+    std::uint8_t heelValue = 0;
+    std::uint8_t toeValue = 127;
+
+    bool isCalibrated() const noexcept { return heelValue != 0 || toeValue != 127; }
+
     bool operator==(const MidiMapping& other) const noexcept
     {
         const auto same = [](float a, float b) { return ! (a < b) && ! (a > b); };
         return source == other.source && target == other.target && mode == other.mode
-            && same(minimum, other.minimum) && same(maximum, other.maximum) && invert == other.invert;
+            && same(minimum, other.minimum) && same(maximum, other.maximum) && invert == other.invert
+            && heelValue == other.heelValue && toeValue == other.toeValue;
     }
 };
 
@@ -143,6 +151,7 @@ public:
         SwitchMode mode = SwitchMode::anyMessage;
         float minimum = 0.0f, maximum = 1.0f;
         bool invert = false;
+        std::uint8_t heelValue = 0, toeValue = 127;
     };
 
     /** What a message asks the processor to do. */
@@ -229,6 +238,8 @@ MidiRouter::Table MidiRouter::compile(const MidiSettings& settings, IndexOf para
         entry.minimum = mapping.minimum;
         entry.maximum = mapping.maximum;
         entry.invert = mapping.invert;
+        entry.heelValue = mapping.heelValue;
+        entry.toeValue = mapping.toeValue;
 
         if (entry.kind == MidiTarget::Kind::parameter)
         {
@@ -339,7 +350,11 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
 
                 if (continuous || entry.kind == MidiTarget::Kind::expression)
                 {
-                    float position = (float) value / 127.0f;
+                    // The calibrated travel, heel to toe (either way round), stretched to 0..1.
+                    float position = entry.heelValue == entry.toeValue
+                                         ? (float) value / 127.0f
+                                         : juce::jlimit(0.0f, 1.0f, ((float) value - (float) entry.heelValue)
+                                                                        / ((float) entry.toeValue - (float) entry.heelValue));
 
                     if (entry.invert)
                         position = 1.0f - position;

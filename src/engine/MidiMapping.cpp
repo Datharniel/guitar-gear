@@ -164,6 +164,13 @@ juce::var mappingsToVar(const std::vector<MidiMapping>& mappings)
         o->setProperty("min", (double) m.minimum);
         o->setProperty("max", (double) m.maximum);
         o->setProperty("invert", m.invert);
+
+        if (m.isCalibrated())
+        {
+            o->setProperty("heel", (int) m.heelValue);
+            o->setProperty("toe", (int) m.toeValue);
+        }
+
         list.add(juce::var(o.release()));
     }
 
@@ -197,6 +204,8 @@ std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
             m.minimum = juce::jlimit(0.0f, 1.0f, (float) (double) item.getProperty("min", 0.0));
             m.maximum = juce::jlimit(0.0f, 1.0f, (float) (double) item.getProperty("max", 1.0));
             m.invert = item.getProperty("invert", false);
+            m.heelValue = (std::uint8_t) juce::jlimit(0, 127, (int) item.getProperty("heel", 0));
+            m.toeValue = (std::uint8_t) juce::jlimit(0, 127, (int) item.getProperty("toe", 127));
 
             if (m.target.kind == MidiTarget::Kind::parameter && m.target.parameterId.isEmpty())
                 continue;

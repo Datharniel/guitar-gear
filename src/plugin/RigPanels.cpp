@@ -13,6 +13,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <algorithm>
+#include <tuple>
 
 namespace dsg
 {
@@ -61,6 +62,188 @@ juce::String targetName(PluginProcessor& processor, const MidiTarget& target)
     return target.describe();
 }
 
+/**
+    Teaches the plugin an expression pedal's travel: heel down, then toe down, with the pedal's live value on a
+    small screen. Pedals that never reach 0 or 127, or run backwards, then sweep the whole range.
+*/
+class PedalCalibration final : public juce::Component,
+                               private juce::Timer
+{
+public:
+    PedalCalibration(PluginProcessor& processorToUse, const MidiMapping& mappingToCalibrate)
+        : processor(processorToUse), mapping(mappingToCalibrate)
+    {
+        action.onClick = [this] { next(); };
+        reset.onClick = [this]
+        {
+            store(0, 127);
+            step = 0;
+            message = "Back to the full 0 to 127.";
+            refresh();
+        };
+        reset.setTooltip("Forget the calibration: 0 to 127, heel to toe");
+
+        addAndMakeVisible(action);
+        addAndMakeVisible(reset);
+        setSize(400, 236);
+        refresh();
+        startTimerHz(30);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto& t = theme();
+        auto area = getLocalBounds().toFloat();
+        ui::drawPanel(g, area, {}, 10.0f);
+        area = area.reduced(20.0f, 16.0f);
+
+        g.setColour(t.accentText);
+        g.setFont(uiFont(17.0f, juce::Font::bold));
+        g.drawText("Calibrate the expression pedal", area.removeFromTop(24.0f), juce::Justification::centredLeft);
+
+        g.setColour(t.dimText);
+        g.setFont(uiFont(13.0f));
+        g.drawFittedText(instruction(), area.removeFromTop(40.0f).toNearestInt(), juce::Justification::topLeft, 2);
+
+        // The pedal's live value, with the heel and toe marks once set.
+        auto screen = area.removeFromTop(62.0f);
+        ui::drawGlassScreen(g, screen, 6.0f);
+        auto inside = screen.reduced(12.0f, 8.0f);
+        const auto readout = inside.removeFromLeft(96.0f);
+        ui::drawScreenText(g, "CC " + juce::String(mapping.source.number) + " = " + (value >= 0 ? juce::String(value) : juce::String("--")),
+                           readout, juce::Justification::centredLeft, t.accentText);
+
+        const auto bar = inside.withSizeKeepingCentre(inside.getWidth(), 8.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.12f));
+        g.fillRoundedRectangle(bar, 4.0f);
+        const auto at = [&bar](int v) { return bar.getX() + bar.getWidth() * (float) v / 127.0f; };
+
+        if (value >= 0)
+        {
+            g.setColour(t.accent);
+            g.fillRoundedRectangle(bar.withWidth(std::max(8.0f, at(value) - bar.getX())), 4.0f);
+        }
+
+        g.setFont(uiFont(11.0f));
+
+        // Heel marked below the bar, toe above, so they never sit on each other.
+        for (const auto& [mark, label, below] : { std::tuple { heel, "heel", true }, std::tuple { toe, "toe", false } })
+        {
+            if (mark < 0)
+                continue;
+
+            g.setColour(t.text);
+            g.fillRect(at(mark) - 1.0f, below ? bar.getY() : bar.getY() - 5.0f, 2.0f, bar.getHeight() + 5.0f);
+            g.drawText(label, juce::Rectangle<float>(40.0f, 12.0f).withCentre({ at(mark), below ? bar.getBottom() + 11.0f : bar.getY() - 11.0f }),
+                       juce::Justification::centred);
+        }
+
+        if (message.isNotEmpty())
+        {
+            area.removeFromTop(8.0f);
+            g.setColour(problem ? t.warning : t.dimText);
+            g.setFont(uiFont(12.5f));
+            g.drawFittedText(message, area.removeFromTop(32.0f).toNearestInt(), juce::Justification::topLeft, 2);
+        }
+    }
+
+    void resized() override
+    {
+        auto row = getLocalBounds().reduced(20, 16).removeFromBottom(30);
+        action.setBounds(row.removeFromRight(120));
+        reset.setBounds(row.removeFromLeft(150));
+    }
+
+private:
+    juce::String instruction() const
+    {
+        if (step == 0)
+            return "1. Rock the pedal all the way back (heel down), then press Set heel.";
+
+        if (step == 1)
+            return "2. Now push it all the way forward (toe down), then press Set toe.";
+
+        return "Done: the pedal's travel now moves the whole range. Learning the pedal again starts over.";
+    }
+
+    void next()
+    {
+        if (step == 2)
+        {
+            if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                box->dismiss();
+
+            return;
+        }
+
+        problem = false;
+        message.clear();
+
+        if (value < 0)
+        {
+            problem = true;
+            message = "Nothing received from " + mapping.source.describe(false) + " yet: move the pedal.";
+        }
+        else if (step == 0)
+        {
+            heel = value;
+            toe = -1;
+            step = 1;
+        }
+        else if (value == heel)
+        {
+            problem = true;
+            message = "Heel and toe sent the same value (" + juce::String(value) + "): push the pedal all the way forward.";
+        }
+        else
+        {
+            toe = value;
+            store(heel, toe);
+            step = 2;
+            message = "Heel sends " + juce::String(heel) + ", toe sends " + juce::String(toe) + ".";
+        }
+
+        refresh();
+    }
+
+    void store(int heelValue, int toeValue)
+    {
+        auto changed = mapping;
+        changed.heelValue = (std::uint8_t) heelValue;
+        changed.toeValue = (std::uint8_t) toeValue;
+        changed.invert = false; // the calibration knows which way round it goes
+        processor.getRig().updateMapping(mapping, changed);
+        mapping = changed;
+
+        if (! mapping.isCalibrated())
+            heel = toe = -1;
+    }
+
+    void refresh()
+    {
+        action.setButtonText(step == 0 ? "Set heel" : step == 1 ? "Set toe" : "Close");
+        reset.setEnabled(mapping.isCalibrated());
+        repaint();
+    }
+
+    void timerCallback() override
+    {
+        if (const int now = processor.getLastControllerValue(mapping.source.number); now != value)
+        {
+            value = now;
+            repaint();
+        }
+    }
+
+    PluginProcessor& processor;
+    MidiMapping mapping;
+    juce::TextButton action, reset { "Reset to 0-127" };
+    int step = 0, value = -1;
+    int heel = mapping.isCalibrated() ? mapping.heelValue : -1, toe = mapping.isCalibrated() ? mapping.toeValue : -1;
+    juce::String message;
+    bool problem = false;
+};
+
 } // namespace
 
 void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::String& title, const juce::String& initial,
@@ -86,6 +269,11 @@ void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::Strin
                 holder.reset();
         });
     }), false);
+}
+
+std::unique_ptr<juce::Component> createPedalCalibration(PluginProcessor& processor, const MidiMapping& mapping)
+{
+    return std::make_unique<PedalCalibration>(processor, mapping);
 }
 
 //==============================================================================
@@ -140,6 +328,25 @@ void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juc
             const bool inPreset = rig.isInPreset(mapping);
             menu.addItem("Only in this preset", true, inPreset,
                          [&processor, mapping, inPreset] { processor.getRig().setMappingInPreset(mapping, ! inPreset); });
+        }
+
+        // A pedal that does not reach 0 and 127, or runs backwards: teach the plugin its heel and toe.
+        if (pedal && mapping.source.type == MidiSource::Type::controlChange)
+        {
+            const auto calibration = mapping.isCalibrated()
+                                         ? " (heel " + juce::String(mapping.heelValue) + ", toe " + juce::String(mapping.toeValue) + ")"
+                                         : juce::String();
+            menu.addItem("Calibrate heel and toe..." + calibration,
+                         [&processor, mapping, safeAnchor = juce::Component::SafePointer<juce::Component>(anchor)]
+            {
+                if (safeAnchor == nullptr)
+                    return;
+
+                auto* top = safeAnchor->getTopLevelComponent();
+                auto& box = juce::CallOutBox::launchAsynchronously(createPedalCalibration(processor, mapping),
+                                                                   top->getLocalArea(safeAnchor, safeAnchor->getLocalBounds()), top);
+                box.setArrowSize(12.0f);
+            });
         }
 
         menu.addItem("Remove MIDI mapping", [&processor, target] { processor.getRig().removeMappings(target); });

@@ -14,6 +14,9 @@ class PluginProcessor;
 /** Shows the right-click MIDI menu for a target: Learn, the current mapping, its mode, Remove. */
 void showMidiLearnMenu(PluginProcessor& processor, const MidiTarget& target, juce::Component* anchor);
 
+/** The panel that calibrates an expression pedal's heel and toe (shown from the pedal's MIDI menu). */
+std::unique_ptr<juce::Component> createPedalCalibration(PluginProcessor& processor, const MidiMapping& mapping);
+
 /** Asks for a name; calls `onOk` with it. The window lives in `holder` until closed. */
 void promptForText(std::unique_ptr<juce::AlertWindow>& holder, const juce::String& title, const juce::String& initial,
                    const juce::String& okText, std::function<void(const juce::String&)> onOk);

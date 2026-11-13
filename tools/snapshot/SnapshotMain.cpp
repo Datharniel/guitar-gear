@@ -25,6 +25,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "plugin/RigPage.h"
+#include "plugin/RigPanels.h"
 #include "AmpSheet.h"
 #include "FontSheet.h"
 #include "PedalSheet.h"
@@ -449,6 +450,19 @@ int main(int argc, char** argv)
         }
 
         return 0;
+    }
+
+    // The expression pedal's calibration panel, half way through (heel set at 9, the pedal now at 4).
+    if (args.size() >= 2 && args[0] == "calibration")
+    {
+        dsg::PluginProcessor processor;
+        dsg::MidiMapping pedal { { dsg::MidiSource::Type::controlChange, 0, 0 }, { dsg::MidiTarget::Kind::expression, 0, {} } };
+        pedal.heelValue = 9;
+        pedal.toeValue = 4;
+        auto panel = dsg::createPedalCalibration(processor, pedal);
+        const auto image = panel->createComponentSnapshot(panel->getLocalBounds(), true, args.size() >= 3 ? args[2].getFloatValue() : 1.0f);
+        const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(args[1]);
+        return writePng(image, file) ? 0 : 1;
     }
 
     if (args.size() >= 3 && args[0] == "fonts")

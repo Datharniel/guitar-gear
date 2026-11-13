@@ -19,6 +19,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <map>
@@ -84,6 +85,12 @@ public:
     Engine& getEngine() noexcept { return engine; }
     Rig& getRig() noexcept { return *rig; }
     MidiMonitorQueue& getMidiMonitorQueue() noexcept { return midiMonitor; }
+
+    /** The value a CC number (any channel) sent last, or -1 if none since the plugin started: to calibrate a pedal. */
+    int getLastControllerValue(int number) const noexcept
+    {
+        return number >= 0 && number < 128 ? (int) lastControllerValue[(size_t) number].load(std::memory_order_relaxed) : -1;
+    }
 
     /** Index of a parameter by ID, or -1. */
     int parameterIndex(const juce::String& id) const;
@@ -278,6 +285,7 @@ private:
     SafetyLimiter limiter;
     OutputGuard outputGuard;
     MidiMonitorQueue midiMonitor;
+    std::array<std::atomic<std::int16_t>, 128> lastControllerValue; // written by the audio thread, -1 = none yet
     juce::AudioProcessLoadMeasurer loadMeasurer;
 
     // Scenes and MIDI (audio-thread side)

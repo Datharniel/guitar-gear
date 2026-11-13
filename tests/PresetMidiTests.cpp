@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <set>
 #include <vector>
 
@@ -184,6 +185,37 @@ TEST_CASE("An expression pedal rocked quickly keeps every value; footswitch repe
     REQUIRE(run(router, controlChange(20, 127), 520.0).empty());
 }
 
+TEST_CASE("A calibrated expression pedal sweeps the whole range, either way round", "[midi][router]")
+{
+    for (const auto [heel, toe] : { std::pair { 0, 53 }, std::pair { 9, 4 } })
+    {
+        INFO("heel " << heel << ", toe " << toe);
+        dsg::MidiSettings settings;
+        dsg::MidiMapping pedal { { dsg::MidiSource::Type::controlChange, 0, 0 }, { dsg::MidiTarget::Kind::expression, 0, {} } };
+        pedal.heelValue = (std::uint8_t) heel;
+        pedal.toeValue = (std::uint8_t) toe;
+        settings.mappings.push_back(pedal);
+        MidiRouter router;
+        router.setTable(compile(settings));
+
+        const auto positionAt = [&router](int value, double time)
+        {
+            const auto actions = run(router, controlChange(0, value), time);
+            REQUIRE(actions.size() == 1);
+            REQUIRE(actions[0].type == Action::Type::setExpression);
+            return actions[0].value;
+        };
+
+        CHECK(positionAt(heel, 0.0) == 0.0f);
+        CHECK(positionAt(toe, 10.0) == 1.0f);
+        CHECK(std::abs(positionAt((heel + toe) / 2, 20.0) - (float) ((heel + toe) / 2 - heel) / (float) (toe - heel)) < 1.0e-6f);
+
+        // Past either end (a pedal that drifts a little): held at the end.
+        CHECK(positionAt(heel < toe ? 127 : 0, 30.0) == 1.0f);
+        CHECK(positionAt(heel < toe ? 0 : 127, 40.0) == 0.0f);
+    }
+}
+
 TEST_CASE("Mappings to removed parameters are dropped when compiling", "[midi][router]")
 {
     dsg::MidiSettings settings;
@@ -200,8 +232,15 @@ TEST_CASE("MIDI settings survive a JSON round trip", "[midi]")
     settings.mappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 7 }, { dsg::MidiTarget::Kind::parameter, 0, "amp_level" },
                                   dsg::SwitchMode::anyMessage, 0.1f, 0.9f, true });
 
+    dsg::MidiMapping pedal { { dsg::MidiSource::Type::controlChange, 0, 0 }, { dsg::MidiTarget::Kind::expression, 0, {} } };
+    pedal.heelValue = 9;
+    pedal.toeValue = 4;
+    settings.mappings.push_back(pedal);
+
     const auto text = juce::JSON::toString(settings.toVar());
     REQUIRE(dsg::MidiSettings::fromVar(juce::JSON::parse(text)) == settings);
+    REQUIRE(dsg::MidiSettings::fromVar(juce::JSON::parse(text)).mappings[2].isCalibrated());
+    REQUIRE_FALSE(dsg::MidiSettings::fromVar(juce::JSON::parse(text)).mappings[1].isCalibrated()); // older files: 0 to 127
     REQUIRE(settings.mappings[0].source.describe(false) == "Note C2, channel 10");
 }
 
