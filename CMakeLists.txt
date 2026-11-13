@@ -157,6 +157,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
     src/plugin/DrumsPage.cpp
+    src/plugin/FretMapPage.cpp
     src/plugin/Pages.cpp
     src/plugin/ParameterKnob.cpp
     src/plugin/PedalComponent.cpp
@@ -167,6 +168,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/Tone3000Page.cpp
     src/ui/AmpArt.cpp
     src/ui/DesignSheet.cpp
+    src/ui/FretMapArt.cpp
     src/ui/Fonts.cpp
     src/ui/LookAndFeel.cpp
     src/ui/Painters.cpp

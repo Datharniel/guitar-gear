@@ -1,6 +1,7 @@
 #include "plugin/PluginEditor.h"
 
 #include "plugin/DrumsPage.h"
+#include "plugin/FretMapPage.h"
 #include "plugin/HeaderBar.h"
 #include "plugin/Pages.h"
 #include "plugin/Parameters.h"
@@ -12,6 +13,7 @@
 #include "plugin/Tone3000Page.h"
 #include "plugin/TunerViews.h"
 #include "ui/Fonts.h"
+#include "ui/FretMapArt.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
@@ -51,10 +53,16 @@ public:
         g.setColour(active ? pink.withAlpha(0.9f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.12f));
         g.drawRoundedRectangle(r, 8.0f, active ? 1.4f : 1.0f);
 
-        ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
+        // FretMap's key carries its symbol (a slice of neck whose dot lights) instead of the jewel.
+        const bool symbol = getButtonText() == "FretMap";
+
+        if (symbol)
+            ui::drawFretMapSymbol(g, { r.getX() + 7.0f, r.getCentreY() - 7.0f, 20.0f, 14.0f }, active);
+        else
+            ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
 
         g.setFont(ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold, 0.04f));
-        const auto text = r.withTrimmedLeft(22.0f);
+        const auto text = r.withTrimmedLeft(symbol ? 28.0f : 22.0f);
         g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.0f));
         g.drawText(getButtonText(), text.translated(0.0f, 1.0f), juce::Justification::centred);
         g.setColour(active ? (dark ? juce::Colours::white : theme.accentText) : theme.text.withAlpha(0.8f));
@@ -129,6 +137,7 @@ public:
           tone3000(p),
           settings(p, interfaceSettings.theme, interfaceSettings.scale),
           drums(p),
+          fretMap(p, header.getTunerReader()),
           tunerDisplay(header.getTunerReader(), p)
     {
         for (size_t i = 0; i < tabs.size(); ++i)
@@ -177,7 +186,7 @@ public:
         for (juce::Component* c : std::initializer_list<juce::Component*> { &header, &scenes, &rig })
             addAndMakeVisible(c);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &drums, &tunerDisplay, &learnBanner })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &drums, &fretMap, &tunerDisplay, &learnBanner })
             addChildComponent(c);
 
         auto& r = processor.getRig();
@@ -212,6 +221,7 @@ public:
         tone3000.setVisible(shown == Page::tone3000);
         settings.setVisible(shown == Page::settings);
         drums.setVisible(shown == Page::drums);
+        fretMap.setVisible(shown == Page::fretMap);
 
         if (shown == Page::presets)
             presets.refresh();
@@ -264,6 +274,9 @@ public:
         if (current == Page::drums)
             drums.update();
 
+        if (current == Page::fretMap)
+            fretMap.update();
+
         learnBanner.setVisible(processor.isLearningMidi());
     }
 
@@ -310,7 +323,7 @@ public:
         area.removeFromTop(10);
         const auto pageArea = area.reduced(margin, 0).withTrimmedBottom(margin);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings, &drums })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings, &drums, &fretMap })
             c->setBounds(pageArea);
 
         tunerDisplay.setBounds(getLocalBounds().withTrimmedTop(headerHeight)); // over everything but the header (its Tuner button closes it too)
@@ -320,10 +333,10 @@ public:
     }
 
 private:
-    juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 560, tabsHeight - 16 }; }
+    juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 672, tabsHeight - 16 }; }
 
     // The page keys in order (the enum keeps its values: Drums came last).
-    static constexpr std::array<Page, 5> tabPages { Page::rig, Page::presets, Page::drums, Page::tone3000, Page::settings };
+    static constexpr std::array<Page, 6> tabPages { Page::rig, Page::presets, Page::drums, Page::fretMap, Page::tone3000, Page::settings };
 
     static const char* tabName(Page page)
     {
@@ -332,6 +345,7 @@ private:
             case Page::rig: return "Rig";
             case Page::presets: return "Presets";
             case Page::drums: return "Drums";
+            case Page::fretMap: return "FretMap";
             case Page::tone3000: return "TONE3000";
             case Page::settings: return "Settings";
         }
@@ -343,7 +357,7 @@ private:
     ui::LookAndFeel rackLook { ui::Theme::dark() }; // before the components that use it
     HeaderBar header;
     PresetBar presetBar;
-    std::array<TabKey, 5> tabs;
+    std::array<TabKey, 6> tabs;
     FullScreenButton fullScreen;
     SceneBar scenes;
     RigPage rig;
@@ -351,6 +365,7 @@ private:
     Tone3000Page tone3000;
     SettingsPage settings;
     DrumsPage drums;
+    FretMapPage fretMap;
     TunerDisplay tunerDisplay;
     juce::TextButton learnBanner;
     std::unique_ptr<SetupWizard> wizard;

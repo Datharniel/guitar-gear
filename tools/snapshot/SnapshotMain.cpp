@@ -157,10 +157,59 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         processor.updateFromEngine();
     }
 
-    // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
-    if (page.startsWith("tuner"))
+    // The FretMap page (milestone 13): fretmap shows a chord; fretmapscales, fretmaparps, fretmapname, fretmappractice and
+    // fretmaptuner the other modes (the tuner hears the flat low E below).
+    if (page.startsWith("fretmap"))
     {
-        if (! page.startsWith("tunerlcd"))
+        const auto name = page.upToFirstOccurrenceOf("-", false, false);
+        processor.getFretMap().change([&name](dsg::FretMapState& s)
+        {
+            s = {};
+            s.root = { 9, 5 }; // A
+            s.chord = "m7";
+            s.scale = "minor_pent";
+            s.voicing = 2;
+            s.picked = { -1, 0, 2, 0, 1, 0 };
+            s.mode = name == "fretmapscales" ? dsg::FretMapMode::scales
+                   : name == "fretmaparps" ? dsg::FretMapMode::arpeggios
+                   : name == "fretmapname" ? dsg::FretMapMode::nameChord
+                   : name == "fretmappractice" ? dsg::FretMapMode::practice
+                   : name == "fretmaptuner" ? dsg::FretMapMode::tuner
+                                            : dsg::FretMapMode::chords;
+            s.positionMode = name == "fretmappractice" ? dsg::fret::PositionMode::threeNotesPerString : dsg::fret::PositionMode::caged;
+            s.scale = name == "fretmappractice" ? "minor" : "minor_pent";
+            s.boxIndex = 1;
+
+            if (name == "fretmapbass") // a 5-string bass, left-handed, a scale on one string, intervals
+            {
+                s.mode = dsg::FretMapMode::scales;
+                s.instrument = "5-string bass";
+                s.tuningId = "bass_5";
+                s.tuning = { 23, 28, 33, 38, 43 };
+                s.leftHanded = true;
+                s.positionMode = dsg::fret::PositionMode::string;
+                s.positionString = 1;
+                s.intervalLabels = true;
+            }
+            else if (name == "fretmap9") // a 9-string in drop B, 24 frets, an arpeggio in sharps
+            {
+                s.mode = dsg::FretMapMode::arpeggios;
+                s.instrument = "9-string guitar";
+                s.tuningId = "drop_b9";
+                s.tuning = { 23, 30, 35, 40, 45, 50, 55, 59, 64 };
+                s.frets = 24;
+                s.root = { 6, 3 };
+                s.accidentals = dsg::fret::Accidentals::sharps;
+                s.chord = "madd9";
+                s.positionMode = dsg::fret::PositionMode::neck;
+            }
+        }, false);
+    }
+
+    // The tuner pages: play a slightly flat low E (82.0 Hz) so the tuner has a note to show.
+    if (page.startsWith("tuner") || page.startsWith("fretmaptuner"))
+    {
+        if (page.startsWith("tuner") && ! page.startsWith("tunerlcd"))
             processor.getParameters().getParameter(dsg::params::id::tunerOn)->setValueNotifyingHost(1.0f);
 
         juce::AudioBuffer<float> tone(2, 128);
@@ -200,6 +249,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         else if (name == "tone3000") ours->showPage(Page::tone3000);
         else if (name == "settings") ours->showPage(Page::settings);
         else if (name == "drums") ours->showPage(Page::drums);
+        else if (name.startsWith("fretmap")) ours->showPage(Page::fretMap);
         else
         {
             ours->showPage(Page::rig);
@@ -209,6 +259,23 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         // Let the editor read the parameters, as its timer would.
         for (int i = 0; i < 3; ++i)
             ours->refreshNow();
+
+        // Practice: the click running for a moment, so the walk has lit a note.
+        if (name == "fretmappractice")
+        {
+            processor.getParameters().getParameter(dsg::params::id::tempoFollowsHost)->setValueNotifyingHost(0.0f);
+            processor.getParameters().getParameter(dsg::params::id::metronomeOn)->setValueNotifyingHost(1.0f);
+            juce::AudioBuffer<float> audio(2, 128);
+            juce::MidiBuffer midi;
+
+            for (int block = 0; block < 1900; ++block) // about 5 s at 120 BPM: the 11th beat
+            {
+                audio.clear();
+                processor.processBlock(audio, midi);
+            }
+
+            ours->refreshNow();
+        }
     }
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);
@@ -289,8 +356,10 @@ int main(int argc, char** argv)
 
     const juce::StringArray args(argv + 1, argc - 1);
 
-    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums, each with an optional "-light".
-    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums" }
+    // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums | fretmap (and
+    // fretmapscales, fretmaparps, fretmapname, fretmappractice, fretmaptuner), each with an optional "-light".
+    if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums", "fretmap", "fretmapscales",
+                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmaptuner", "fretmapbass", "fretmap9" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0]);

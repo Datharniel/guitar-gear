@@ -39,7 +39,8 @@ public:
         presets,
         tone3000,
         settings,
-        drums // milestone 11; its tab sits between Presets and TONE3000
+        drums,  // milestone 11; its tab sits between Presets and TONE3000
+        fretMap // milestone 13; its tab sits after Drums
     };
 
     explicit PluginEditor(PluginProcessor& processor);
