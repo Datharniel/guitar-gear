@@ -138,6 +138,8 @@ void DrumMachine::playStep(int step) noexcept
 
 void DrumMachine::process(float* left, float* right, int numSamples, bool playing, const Metronome::Transport& transport, float gain) noexcept
 {
+    beatOffset = -1;
+
     if (playing && ! wasPlaying)
     {
         freeBeats = 0.0;
@@ -225,6 +227,9 @@ void DrumMachine::process(float* left, float* right, int numSamples, bool playin
 
                     playStep(step);
                     lastStep = step;
+
+                    if (step % std::max(1, pattern.stepsPerBeat) == 0)
+                        beatOffset = i;
                 }
             }
 

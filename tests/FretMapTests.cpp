@@ -1,7 +1,9 @@
 #include "TestHelpers.h"
 
+#include "engine/FretMapAudio.h"
 #include "engine/FretMapSession.h"
 #include "engine/FretTheory.h"
+#include "plugin/PluginProcessor.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -369,4 +371,145 @@ TEST_CASE("FretMap session: state round trip, saved tunings and defaults for new
     CHECK(damaged.notesPerBeat == 4);
 
     folder.deleteRecursively();
+}
+
+TEST_CASE("FretMap player: a plucked note at the right pitch, delayed notes sample-exact", "[fretmap]")
+{
+    constexpr double sr = 48000.0;
+    dsg::FretMapPlayer player;
+    player.prepare(sr);
+
+    // A2 (110 Hz) 1000 samples in, and render a second in odd blocks.
+    player.pluck(45, 0.8f, 1, 1000);
+    std::vector<float> out(48000, 0.0f);
+
+    for (int pos = 0; pos < (int) out.size(); pos += 97)
+        player.process(out.data() + pos, nullptr, std::min(97, (int) out.size() - pos), -1, 24000.0, 1.0f);
+
+    for (int i = 0; i < 1000; ++i)
+        REQUIRE(out[(size_t) i] == 0.0f);
+
+    float peak = 0.0f;
+
+    for (const float s : out)
+    {
+        REQUIRE(std::isfinite(s));
+        peak = std::max(peak, std::abs(s));
+    }
+
+    CHECK(peak > 0.05f);
+    CHECK(peak < 1.0f);
+
+    // The pitch, by autocorrelation over 0.2 s from 0.3 s on: the best lag near a 110 Hz period (436.4 samples).
+    const auto correlation = [&](double lag)
+    {
+        double sum = 0.0;
+        const int whole = (int) lag;
+        const double frac = lag - whole;
+
+        for (int i = 14400; i < 24000; ++i)
+            sum += out[(size_t) i] * ((1.0 - frac) * out[(size_t) (i + whole)] + frac * out[(size_t) (i + whole + 1)]);
+
+        return sum;
+    };
+
+    double bestLag = 0.0, best = -1.0e9;
+
+    for (double lag = 380.0; lag < 500.0; lag += 0.05)
+    {
+        if (const double c = correlation(lag); c > best)
+        {
+            best = c;
+            bestLag = lag;
+        }
+    }
+
+    const double cents = 1200.0 * std::log2((sr / bestLag) / 110.0);
+    CHECK(std::abs(cents) < 3.0);
+}
+
+TEST_CASE("FretMap player: the practice walk moves with the beat, two notes per beat", "[fretmap]")
+{
+    dsg::FretMapPlayer player;
+    player.prepare(48000.0);
+    dsg::FretMapPlayer::Walk walk;
+    walk.length = 3;
+    walk.midi[0] = 40;
+    walk.midi[1] = 43;
+    walk.midi[2] = 45;
+    walk.string[2] = 1;
+    walk.id = 7;
+    player.setWalk(walk);
+    player.setPractice({ true, true, 2 });
+
+    std::vector<float> block(128, 0.0f);
+    CHECK(player.getWalkPosition() == -1);
+    CHECK(player.getWalkId() == 7);
+
+    player.process(block.data(), nullptr, 128, -1, 1000.0, 1.0f); // no beat: nothing moves
+    CHECK(player.getWalkPosition() == -1);
+
+    player.process(block.data(), nullptr, 128, 10, 1000.0, 1.0f); // a beat: the first note
+    CHECK(player.getWalkPosition() == 0);
+    CHECK(player.activeVoices() == 1);
+
+    for (int b = 0; b < 3; ++b) // 384 samples later: past half a beat (500), the second note
+        player.process(block.data(), nullptr, 128, -1, 1000.0, 1.0f);
+
+    CHECK(player.getWalkPosition() == 1);
+
+    for (int b = 0; b < 10; ++b) // no more beats: it waits
+        player.process(block.data(), nullptr, 128, -1, 1000.0, 1.0f);
+
+    CHECK(player.getWalkPosition() == 1);
+    player.process(block.data(), nullptr, 128, 0, 1000.0, 1.0f);
+    CHECK(player.getWalkPosition() == 2);
+    CHECK(player.getWalkSteps() == 3);
+
+    player.restartWalk();
+    CHECK(player.getWalkPosition() == -1);
+    player.stopAll();
+
+    for (int b = 0; b < 10; ++b)
+        player.process(block.data(), nullptr, 128, -1, 1000.0, 1.0f);
+
+    CHECK(player.activeVoices() == 0);
+}
+
+TEST_CASE("FretMap: the page's state is saved with the plugin's state", "[fretmap]")
+{
+    juce::MemoryBlock saved;
+
+    {
+        dsg::PluginProcessor processor;
+        processor.getFretMap().change([](dsg::FretMapState& s)
+        {
+            s.mode = dsg::FretMapMode::tuner;
+            s.chord = "m7b5";
+            s.leftHanded = true;
+        }, false);
+        processor.getStateInformation(saved);
+    }
+
+    dsg::PluginProcessor processor;
+    processor.setStateInformation(saved.getData(), (int) saved.getSize());
+    CHECK(processor.getFretMap().getState().mode == dsg::FretMapMode::tuner);
+    CHECK(processor.getFretMap().getState().chord == "m7b5");
+    CHECK(processor.getFretMap().getState().leftHanded);
+
+    // The page's notes go through the processor (and stay finite).
+    processor.prepareToPlay(48000.0, 256);
+    processor.getFretMapAudio().pluck(52, 2, 0.0f);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    float peak = 0.0f;
+
+    for (int b = 0; b < 20; ++b)
+    {
+        buffer.clear();
+        processor.processBlock(buffer, midi);
+        peak = std::max(peak, buffer.getMagnitude(0, 0, 256));
+    }
+
+    CHECK(peak > 0.01f);
 }

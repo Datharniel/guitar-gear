@@ -7,6 +7,8 @@
 #include "engine/DrumKitLibrary.h"
 #include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
+#include "engine/FretMapAudio.h"
+#include "engine/FretMapSession.h"
 #include "engine/MidiMapping.h"
 #include "engine/MidiMonitor.h"
 #include "engine/ParameterOverrides.h"
@@ -146,6 +148,12 @@ public:
     /** Any thread: what the drum machine plays (step -1 when stopped), for the playhead and the lights. */
     const DrumMachine& getDrumMachine() const noexcept { return drumMachine; }
 
+    /** Message thread: the FretMap page's state and saved tunings (milestone 13). */
+    FretMapSession& getFretMap() noexcept { return *fretMap; }
+
+    /** The FretMap page's sound: notes to play, the practice walk (message thread); what it lights (any thread). */
+    FretMapAudio& getFretMapAudio() noexcept { return fretMapAudio; }
+
     /** Message thread: true while the tempo comes from the host (Follow host tempo, and the host gives one). */
     bool isTempoFromHost() const noexcept;
 
@@ -260,6 +268,8 @@ private:
     void sendDrumKit(std::shared_ptr<const SampledDrumKit> kit);
     void checkDrumKitLoad();
     int metronomeOnIndex = -1, metronomeLevelIndex = -1, metronomeAccentIndex = -1;
+    std::unique_ptr<FretMapSession> fretMap;
+    FretMapAudio fretMapAudio;
     SafetyLimiter limiter;
     OutputGuard outputGuard;
     MidiMonitorQueue midiMonitor;

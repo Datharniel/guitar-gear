@@ -72,6 +72,9 @@ public:
     /** The sample (counted from prepare()) of the last hit of a voice, or -1. For tests. */
     std::int64_t getLastHitSample(DrumVoice voice) const noexcept { return lastHitSample[(size_t) voice].load(std::memory_order_relaxed); }
 
+    /** Audio thread: where a beat started in the last process() call, or -1 (the FretMap practice walk follows it). */
+    int getLastBeatOffset() const noexcept { return beatOffset; }
+
     static float velocityOf(DrumHit hit) noexcept;
 
 private:
@@ -97,6 +100,7 @@ private:
     bool wasPlaying = false, followedHost = false;
     double freeBeats = 0.0;
     int lastStep = -1;
+    int beatOffset = -1;
     double lastBeatInBar = -1.0;
     Fill fill = Fill::none;
     bool fillRequested = false, crashNext = false;

@@ -18,6 +18,7 @@ namespace
 const juce::Identifier stateVersionProperty { "stateVersion" };
 const juce::Identifier drumsStateType { "Drums" };
 const juce::Identifier drumsJsonProperty { "json" };
+const juce::Identifier fretMapStateType { "FretMap" };
 constexpr int updateHz = 50;
 } // namespace
 
@@ -95,6 +96,9 @@ PluginProcessor::PluginProcessor()
         waitingDrumPattern = pattern;
         pushWaitingTables();
     });
+
+    fretMap = std::make_unique<FretMapSession>(Rig::supportFolder().getChildFile("FretMap.json"));
+    fretMapAudio.setLevelDb(fretMap->getState().levelDb);
 
     rig = std::make_unique<Rig>(*this);
     rig->initialiseForNewInstance();
@@ -218,6 +222,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSample
     limiter.prepare(sampleRate);
     metronome.prepare(sampleRate);
     drumMachine.prepare(sampleRate);
+    fretMapAudio.prepare(sampleRate);
     loadMeasurer.reset(sampleRate, preparedBlockSize);
     samplePosition = 0;
     setLatencySamples(engine.getLatencySamples());
@@ -679,6 +684,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
                             juce::Decibels::decibelsToGain(value(drumsLevelIndex), -60.0f));
     }
 
+    // The FretMap page's notes, on the same beat: the metronome's clicks, or the drums' beats.
+    {
+        const int beatOffset = metronomeOn ? metronome.getLastClickOffset() : value(drumsOnIndex) > 0.5f ? drumMachine.getLastBeatOffset() : -1;
+        fretMapAudio.process(guitar, right, numSamples, beatOffset, settings.tempoBpm);
+    }
+
     // Kits no hit uses any more go back to the message thread, which frees them.
     if (unreturnedDrumKit && drumKitsOut.push(*unreturnedDrumKit))
         unreturnedDrumKit.reset();
@@ -721,6 +732,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 void PluginProcessor::updateFromEngine()
 {
     pushWaitingTables();
+    fretMapAudio.pushWaiting();
 
     checkDrumKitLoad();
 
@@ -867,6 +879,11 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     drumState.setProperty(drumsJsonProperty, juce::JSON::toString(drums->toVar(), true), nullptr);
     state.appendChild(drumState, nullptr);
 
+    state.removeChild(state.getChildWithName(fretMapStateType), nullptr);
+    juce::ValueTree fretMapState(fretMapStateType);
+    fretMapState.setProperty(drumsJsonProperty, juce::JSON::toString(fretMap->toVar(), true), nullptr);
+    state.appendChild(fretMapState, nullptr);
+
     if (const auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -905,6 +922,15 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 
         if (kit != drumKitStatus.folder)
             setDrumKit(kit, false);
+    }
+
+    const auto fretMapState = state.getChildWithName(fretMapStateType);
+    state.removeChild(fretMapState, nullptr);
+
+    if (fretMapState.isValid())
+    {
+        fretMap->fromVar(juce::JSON::parse(fretMapState.getProperty(drumsJsonProperty).toString()));
+        fretMapAudio.setLevelDb(fretMap->getState().levelDb);
     }
 
     // The preset (with its scenes) first, so the audio thread has the right scene table

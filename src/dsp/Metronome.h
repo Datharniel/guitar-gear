@@ -52,6 +52,7 @@ public:
     void process(float* left, float* right, int numSamples, const Transport& transport, int accentEvery, float gain) noexcept
     {
         const double beatsPerSample = juce::jmax(1.0, transport.bpm) / 60.0 / sampleRate;
+        clickOffset = -1;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -69,6 +70,7 @@ public:
                         const double barStart = transport.lastBarPpq.value_or(0.0);
                         const auto inBar = (std::int64_t) std::floor(ppq - barStart + 1.0e-9);
                         startClick(accentEvery > 0 && inBar % accentEvery == 0, accentEvery > 0 ? (int) (inBar % accentEvery) : 0);
+                        clickOffset = i;
                     }
 
                     lastHostBeat = beat;
@@ -85,6 +87,7 @@ public:
                 {
                     freeBeatIndex = beat;
                     startClick(accentEvery > 0 && beat % accentEvery == 0, accentEvery > 0 ? (int) (beat % accentEvery) : 0);
+                    clickOffset = i;
                 }
 
                 freeBeats += beatsPerSample;
@@ -105,6 +108,9 @@ public:
             }
         }
     }
+
+    /** Audio thread: where a click started in the last process() call, or -1 (the FretMap practice walk follows it). */
+    int getLastClickOffset() const noexcept { return clickOffset; }
 
     /** Beats clicked so far (a light can blink when it changes). Any thread. */
     int getBeatCount() const noexcept { return beats.load(std::memory_order_relaxed); }
@@ -136,6 +142,7 @@ private:
     std::int64_t freeBeatIndex = -1;
     std::optional<std::int64_t> lastHostBeat;
 
+    int clickOffset = -1;
     int age = 1440;
     bool accent = false;
     double phase = 0.0, phaseStep = 0.0;
