@@ -1,0 +1,5 @@
+#!/bin/sh
+# The plugin was called DsGuitarGear until 13 Nov 2026. Its old bundles carry the same IDs, so a host would
+# list it twice: delete them from the folder this part installs into ($2).
+rm -rf "$2/DsGuitarGear.vst3" "$2/DsGuitarGear.component" "$2/DsGuitarGear.app"
+exit 0

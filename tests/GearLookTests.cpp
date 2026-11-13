@@ -1,11 +1,48 @@
 #include "engine/GearLook.h"
 #include "engine/Preset.h"
+#include "plugin/GearLookMenu.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+#include "plugin/RigPage.h"
+#include "plugin/RigWidgets.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using dsg::CabShape;
 using dsg::GearLook;
 using dsg::SlotKind;
+
+namespace
+{
+/** Runs the processor as a host would (audio blocks and the editor's timer) until `done`, for at most a few seconds. */
+template <typename Done>
+bool runUntil(dsg::PluginProcessor& processor, Done&& done)
+{
+    juce::AudioBuffer<float> silence(2, 128);
+    juce::MidiBuffer midi;
+
+    for (int i = 0; i < 3000; ++i)
+    {
+        silence.clear();
+        processor.processBlock(silence, midi);
+        processor.updateFromEngine();
+
+        if (done())
+            return true;
+
+        juce::Thread::sleep(2);
+    }
+
+    return false;
+}
+
+using SlotState = dsg::Engine::SlotStatus::State;
+
+SlotState stateOf(dsg::PluginProcessor& processor, SlotKind kind, int slot)
+{
+    return processor.getEngine().getSlotStatus(kind, slot).state;
+}
+} // namespace
 
 TEST_CASE("Cab looks are guessed from explicit sizes, short forms and well-known amps; 4x12 otherwise", "[gearlook]")
 {
@@ -71,4 +108,139 @@ TEST_CASE("Looks round-trip as text and through a preset file", "[gearlook]")
     CHECK(parsed.preset->cabs[0].look == "2x10");
     CHECK(parsed.preset->amps[1].look == "combo 1x12");
     CHECK(parsed.preset->amps[0].look.isEmpty());
+}
+
+TEST_CASE("The looks menu: the guess first, then every look; a choice goes through the rig and back to the guess", "[gearlook]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    dsg::PluginProcessor processor;
+    processor.prepareToPlay(48000.0, 128);
+    auto& rig = processor.getRig();
+
+    // An empty slot has nothing to choose a look for.
+    CHECK_FALSE(dsg::canChooseGearLook(rig, SlotKind::amp, 2));
+
+    processor.getEngine().requestLoad(SlotKind::amp, 2, juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile("lstm.nam"));
+    REQUIRE(runUntil(processor, [&] { return stateOf(processor, SlotKind::amp, 2) == SlotState::loaded; }));
+    REQUIRE(dsg::canChooseGearLook(rig, SlotKind::amp, 2));
+
+    // Nothing chosen yet: the guess (a head: the name says nothing else) is ticked.
+    auto choices = dsg::gearLookChoicesFor(rig, SlotKind::amp, 2);
+    REQUIRE(choices.size() == dsg::gearLookChoices(SlotKind::amp).size() + 1);
+    CHECK_FALSE(choices[0].look.has_value());
+    CHECK(choices[0].ticked);
+    CHECK(choices[0].label.contains(dsg::gearLookLabel(GearLook {}, SlotKind::amp)));
+
+    for (size_t i = 1; i < choices.size(); ++i)
+        CHECK_FALSE(choices[i].ticked);
+
+    // Choose each look in turn: the rig draws the slot that way and the menu ticks it, and only it.
+    for (size_t i = 1; i < choices.size(); ++i)
+    {
+        dsg::chooseGearLook(rig, SlotKind::amp, 2, (int) i);
+        REQUIRE(choices[i].look.has_value());
+        CHECK(rig.isSlotLookChosen(SlotKind::amp, 2));
+        CHECK(rig.getSlotLook(SlotKind::amp, 2) == *choices[i].look);
+
+        const auto now = dsg::gearLookChoicesFor(rig, SlotKind::amp, 2);
+
+        for (size_t k = 0; k < now.size(); ++k)
+            CHECK(now[k].ticked == (k == i));
+    }
+
+    // The other slots are untouched, an index outside the menu does nothing, and the first item goes back to the guess.
+    CHECK_FALSE(rig.isSlotLookChosen(SlotKind::amp, 0));
+    const auto before = rig.getSlotLook(SlotKind::amp, 2);
+    dsg::chooseGearLook(rig, SlotKind::amp, 2, 99);
+    dsg::chooseGearLook(rig, SlotKind::amp, 2, -1);
+    CHECK(rig.getSlotLook(SlotKind::amp, 2) == before);
+
+    dsg::chooseGearLook(rig, SlotKind::amp, 2, 0);
+    CHECK_FALSE(rig.isSlotLookChosen(SlotKind::amp, 2));
+    CHECK(rig.getSlotLook(SlotKind::amp, 2) == rig.guessSlotLook(SlotKind::amp, 2));
+    CHECK(dsg::gearLookChoicesFor(rig, SlotKind::amp, 2)[0].ticked);
+}
+
+TEST_CASE("A slot's screen says what is in it: empty, loaded, or a problem in red", "[gearlook][slots]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    dsg::PluginProcessor processor;
+    processor.prepareToPlay(48000.0, 128);
+    using Tone = dsg::SlotDescription::Tone;
+
+    const auto empty = dsg::describeSlot(processor, SlotKind::amp, 2);
+    CHECK(empty.name == "EMPTY");
+    CHECK(empty.tone == Tone::empty);
+    CHECK_FALSE(empty.hasFile);
+    CHECK_FALSE(empty.detailIsProblem);
+
+    processor.getEngine().requestLoad(SlotKind::amp, 2, juce::File(DSG_NAM_EXAMPLES_DIR).getChildFile("lstm.nam"));
+    processor.getEngine().requestLoad(SlotKind::amp, 3, juce::File("/no/such/folder/Missing Capture.nam"));
+    REQUIRE(runUntil(processor, [&]
+    {
+        const auto missingState = stateOf(processor, SlotKind::amp, 3);
+        return stateOf(processor, SlotKind::amp, 2) == SlotState::loaded && (missingState == SlotState::failed || missingState == SlotState::missing);
+    }));
+
+    const auto loaded = dsg::describeSlot(processor, SlotKind::amp, 2);
+    CHECK(loaded.name == "lstm");
+    CHECK(loaded.tone == Tone::loaded);
+    CHECK(loaded.hasFile);
+    CHECK(loaded.detail.isNotEmpty());
+    CHECK_FALSE(loaded.detailIsProblem);
+
+    // A file that is not there: the name and the reason, as a problem (the screens show it in red).
+    const auto missing = dsg::describeSlot(processor, SlotKind::amp, 3);
+    CHECK(missing.tone == Tone::problem);
+    CHECK(missing.hasFile);
+    CHECK(missing.detailIsProblem);
+    CHECK(missing.detail.isNotEmpty());
+    CHECK(dsg::slotToneColour(missing.tone) != dsg::slotToneColour(loaded.tone));
+
+    // Cleared: empty again.
+    processor.getEngine().requestLoad(SlotKind::amp, 3, {});
+    REQUIRE(runUntil(processor, [&] { return stateOf(processor, SlotKind::amp, 3) == SlotState::empty; }));
+    CHECK(dsg::describeSlot(processor, SlotKind::amp, 3) == empty);
+}
+
+TEST_CASE("The slot drawers start closed, open and close, and each page remembers its own state", "[slots]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    dsg::PluginProcessor processor;
+    processor.prepareToPlay(48000.0, 128);
+    dsg::setSlotDrawerOpen(SlotKind::amp, false);
+    dsg::setSlotDrawerOpen(SlotKind::cab, false);
+
+    {
+        dsg::AmpSection amp(processor);
+        dsg::CabSection cab(processor);
+        amp.setSize(1248, 520);
+        cab.setSize(1248, 520);
+        auto* ampDrawer = dynamic_cast<dsg::SlotDrawer*>(amp.getChildComponent(1));
+        auto* cabDrawer = dynamic_cast<dsg::SlotDrawer*>(cab.getChildComponent(1));
+        REQUIRE(ampDrawer != nullptr);
+        REQUIRE(cabDrawer != nullptr);
+
+        // Closed: only the handle is on the stage, and the gear has the whole width.
+        CHECK_FALSE(ampDrawer->isOpen());
+        CHECK(ampDrawer->getRight() == dsg::SlotDrawer::handleWidth);
+        CHECK(amp.getChildComponent(0)->getWidth() == amp.getWidth());
+        CHECK_FALSE(ampDrawer->hitTest(10, 10));                                               // the hidden panel takes no clicks
+        CHECK(ampDrawer->hitTest(dsg::SlotDrawer::panelWidth + 10, ampDrawer->getHeight() / 2)); // the handle does
+
+        ampDrawer->setOpen(true, false);
+        CHECK(ampDrawer->isOpen());
+        CHECK(ampDrawer->getX() == 0);
+        CHECK(ampDrawer->hitTest(10, 10));
+        CHECK_FALSE(cabDrawer->isOpen()); // the cab's page keeps its own
+    }
+
+    // A new editor in the same session: the amp's drawer is still open, the cab's still closed.
+    dsg::AmpSection amp(processor);
+    dsg::CabSection cab(processor);
+    amp.setSize(1248, 520);
+    cab.setSize(1248, 520);
+    CHECK(dynamic_cast<dsg::SlotDrawer*>(amp.getChildComponent(1))->isOpen());
+    CHECK_FALSE(dynamic_cast<dsg::SlotDrawer*>(cab.getChildComponent(1))->isOpen());
+    dsg::setSlotDrawerOpen(SlotKind::amp, false);
 }

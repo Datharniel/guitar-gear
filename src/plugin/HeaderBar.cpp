@@ -6,6 +6,7 @@
 #include "ui/AmpArt.h"
 #include "ui/PedalArt.h"
 #include "ui/Fonts.h"
+#include "ui/LookAndFeel.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
 
@@ -101,22 +102,16 @@ void HardwareKey::mouseDown(const juce::MouseEvent& e)
 
 void HardwareKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 {
-    // A dark metal key: rounded, lit from above, pressed down a little when held; a jewel LED and its name.
+    // A dark metal key standing off the panel, sinking when held; a jewel LED and its name on its top.
     const juce::Colour pink = ledColour;
-    auto r = getLocalBounds().toFloat().reduced(0.5f, 1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 6.0f);
-
-    if (down)
-        r = r.translated(0.0f, 1.0f);
-
-    g.setGradientFill(juce::ColourGradient(juce::Colour(lit ? 0xff3a2030 : 0xff302e35).brighter(highlighted ? 0.1f : 0.0f), r.getX(), r.getY(),
-                                           juce::Colour(lit ? 0xff1c0f17 : 0xff131216), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle(r, 6.0f);
-    g.setColour(juce::Colours::white.withAlpha(down ? 0.05f : 0.14f));
-    g.drawLine(r.getX() + 6.0f, r.getY() + 1.0f, r.getRight() - 6.0f, r.getY() + 1.0f, 1.0f);
-    g.setColour(lit ? pink.withAlpha(0.9f) : juce::Colours::black.withAlpha(0.7f));
-    g.drawRoundedRectangle(r, 6.0f, lit ? 1.4f : 1.0f);
+    ui::KeycapLook look;
+    look.colour = juce::Colour(lit ? 0xff2a1722 : 0xff222026);
+    look.corner = 6.0f;
+    look.height = 3.0f;
+    look.pressed = down;
+    look.hover = highlighted;
+    look.rim = lit ? pink.withAlpha(0.9f) : juce::Colour();
+    const auto r = ui::drawKeycap(g, getLocalBounds().toFloat(), look);
 
     ui::drawJewelLed(g, { r.getX() + 13.0f, r.getCentreY() }, 4.0f, lit, pink);
     g.setFont(ui::font(12.5f, ui::Weight::semibold, 0.08f));
@@ -419,6 +414,7 @@ HeaderBar::HeaderBar(PluginProcessor& processorToUse)
     }
 
     gate.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffe8e8ee));
+    ui::letHardwareOverhang(gate);
 
     tuner.setClickingTogglesState(true);
     tuner.setTooltip("Tuner (mutes the output while on, unless set otherwise in Settings)");

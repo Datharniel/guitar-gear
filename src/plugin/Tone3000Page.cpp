@@ -102,9 +102,9 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
             juce::URL(detail->tone.url).launchInDefaultBrowser();
     };
 
-    notice.setText("D's Guitar Gear uses TONE3000 to give you access to a huge library of Neural Amp Modeler (NAM) "
+    notice.setText("Dark Prowler uses TONE3000 to give you access to a huge library of Neural Amp Modeler (NAM) "
                    "captures and impulse responses (IRs) of real gear, created by a global community of musicians.\n\n"
-                   "You sign in and choose tones on tone3000.com, in your web browser. D's Guitar Gear is a personal "
+                   "You sign in and choose tones on tone3000.com, in your web browser. Dark Prowler is a personal "
                    "project, not an official TONE3000 partner.",
                    juce::dontSendNotification);
     notice.setJustificationType(juce::Justification::topLeft);

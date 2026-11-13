@@ -242,7 +242,7 @@ TEST_CASE("Damaged, foreign and newer presets", "[preset]")
     REQUIRE_FALSE(dsg::Preset::fromJson(R"({"format":"something else"})").preset.has_value());
 
     // Missing fields keep defaults; a newer version loads with a warning.
-    const auto newer = dsg::Preset::fromJson(R"({"format":"DsGuitarGear preset","formatVersion":99,"name":"Future",
+    const auto newer = dsg::Preset::fromJson(R"({"format":"DarkProwler preset","formatVersion":99,"name":"Future",
                                                "scenes":[{"name":"One","values":{"amp_gain":3}}],"futureField":true})");
     REQUIRE(newer.preset.has_value());
     REQUIRE(newer.warnings.size() == 1);

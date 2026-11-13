@@ -26,7 +26,7 @@ PluginProcessor::PluginProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      parameters(*this, nullptr, "DsGuitarGear", params::createLayout())
+      parameters(*this, nullptr, "DsGuitarGear", params::createLayout()) // the state's tag in saved projects: never rename
 {
     for (auto* parameter : juce::AudioProcessor::getParameters())
     {

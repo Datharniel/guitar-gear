@@ -49,4 +49,13 @@ private:
     Theme theme;
 };
 
+/**
+    Lets a control's drawing reach past its bounds: a knob's or a lever's shadow falls on the panel
+    beside it. For sliders and toggle buttons drawn by this LookAndFeel.
+*/
+inline void letHardwareOverhang(juce::Component& control)
+{
+    control.setPaintingIsUnclipped(true);
+}
+
 } // namespace dsg::ui

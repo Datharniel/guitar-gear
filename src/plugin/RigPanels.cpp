@@ -894,7 +894,7 @@ void SetupWizard::paint(juce::Graphics& g)
     auto text = panel.reduced(32.0f, 24.0f);
     g.setColour(theme().accentText);
     g.setFont(uiFont(26.0f, juce::Font::bold));
-    g.drawText("Welcome to D's Guitar Gear", text.removeFromTop(36.0f), juce::Justification::centredLeft);
+    g.drawText("Welcome to Dark Prowler", text.removeFromTop(36.0f), juce::Justification::centredLeft);
     g.setColour(theme().dimText);
     g.setFont(uiFont(14.0f));
     g.drawFittedText("The starter rig has three scenes: Distortion (amp A), Clean and Ambient Clean (amp B). "

@@ -19,7 +19,7 @@ STRICTNESS="${STRICTNESS:-10}"
 QUICK=0
 [[ "${1:-}" == "--quick" ]] && QUICK=1
 
-PRODUCT_NAME="DsGuitarGear"
+PRODUCT_NAME="DarkProwler"
 AU_TYPE="aumf"
 AU_SUBTYPE="Dsgg"         # PLUGIN_CODE in CMakeLists.txt
 AU_MANUFACTURER="Snad"    # PLUGIN_MANUFACTURER_CODE in CMakeLists.txt

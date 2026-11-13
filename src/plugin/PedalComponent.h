@@ -122,6 +122,7 @@ private:
     Screen lastScreen;
     bool dropHover = false;
     Hit dragging;
+    Hit held; // the footswitch or push button the mouse holds down (drawn pressed)
     float dragStartValue = 0.0f;
     juce::String bubble; // value shown while dragging
     juce::Point<float> bubbleAt;

@@ -1,4 +1,5 @@
 #include "plugin/RigWidgets.h"
+#include "ui/LookAndFeel.h"
 #include "ui/Fonts.h"
 #include "ui/PedalArt.h"
 #include "ui/Painters.h"
@@ -194,6 +195,7 @@ Knob::Knob(PluginProcessor& processor, const char* parameterId, const juce::Stri
     auto& state = processor.getParameters();
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, knobWidth, 18);
+    ui::letHardwareOverhang(slider);
     slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent());
     slider.setColour(juce::Slider::rotarySliderOutlineColourId, colours::raised());
     slider.setColour(juce::Slider::thumbColourId, colours::text());
@@ -231,6 +233,7 @@ Toggle::Toggle(PluginProcessor& processor, const char* parameterId, const juce::
       attachment(processor.getParameters(), parameterId, button)
 {
     button.setColour(juce::ToggleButton::textColourId, colours::text());
+    ui::letHardwareOverhang(button);
     button.setColour(juce::ToggleButton::tickColourId, colours::accent());
     button.onPopup = [&processor, this, id = juce::String(parameterId)]
     {
@@ -324,6 +327,88 @@ void SlotList::choose(int slot)
                          });
 }
 
+SlotDescription describeSlot(PluginProcessor& processor, SlotKind kind, int slot)
+{
+    using State = Engine::SlotStatus::State;
+    using Tone = SlotDescription::Tone;
+    const auto status = processor.getEngine().getSlotStatus(kind, slot);
+    SlotDescription d;
+    d.hasFile = status.state != State::empty;
+
+    switch (status.state)
+    {
+        case State::empty:
+            d.name = "EMPTY";
+            d.tone = Tone::empty;
+            break;
+        case State::loading:
+            d.name = "Loading " + status.pendingFile.getFileName() + "...";
+            d.tone = Tone::busy;
+            break;
+        case State::loaded:
+            d.name = status.file.getFileNameWithoutExtension();
+            d.detail = status.detail;
+            d.tone = Tone::loaded;
+            break;
+        case State::failed:
+            d.name = "Could not load";
+            d.tone = Tone::problem;
+            break;
+        case State::missing:
+            d.name = "Missing: " + status.file.getFileName();
+            d.tone = Tone::problem;
+            break;
+    }
+
+    // A model from TONE3000: its title and creator (the API's design requirements).
+    if (status.state == State::loaded)
+    {
+        if (const auto entry = processor.getRig().getTone3000Library().find(status.file))
+        {
+            d.name = entry->toneTitle + (entry->modelName.isNotEmpty() ? " - " + entry->modelName : juce::String());
+            d.detail = "TONE3000  |  by " + entry->creator + "  |  " + t3k::licenseLabel(entry->license) + "  |  " + status.detail;
+        }
+    }
+
+    const auto recovery = processor.getRig().getRecovery(kind, slot);
+    d.needsReplacement = recovery.state == Rig::Recovery::State::needsReplacement;
+
+    if (recovery.state == Rig::Recovery::State::downloading)
+    {
+        d.name = "Downloading from TONE3000...";
+        d.tone = Tone::busy;
+    }
+
+    if (recovery.state == Rig::Recovery::State::failed || d.needsReplacement)
+    {
+        d.detail = recovery.message + (d.needsReplacement ? " Click Find for a replacement." : "");
+        d.detailIsProblem = true;
+    }
+    else if (status.error.isNotEmpty())
+    {
+        d.detail = status.error;
+        d.detailIsProblem = true;
+    }
+
+    return d;
+}
+
+juce::Colour slotToneColour(SlotDescription::Tone tone)
+{
+    // Pink when loaded, amber while busy, red for a problem, dim when empty.
+    const juce::Colour screenPink(0xffff4fa6);
+
+    switch (tone)
+    {
+        case SlotDescription::Tone::busy: return juce::Colour(0xffffc23d);
+        case SlotDescription::Tone::problem: return juce::Colour(0xffff5a5a);
+        case SlotDescription::Tone::empty: return screenPink.withAlpha(0.4f);
+        case SlotDescription::Tone::loaded: break;
+    }
+
+    return screenPink;
+}
+
 void SlotList::refresh()
 {
     const int selected = slotParameter != nullptr ? juce::roundToInt(slotParameter->convertFrom0to1(slotParameter->getValue())) : 0;
@@ -331,82 +416,18 @@ void SlotList::refresh()
     for (int i = 0; i < Engine::numSlots; ++i)
     {
         auto& row = rows[(size_t) i];
-        const auto status = processor.getEngine().getSlotStatus(kind, i);
-        juce::String name, detail;
+        const auto d = describeSlot(processor, kind, i);
 
-        // The name glows on its glass screen: pink when loaded, amber while busy, red for a problem, dim when empty.
-        const juce::Colour screenPink(0xffff4fa6), screenAmber(0xffffc23d), screenRed(0xffff5a5a);
-        auto nameColour = screenPink;
-
-        using State = Engine::SlotStatus::State;
-
-        switch (status.state)
-        {
-            case State::empty:
-                name = "EMPTY";
-                nameColour = screenPink.withAlpha(0.4f);
-                break;
-            case State::loading:
-                name = "Loading " + status.pendingFile.getFileName() + "...";
-                nameColour = screenAmber;
-                break;
-            case State::loaded:
-                name = status.file.getFileNameWithoutExtension();
-                detail = status.detail;
-                break;
-            case State::failed:
-                name = "Could not load";
-                nameColour = screenRed;
-                break;
-            case State::missing:
-                name = "Missing: " + status.file.getFileName();
-                nameColour = screenRed;
-                break;
-        }
-
-        // A model from TONE3000: its title and creator (the API's design requirements).
-        if (status.state == State::loaded)
-        {
-            if (const auto entry = processor.getRig().getTone3000Library().find(status.file))
-            {
-                name = entry->toneTitle + (entry->modelName.isNotEmpty() ? " - " + entry->modelName : juce::String());
-                detail = "TONE3000  |  by " + entry->creator + "  |  " + t3k::licenseLabel(entry->license) + "  |  " + status.detail;
-            }
-        }
-
-        const auto recovery = processor.getRig().getRecovery(kind, i);
-        row.tone3000.setButtonText(recovery.state == Rig::Recovery::State::needsReplacement ? "Find" : "T3K");
-        row.tone3000.setTooltip(recovery.state == Rig::Recovery::State::needsReplacement
-                                    ? "Find this tone (or a replacement) on TONE3000"
-                                    : "Choose on TONE3000");
-
-        if (recovery.state == Rig::Recovery::State::downloading)
-        {
-            name = "Downloading from TONE3000...";
-            nameColour = screenAmber;
-        }
-
-        if (recovery.state == Rig::Recovery::State::failed || recovery.state == Rig::Recovery::State::needsReplacement)
-        {
-            detail = recovery.message + (recovery.state == Rig::Recovery::State::needsReplacement ? " Click Find for a replacement." : "");
-            row.detail.setColour(juce::Label::textColourId, screenRed.withAlpha(0.8f));
-        }
-        else if (status.error.isNotEmpty())
-        {
-            detail = status.error;
-            row.detail.setColour(juce::Label::textColourId, screenRed.withAlpha(0.8f));
-        }
-        else
-        {
-            row.detail.setColour(juce::Label::textColourId, screenPink.withAlpha(0.55f));
-        }
-
-        row.name.setText(name, juce::dontSendNotification);
-        row.name.setColour(juce::Label::textColourId, nameColour);
-        row.detail.setText(detail, juce::dontSendNotification);
-        row.detail.setTooltip(detail);
+        row.tone3000.setButtonText(d.needsReplacement ? "Find" : "T3K");
+        row.tone3000.setTooltip(d.needsReplacement ? "Find this tone (or a replacement) on TONE3000" : "Choose on TONE3000");
+        row.detail.setColour(juce::Label::textColourId, d.detailIsProblem ? slotToneColour(SlotDescription::Tone::problem).withAlpha(0.8f)
+                                                                           : slotToneColour(SlotDescription::Tone::loaded).withAlpha(0.55f));
+        row.name.setText(d.name, juce::dontSendNotification);
+        row.name.setColour(juce::Label::textColourId, slotToneColour(d.tone));
+        row.detail.setText(d.detail, juce::dontSendNotification);
+        row.detail.setTooltip(d.detail);
         row.select.setToggleState(i == selected, juce::dontSendNotification);
-        row.clear.setEnabled(status.state != State::empty);
+        row.clear.setEnabled(d.hasFile);
     }
 
     repaint();

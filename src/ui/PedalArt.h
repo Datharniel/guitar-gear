@@ -90,6 +90,9 @@ struct PedalLook
     float treadle = 0.5f;                 // expression pedals: 0 = heel down, 1 = toe down
     bool on = false;
     std::vector<juce::String> buttons;    // small push buttons in place of the icon (the looper: Stop, Undo, Clear)
+    bool stompDown = false;               // the footswitch is held down (it springs back; the LED shows on and off)
+    int pressedButton = -1;               // the push button held down, or -1
+    int pressedStep = -1;                 // the display step button held down (display * 2 + 1 for next), or -1
 };
 
 /** Where each control of a pedal sits, for drawing and for the mouse. */
@@ -135,7 +138,7 @@ void drawPedal(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalLook
 void drawPedalKnob(juce::Graphics& g, juce::Point<float> centre, float radius, float value);
 
 /** A small black rubber push button on a chrome bezel. */
-void drawPushButton(juce::Graphics& g, juce::Point<float> centre, float radius);
+void drawPushButton(juce::Graphics& g, juce::Point<float> centre, float radius, bool pressed = false);
 
 /** Chrome stomp switch on a hex nut, seen from above. */
 void drawStompSwitch(juce::Graphics& g, juce::Point<float> centre, float radius, bool pressed);

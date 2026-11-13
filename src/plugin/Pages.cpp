@@ -7,6 +7,7 @@
 #include "plugin/RigPanels.h"
 #include "ui/Fonts.h"
 #include "ui/InterfaceSettings.h"
+#include "ui/LookAndFeel.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
@@ -259,6 +260,9 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
 
     metronome.setTooltip("Clicks on the beat: the host's beat while it plays, otherwise the Tempo. Always off when the plugin opens. Right-click: MIDI Learn");
     metronomeAccent.setTooltip("A higher click on the first beat of every bar");
+
+    for (juce::Component* lever : std::initializer_list<juce::Component*> { &calibrate, &tunerMute, &followHost, &metronome })
+        ui::letHardwareOverhang(*lever);
 
     for (auto* knob : { &interfaceLevel, &tunerReference, &tempo, &metronomeLevel })
         knob->setCompact(true);

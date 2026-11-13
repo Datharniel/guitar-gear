@@ -60,6 +60,31 @@ private:
     std::uint32_t dropped = 0;
 };
 
+/** What a slot's glass screen says: the slot list's rows, and the screens on the amp and on the cab's control box. */
+struct SlotDescription
+{
+    enum class Tone
+    {
+        loaded,  // pink
+        busy,    // amber: loading, downloading
+        problem, // red: missing, failed
+        empty    // dim
+    };
+
+    juce::String name, detail;
+    Tone tone = Tone::empty;
+    bool detailIsProblem = false; // the detail line is an error message (red)
+    bool needsReplacement = false; // a TONE3000 tone that is gone: "Find" looks for another
+    bool hasFile = false;
+
+    bool operator==(const SlotDescription&) const = default;
+};
+
+SlotDescription describeSlot(PluginProcessor& processor, SlotKind kind, int slot);
+
+/** The colour a screen shows a tone in. */
+juce::Colour slotToneColour(SlotDescription::Tone tone);
+
 /**
     One row per slot (A-D): select button, file name and status, Load and Clear.
     Files can also be dropped onto a row.

@@ -5,6 +5,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/RigPanels.h"
+#include "ui/LookAndFeel.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
@@ -164,7 +165,17 @@ public:
         setTooltip("The drum kit: the synthesized one, or a recorded kit from the DrumKits folder. Click to choose.");
     }
 
-    void mouseDown(const juce::MouseEvent&) override { owner.showKitMenu(); }
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        // A failure shown once is cleared by opening the menu.
+        const auto download = owner.processor.getDrumKitDownloader().getStatus();
+
+        if (download.state == DrumKitDownloader::Status::State::failed)
+            owner.shownDownloadFailure = download.error;
+
+        owner.showKitMenu();
+        repaint();
+    }
 
     void paint(juce::Graphics& g) override
     {
@@ -178,8 +189,29 @@ public:
 
         juce::String main, credit;
         juce::Colour colour = screenPink;
+        const auto download = owner.processor.getDrumKitDownloader().getStatus();
+        using DownloadState = DrumKitDownloader::Status::State;
 
-        if (status.folder.isEmpty())
+        if (download.busy())
+        {
+            // A kit coming in: its progress, while the current kit keeps playing.
+            const auto gb = [](juce::int64 bytes) { return juce::String((double) bytes / 1.0e9, 1); };
+            main = download.state == DownloadState::downloading
+                       ? "Downloading " + download.title + "  "
+                             + juce::String(download.total > 0 ? juce::roundToInt(100.0 * (double) download.done / (double) download.total) : 0) + "%"
+                       : (download.state == DownloadState::checking ? "Checking " : "Unpacking ") + download.title + "...";
+            credit = download.state == DownloadState::downloading
+                         ? gb(download.done) + " of " + gb(download.total) + " GB. The current kit plays meanwhile; cancel from this menu."
+                         : juce::String("Almost there: this takes a minute or two.");
+            colour = amber;
+        }
+        else if (download.state == DownloadState::failed && owner.shownDownloadFailure != download.error)
+        {
+            main = download.title + ": download failed";
+            credit = download.error + " (click to choose again)";
+            colour = amber;
+        }
+        else if (status.folder.isEmpty())
         {
             main = "Purrcussion (synthesized)";
         }
@@ -598,6 +630,7 @@ DrumsPage::DrumsPage(PluginProcessor& processorToUse)
 
     swing.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     swing.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    ui::letHardwareOverhang(swing);
     swing.setRange(0.0, 1.0, 0.01);
     swing.setDoubleClickReturnValue(true, 0.0);
     swing.setTooltip("Swing: every second 8th or 16th comes later (50 % straight, 67 % a triplet feel, 75 % dotted). Only on 8ths and 16ths.");
@@ -721,9 +754,22 @@ void DrumsPage::update()
     screen->repaint(); // the beat light, the tempo and the message
     grid->update();
 
-    if (processor.getDrumKitStatus().loading || processor.getStatusVersion() != lastStatus)
+    const auto download = processor.getDrumKitDownloader().getStatus();
+
+    if (download.finishedCount != lastDownloadsFinished)
+    {
+        // A kit just arrived: play it (unless this is the page opening with an older download).
+        if (lastDownloadsFinished >= 0)
+            processor.setDrumKit(download.folderName);
+
+        lastDownloadsFinished = download.finishedCount;
+    }
+
+    if (processor.getDrumKitStatus().loading || download.busy() || download.state != lastDownloadState
+        || processor.getStatusVersion() != lastStatus)
     {
         lastStatus = processor.getStatusVersion();
+        lastDownloadState = download.state;
         kitStrip->repaint();
     }
 }
@@ -897,7 +943,31 @@ void DrumsPage::showKitMenu()
         folder.createDirectory();
         folder.startAsProcess();
     });
-    menu.addItem("Get free kits (DrumGizmo.org)...", [] { juce::URL("https://drumgizmo.org/wiki/doku.php?id=kits").launchInDefaultBrowser(); });
+    // Recorded kits to download from their official page (too large for the installers).
+    auto& downloader = processor.getDrumKitDownloader();
+    const auto download = downloader.getStatus();
+    menu.addSectionHeader("Download a recorded kit (free, CC BY 4.0, from DrumGizmo.org)");
+
+    for (const auto& kit : downloadableDrumKits())
+    {
+        const auto gb = [](juce::int64 bytes) { return juce::String((double) bytes / 1.0e9, 1) + " GB"; };
+
+        if (download.busy() && download.folderName == kit.folderName)
+            menu.addItem("Cancel the download of " + juce::String(kit.title), [&downloader] { downloader.cancel(); });
+        else if (isDrumKitInstalled(kit, drumKitsFolder()))
+            menu.addItem(juce::String(kit.title) + " (installed)", false, false, nullptr);
+        else
+            menu.addItem(juce::String(kit.title) + ": " + kit.description + " (" + gb(kit.downloadBytes) + " download, " + gb(kit.unpackedBytes)
+                             + " on disk)",
+                         ! download.busy(), false, [this, kit]
+                         {
+                             shownDownloadFailure.clear();
+                             processor.getDrumKitDownloader().start(kit);
+                             kitStrip->repaint();
+                         });
+    }
+
+    menu.addItem("Other free kits (DrumGizmo.org)...", [] { juce::URL("https://drumgizmo.org/wiki/doku.php?id=kits").launchInDefaultBrowser(); });
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(kitStrip.get()));
 }

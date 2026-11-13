@@ -1,4 +1,4 @@
-# D's Guitar Gear
+# Dark Prowler
 
 A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 21 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows.
 
@@ -19,9 +19,11 @@ A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000]
 
 ## Install
 
+Download the installers from the repository's **Releases** page (right side of the GitHub page): `DarkProwler-<version>-macOS.pkg` and `DarkProwler-<version>-Windows-setup.exe`. A release is built on GitHub when a version tag is pushed (`git tag v0.1.0 && git push origin v0.1.0`, matching `DSG_VERSION` in `CMakeLists.txt`; `.github/workflows/release.yml`).
+
 ### macOS (Apple Silicon)
 
-Run the installer, `DsGuitarGear-<version>-macOS.pkg` (made with `scripts/make-installer.sh`, see [Building from source](#building-from-source)).
+Run `DarkProwler-<version>-macOS.pkg` (from a release, or made locally with `scripts/make-installer.sh`, see [Building from source](#building-from-source)).
 
 1. It is not signed by Apple, so the first time macOS refuses to open it. Right-click the `.pkg` > **Open** > **Open**, or open System Settings > Privacy & Security and click **Open Anyway**.
 2. Follow the steps. **Customize** lets you leave out the VST3, the AU or the app.
@@ -29,19 +31,19 @@ Run the installer, `DsGuitarGear-<version>-macOS.pkg` (made with `scripts/make-i
 
 | Format | Where |
 |---|---|
-| VST3 | `~/Library/Audio/Plug-Ins/VST3/DsGuitarGear.vst3` |
-| AU | `~/Library/Audio/Plug-Ins/Components/DsGuitarGear.component` |
-| Standalone app | `~/Applications/DsGuitarGear.app` |
+| VST3 | `~/Library/Audio/Plug-Ins/VST3/DarkProwler.vst3` |
+| AU | `~/Library/Audio/Plug-Ins/Components/DarkProwler.component` |
+| Standalone app | `~/Applications/DarkProwler.app` |
 
-To uninstall, delete those three. Your presets and tones are in `~/Library/Application Support/DsGuitarGear`; installing, updating or uninstalling never touches them.
+To uninstall, delete those three. Your presets and tones are in `~/Library/Application Support/DarkProwler`; installing, updating or uninstalling never touches them.
 
 ### Windows (64-bit)
 
-Download **DsGuitarGear-Windows-setup** from the latest **Windows build** run on GitHub (Actions tab), unzip it and run `DsGuitarGear-<version>-Windows-setup.exe`.
+Run `DarkProwler-<version>-Windows-setup.exe` from a release (or from the **DarkProwler-Windows-setup** download of a **Windows build** run in the Actions tab).
 
 1. It is not signed: if SmartScreen warns about an unknown publisher, click **More info** > **Run anyway**.
-2. It asks for administrator rights, because the VST3 goes where every Windows host looks: `C:\Program Files\Common Files\VST3`. The app goes to `C:\Program Files\DsGuitarGear`, with a Start menu shortcut.
-3. Uninstall from Settings > Apps. Your files in `%APPDATA%\DsGuitarGear` stay.
+2. It asks for administrator rights, because the VST3 goes where every Windows host looks: `C:\Program Files\Common Files\VST3`. The app goes to `C:\Program Files\DarkProwler`, with a Start menu shortcut.
+3. Uninstall from Settings > Apps. Your files in `%APPDATA%\DarkProwler` stay.
 
 The same run also has a plain zip, for copying by hand ([docs/WINDOWS.md](docs/WINDOWS.md)).
 
@@ -240,8 +242,8 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 - **A scene** stores the gate, the amp slot and knobs, the cab slot and filters, every pedal and every copy of a pedal (on/off and all its controls), and the expression pedal's target.
 - **SAVE** saves the active scene and the preset. Changing scene discards unsaved changes to the scene you leave.
 - **Files:** presets are readable JSON files (`.dsgpreset`):
-  - macOS: `~/Library/Application Support/DsGuitarGear/Presets`
-  - Windows: `%APPDATA%\DsGuitarGear\Presets`
+  - macOS: `~/Library/Application Support/DarkProwler/Presets`
+  - Windows: `%APPDATA%\DarkProwler\Presets`
 - **Numbers:** each preset has a number, used by Program Change when MIDI selects presets.
 - **Missing files:** a preset whose files are missing still loads; those slots show *Missing*. Files that came from TONE3000 download again by themselves when you are signed in.
 - **MIDI mappings:** footswitches on knobs and pedal switches belong to the preset you learn them in; scene buttons, preset steps, the tuner, Tap and the expression pedal work in every preset (`Settings.json` in the support folder, one level above `Presets`). See [MIDI foot controllers](#midi-foot-controllers).
@@ -318,7 +320,7 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
 
 ### Plugin and guitar track
 
-1. REAPER > Settings > Plug-ins > VST: make sure the VST3 folder is listed, then *Re-scan*. The plugin appears as **VST3: D's Guitar Gear** (and **AU: D's Guitar Gear** on macOS).
+1. REAPER > Settings > Plug-ins > VST: make sure the VST3 folder is listed, then *Re-scan*. The plugin appears as **VST3: Dark Prowler** (and **AU: Dark Prowler** on macOS).
 2. Settings > Audio > Device: your interface, *Request sample rate* 48000, *Request block size* 128.
 3. Insert a track, add the plugin, set the track's input to **Input: Mono** on your guitar channel, record-arm it and keep monitoring on.
 
@@ -353,14 +355,14 @@ The project saves the whole rig: the preset, the scene, every knob and the files
 ## Moving to a new computer
 
 Everything you made or downloaded lives in one folder, the **support folder**:
-- macOS: `~/Library/Application Support/DsGuitarGear` (in Finder: Go > Go to Folder..., then paste that path);
-- Windows: `%APPDATA%\DsGuitarGear`.
+- macOS: `~/Library/Application Support/DarkProwler` (in Finder: Go > Go to Folder..., then paste that path);
+- Windows: `%APPDATA%\DarkProwler`.
 
-It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DsGuitarGear.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
+It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DarkProwler.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
 
 1. Close the app and REAPER on the old computer.
-2. Copy the whole `DsGuitarGear` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
-3. On the new computer, run the installer (`DsGuitarGear-<version>-macOS.pkg`, see [Install](#install)), then put the folder in the same place.
+2. Copy the whole `DarkProwler` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
+3. On the new computer, run the installer (`DarkProwler-<version>-macOS.pkg`, see [Install](#install)), then put the folder in the same place.
 4. Open the app. If TONE3000 asks you to sign in again, do so; a model that is missing downloads again by itself.
 - REAPER projects keep the plugin's settings inside the project file: copy your projects as usual.
 - Amp captures, IRs and pedal captures you load by hand from another folder (for example Downloads) are copied into `Imported` in the support folder and used from there, so they move with it. The originals stay where they were. Presets made before this are gathered the same way when the app or the plugin starts (macOS may ask once whether the app may open your Downloads folder: allow it).
@@ -376,12 +378,12 @@ git clone --recurse-submodules https://github.com/Datharniel/guitar-gear.git
 cd guitar-gear
 scripts/check.sh            # build, unit tests, CPU benchmark, pluginval (VST3 + AU) and auval
 scripts/check.sh --quick    # build and unit tests only
-scripts/make-installer.sh   # build, then build/installer/DsGuitarGear-<version>-macOS.pkg
+scripts/make-installer.sh   # build, then build/installer/DarkProwler-<version>-macOS.pkg
 ```
 
 ### Windows
 
-On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, makes the installer with Inno Setup 6 (`installer/windows/DsGuitarGear.iss`), and attaches the installer and a zip to the run.
+On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, makes the installer with Inno Setup 6 (`installer/windows/DarkProwler.iss`), and attaches the installer and a zip to the run.
 
 To enable TONE3000 in that build, add the publishable key as a repository secret named `T3K_PUBLISHABLE_KEY`.
 
@@ -389,7 +391,7 @@ On a Windows PC:
 
 ```sh
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target DsGuitarGear_VST3 DsGuitarGear_Standalone
+cmake --build build --config Release --target DarkProwler_VST3 DarkProwler_Standalone
 ```
 
 ### Documentation for developers
@@ -400,8 +402,10 @@ cmake --build build --config Release --target DsGuitarGear_VST3 DsGuitarGear_Sta
 
 ## Credits and licences
 
+Dark Prowler is free software under the GNU Affero General Public License v3 ([LICENSE.md](LICENSE.md)): you may use, share and change it, and whoever shares a build must also offer its complete source code under the same licence.
+
 Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter typeface. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
 Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
 
-Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.
+Powered by [TONE3000](https://www.tone3000.com): browsing and downloads use each player's own TONE3000 account. Every tone from TONE3000 belongs to its creator, under the licence shown with it. The pedals, the amp, the cab and the artwork are our own designs.

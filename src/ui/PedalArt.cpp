@@ -2,6 +2,7 @@
 
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
+#include "ui/Rendered.h"
 #include "ui/Theme.h"
 
 #include <cmath>
@@ -16,18 +17,10 @@ namespace dsg::ui
 namespace
 {
 constexpr float pi = std::numbers::pi_v<float>;
-const juce::Point<float> lightDirection { -0.6f, -0.8f }; // from the top left
 
 juce::Rectangle<float> circle(juce::Point<float> c, float r)
 {
     return { c.x - r, c.y - r, 2.0f * r, 2.0f * r };
-}
-
-/** 0..1: how much a surface facing `angle` (0 = up, clockwise) faces the light. */
-float lit(float angle)
-{
-    const juce::Point<float> normal { std::sin(angle), -std::cos(angle) };
-    return 0.5f + 0.5f * (normal.x * lightDirection.x + normal.y * lightDirection.y);
 }
 
 /** A soft cast shadow under a rounded box: stacked, growing, fading layers (no hard edge on light floors). */
@@ -303,124 +296,18 @@ juce::Image paintedSurface(int width, int height, juce::Colour paint, float wear
 //==============================================================================
 void drawPedalKnob(juce::Graphics& g, juce::Point<float> c, float r, float value)
 {
-    // Contact shadow on the paint, then the cast shadow, down and to the right.
-    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.5f), c.x, c.y, juce::Colours::black.withAlpha(0.0f), c.x + r * 1.45f,
-                                           c.y, true));
-    g.fillEllipse(circle(c.translated(r * 0.08f, r * 0.12f), r * 1.45f));
-
-    juce::Path disc;
-    disc.addEllipse(circle(c, r));
-    softShadow(g, disc, r * 0.8f, { (int) (r * 0.25f), (int) (r * 0.42f) }, 0.8f);
-
-    // The knob the player chose (fluted skirt, brushed metal cap, glowing pink ticks).
-    // Its skirt is 0.735 of the drawing radius without the numbered scale.
+    // The knob the player chose (fluted skirt, brushed metal cap, glowing pink ticks); its shadow is part
+    // of the knob's cached image. Its skirt is 0.735 of the drawing radius without the numbered scale.
     static const auto knobTheme = Theme::dark();
     drawKnob(g, circle(c, r / 0.735f), value, knobTheme, false);
 }
 
 void drawStompSwitch(juce::Graphics& g, juce::Point<float> c, float r, bool pressed)
 {
-    // A 3PDT footswitch seen from above: a big chrome hex nut (each facet lit on its own, with a bright
-    // bevel on its edges), a knurled ring, and the plunger: a chrome cylinder with a domed top that
-    // reflects the room (light above, dark floor below). Pressed, it sits lower and darker.
-    juce::Path hex;
-
-    for (int i = 0; i < 6; ++i)
-    {
-        const float a = pi / 6.0f + (float) i * pi / 3.0f;
-        const juce::Point<float> p { c.x + r * std::sin(a), c.y - r * std::cos(a) };
-
-        if (i == 0)
-            hex.startNewSubPath(p);
-        else
-            hex.lineTo(p);
-    }
-
-    hex.closeSubPath();
-    softShadow(g, hex, r * 0.55f, { (int) (r * 0.18f), (int) (r * 0.35f) }, 0.75f);
-
-    for (int i = 0; i < 6; ++i)
-    {
-        const float a0 = pi / 6.0f + (float) i * pi / 3.0f;
-        const float a1 = a0 + pi / 3.0f;
-        juce::Path facet;
-        facet.startNewSubPath(c);
-        facet.lineTo({ c.x + r * std::sin(a0), c.y - r * std::cos(a0) });
-        facet.lineTo({ c.x + r * std::sin(a1), c.y - r * std::cos(a1) });
-        facet.closeSubPath();
-        const float light = lit((a0 + a1) * 0.5f);
-        const auto mid = juce::Point<float>(c.x + r * 0.9f * std::sin((a0 + a1) * 0.5f), c.y - r * 0.9f * std::cos((a0 + a1) * 0.5f));
-        const auto base = juce::Colour(0xff3a3a40).interpolatedWith(juce::Colour(0xffdcdce2), light * light);
-        g.setGradientFill(juce::ColourGradient(base.brighter(0.2f), mid.x, mid.y, base.darker(0.25f), c.x, c.y, false));
-        g.fillPath(facet);
-
-        // The nut's chamfered edge catches a thin line of light on the lit side.
-        g.setColour(juce::Colours::white.withAlpha(0.45f * light * light));
-        g.drawLine(c.x + r * 0.97f * std::sin(a0), c.y - r * 0.97f * std::cos(a0), c.x + r * 0.97f * std::sin(a1), c.y - r * 0.97f * std::cos(a1),
-                   std::max(0.6f, r * 0.03f));
-    }
-
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.strokePath(hex, juce::PathStrokeType(r * 0.03f));
-
-    // Knurled ring: fine radial ridges round a steel collar.
-    const float ring = r * 0.74f;
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffd0d0d6), c.x - ring, c.y - ring, juce::Colour(0xff3a3a42), c.x + ring, c.y + ring, false));
-    g.fillEllipse(circle(c, ring));
-
-    for (int i = 0; i < 48; ++i)
-    {
-        const float a = (float) i * 2.0f * pi / 48.0f;
-        const juce::Point<float> d { std::sin(a), -std::cos(a) };
-        g.setColour((i % 2 == 0 ? juce::Colours::black : juce::Colours::white).withAlpha(i % 2 == 0 ? 0.35f : 0.12f));
-        g.drawLine(c.x + d.x * ring * 0.8f, c.y + d.y * ring * 0.8f, c.x + d.x * ring * 0.98f, c.y + d.y * ring * 0.98f, std::max(0.5f, r * 0.02f));
-    }
-
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.drawEllipse(circle(c, ring * 0.8f), r * 0.025f);
-
-    // The plunger: its side wall, then the domed top.
-    const float cap = r * (pressed ? 0.52f : 0.56f);
-    const auto top = c.translated(0.0f, pressed ? r * 0.02f : -r * 0.03f);
-    juce::Path plunger;
-    plunger.addEllipse(circle(top, cap));
-    softShadow(g, plunger, r * 0.22f, { 0, (int) (r * 0.08f) }, 0.65f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff5a5a62), top.x - cap, top.y, juce::Colour(0xff1a1a1e), top.x + cap, top.y, false));
-    g.fillEllipse(circle(top.translated(0.0f, cap * 0.08f), cap));
-
-    // The dome: shaded round from the light (top left), with the room reflected in it as a curved horizon.
-    const float domeR = cap * 0.94f;
-    const auto light = top.translated(-domeR * 0.32f, -domeR * 0.38f);
-    juce::ColourGradient dome(juce::Colour(0xfffcfcff), light.x, light.y, juce::Colour(0xff4a4a52), light.x + domeR * 1.45f, light.y, true);
-    dome.addColour(0.3, juce::Colour(0xffd6d6dc));
-    dome.addColour(0.65, juce::Colour(0xff9a9aa2));
-    g.setGradientFill(dome);
-    g.fillEllipse(circle(top, domeR));
-
-    {
-        juce::Graphics::ScopedSaveState state(g);
-        juce::Path clip;
-        clip.addEllipse(circle(top, domeR));
-        g.reduceClipRegion(clip);
-
-        // The horizon bends with the dome; below it, the darker floor.
-        juce::Path floor;
-        floor.addEllipse(juce::Rectangle<float>(domeR * 3.2f, domeR * 2.2f).withCentre(top.translated(domeR * 0.15f, domeR * 1.55f)));
-        g.setColour(juce::Colour(0xff2a2a30).withAlpha(0.45f));
-        g.fillPath(floor);
-        g.setColour(juce::Colours::white.withAlpha(0.35f));
-        g.strokePath(floor, juce::PathStrokeType(std::max(0.6f, domeR * 0.05f)));
-    }
-
-    // A specular spot and a soft window reflection, top left.
-    g.setColour(juce::Colours::white.withAlpha(0.9f));
-    g.fillEllipse(circle(light.translated(-domeR * 0.02f, 0.0f), domeR * 0.14f));
-    g.setColour(juce::Colours::white.withAlpha(0.25f));
-    g.fillEllipse(juce::Rectangle<float>(domeR * 0.95f, domeR * 0.36f).withCentre(top.translated(-domeR * 0.1f, -domeR * 0.5f)));
-    g.setColour(juce::Colours::black.withAlpha(pressed ? 0.12f : 0.0f));
-    g.fillEllipse(circle(top, domeR));
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.drawEllipse(circle(top, cap * 0.94f), r * 0.025f);
+    // A 3PDT footswitch standing on the panel: a washer, a chrome hex nut with chamfered corners, a
+    // knurled collar and the plunger, a tall polished cylinder with a domed top reflecting the room.
+    // Pressed, the plunger sits lower. Traced once per size, with its shadow (Rendered.cpp).
+    drawRenderedFootswitch(g, c, r, pressed);
 }
 
 void drawJewelLed(juce::Graphics& g, juce::Point<float> c, float r, bool on, juce::Colour glow)
@@ -768,9 +655,9 @@ juce::Rectangle<float> displayLabelArea(const PedalParts::Display& display, floa
 }
 
 /** A small black rubber push button with an arrow moulded into its cap. */
-void drawStepButton(juce::Graphics& g, juce::Point<float> c, float radius, bool next)
+void drawStepButton(juce::Graphics& g, juce::Point<float> c, float radius, bool next, bool pressed)
 {
-    drawPushButton(g, c, radius);
+    drawPushButton(g, c, radius, pressed);
     const float s = radius * 0.32f * (next ? 1.0f : -1.0f);
     juce::Path arrow;
     arrow.addTriangle(c.x + s, c.y, c.x - s * 0.6f, c.y - std::abs(s) * 0.9f, c.x - s * 0.6f, c.y + std::abs(s) * 0.9f);
@@ -781,7 +668,7 @@ void drawStepButton(juce::Graphics& g, juce::Point<float> c, float radius, bool 
 }
 
 /** A choice on its small glass screen, glowing pink, with its two step buttons. */
-void drawDisplayHardware(juce::Graphics& g, const PedalParts::Display& display, float buttonRadius, const PedalDisplayInfo& info)
+void drawDisplayHardware(juce::Graphics& g, const PedalParts::Display& display, float buttonRadius, const PedalDisplayInfo& info, int pressedStep)
 {
     const auto screen = display.screen;
     drawGlassScreen(g, screen, screen.getHeight() * 0.14f, false);
@@ -796,8 +683,8 @@ void drawDisplayHardware(juce::Graphics& g, const PedalParts::Display& display, 
     g.setFont(textFont);
     drawScreenText(g, info.text, inner, juce::Justification::centred, juce::Colour(0xffff4fa6));
 
-    drawStepButton(g, display.previous, buttonRadius, false);
-    drawStepButton(g, display.next, buttonRadius, true);
+    drawStepButton(g, display.previous, buttonRadius, false, pressedStep == 0);
+    drawStepButton(g, display.next, buttonRadius, true, pressedStep == 1);
 }
 
 void drawKnobWithLabel(juce::Graphics& g, juce::Point<float> centre, float radius, const PedalKnobInfo& knob, bool labelAbove, float fw,
@@ -974,20 +861,14 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
         drawToggleSwitch(g, parts.toggles[i], parts.toggleSize, look.toggles[i].position, look.toggles[i].positions);
 
     for (size_t i = 0; i < parts.buttons.size(); ++i)
-        drawPushButton(g, parts.buttons[i], parts.buttonRadius);
+        drawPushButton(g, parts.buttons[i], parts.buttonRadius, look.pressedButton == (int) i);
 
     for (size_t i = 0; i < parts.displays.size(); ++i)
-        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i]);
+        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i], look.pressedStep - (int) i * 2);
 
-    // Stomp switch on its washer, and the LED.
+    // Stomp switch (with its washer and shadow), and the LED.
     const auto stomp = parts.stomp;
-    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.45f), stomp.x, stomp.y, juce::Colours::black.withAlpha(0.0f),
-                                           stomp.x + fw * 0.2f, stomp.y, true));
-    g.fillEllipse(circle(stomp.translated(fw * 0.01f, fw * 0.02f), fw * 0.2f));
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8a8a92), stomp.x - parts.stompRadius, stomp.y - parts.stompRadius, juce::Colour(0xff26262c),
-                                           stomp.x + parts.stompRadius, stomp.y + parts.stompRadius, false));
-    g.fillEllipse(circle(stomp, parts.stompRadius * 1.07f)); // the washer under the nut
-    drawStompSwitch(g, stomp, parts.stompRadius, look.on);
+    drawStompSwitch(g, stomp, parts.stompRadius, look.stompDown);
     drawJewelLed(g, stomp.translated(fw * 0.21f, 0.0f), fw * 0.032f, look.on, juce::Colour(0xffff2e93));
 }
 
@@ -1058,10 +939,10 @@ void drawExpression(juce::Graphics& g, juce::Rectangle<float> bounds, const Peda
     for (size_t i = 0; i < parts.displays.size(); ++i)
     {
         drawLabel(g, look.displays[i].label, displayLabelArea(parts.displays[i], labelScale), labelScale * 0.036f, finish.ink);
-        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i]);
+        drawDisplayHardware(g, parts.displays[i], parts.displayButtonRadius, look.displays[i], look.pressedStep - (int) i * 2);
     }
 
-    drawStompSwitch(g, parts.stomp, parts.stompRadius, look.on);
+    drawStompSwitch(g, parts.stomp, parts.stompRadius, look.stompDown);
     drawJewelLed(g, parts.stomp.translated(-fw * 0.12f, 0.0f), fw * 0.02f, look.on, juce::Colour(0xffff2e93));
     drawLabel(g, look.name, juce::Rectangle<float>(parts.stomp.x - fw * 0.18f, face.getY() + face.getHeight() * 0.9f, fw * 0.36f, fw * 0.07f),
               fw * 0.05f, finish.ink);
@@ -1168,115 +1049,17 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
     return parts;
 }
 
-void drawPushButton(juce::Graphics& g, juce::Point<float> c, float radius)
+void drawPushButton(juce::Graphics& g, juce::Point<float> c, float radius, bool pressed)
 {
-    // Shadow, chrome bezel, black rubber cap with a soft top light.
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.fillEllipse(circle(c.translated(radius * 0.08f, radius * 0.18f), radius * 1.12f));
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff2f2f6), c.x - radius, c.y - radius, juce::Colour(0xff4a4a52), c.x + radius, c.y + radius,
-                                           false));
-    g.fillEllipse(circle(c, radius));
-    const float cap = radius * 0.76f;
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a383e), c.x, c.y - cap, juce::Colour(0xff0b0a0d), c.x, c.y + cap, false));
-    g.fillEllipse(circle(c, cap));
-    g.setColour(juce::Colours::white.withAlpha(0.12f));
-    g.drawEllipse(circle(c.translated(0.0f, -cap * 0.08f), cap * 0.86f), radius * 0.06f);
+    // A polished bezel round a matt black rubber cap, with its shadow (Rendered.cpp).
+    drawRenderedPushButton(g, c, radius, pressed);
 }
 
 void drawToggleSwitch(juce::Graphics& g, juce::Point<float> c, float size, int position, int positions)
 {
-    // A miniature toggle seen from above: a serrated lock washer, a chrome hex nut with each facet lit on
-    // its own, the threaded bushing, and the bat lever (a tapered chrome cylinder with a rounded tip)
-    // leaning up, straight at us (middle) or down, casting its shadow on the panel.
-    const float lean = positions <= 1 ? 0.0f : (positions == 2 ? (position == 0 ? -1.0f : 1.0f) : (float) (position - 1));
-
-    // Lock washer: dark steel with teeth round its edge.
-    const float washer = size * 1.28f;
-    g.setColour(juce::Colours::black.withAlpha(0.4f));
-    g.fillEllipse(circle(c.translated(size * 0.12f, size * 0.22f), washer * 1.05f));
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8c8c94), c.x - washer, c.y - washer, juce::Colour(0xff2a2a30), c.x + washer, c.y + washer, false));
-    g.fillEllipse(circle(c, washer));
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
-
-    for (int i = 0; i < 24; ++i)
-    {
-        const float a = (float) i * 2.0f * pi / 24.0f;
-        const juce::Point<float> d { std::sin(a), -std::cos(a) };
-        g.drawLine(c.x + d.x * washer * 0.84f, c.y + d.y * washer * 0.84f, c.x + d.x * washer, c.y + d.y * washer, std::max(0.5f, size * 0.05f));
-    }
-
-    // Hex nut: six facets, each lit by the angle it faces.
-    for (int i = 0; i < 6; ++i)
-    {
-        const float a0 = (float) i * pi / 3.0f, a1 = a0 + pi / 3.0f;
-        juce::Path facet;
-        facet.startNewSubPath(c);
-        facet.lineTo({ c.x + size * std::sin(a0), c.y - size * std::cos(a0) });
-        facet.lineTo({ c.x + size * std::sin(a1), c.y - size * std::cos(a1) });
-        facet.closeSubPath();
-        const float light = lit((a0 + a1) * 0.5f);
-        g.setColour(juce::Colour(0xff45454c).interpolatedWith(juce::Colour(0xffe6e6ec), light * light));
-        g.fillPath(facet);
-    }
-
-    // The bushing: a round chrome boss with its thread showing as fine rings.
-    const float boss = size * 0.62f;
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff0f0f4), c.x - boss, c.y - boss, juce::Colour(0xff4a4a52), c.x + boss, c.y + boss, false));
-    g.fillEllipse(circle(c, boss));
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
-
-    for (const float k : { 0.92f, 0.78f })
-        g.drawEllipse(circle(c, boss * k), std::max(0.4f, size * 0.035f));
-
-    g.setColour(juce::Colour(0xff151518));
-    g.fillEllipse(circle(c, boss * 0.42f)); // the hole the lever comes out of
-
-    // The lever: from the bushing to its tip (foreshortened when it points straight at us).
-    const float length = size * (std::abs(lean) > 0.5f ? 2.0f : 0.35f) * (lean < 0.0f ? -1.0f : 1.0f);
-    const juce::Point<float> tip { c.x + size * 0.18f * std::abs(lean), c.y + length };
-    const float baseHalf = size * 0.17f, tipHalf = size * 0.3f;
-
-    // Its shadow on the panel, falling down and to the right.
-    {
-        juce::Path shadow;
-        const auto offset = juce::Point<float>(size * 0.35f, size * 0.55f);
-        shadow.startNewSubPath(c.translated(-baseHalf, 0.0f) + offset);
-        shadow.lineTo(c.translated(baseHalf, 0.0f) + offset);
-        shadow.lineTo(tip.translated(tipHalf, 0.0f) + offset);
-        shadow.lineTo(tip.translated(-tipHalf, 0.0f) + offset);
-        shadow.closeSubPath();
-        softShadow(g, shadow, size * 0.5f, { 0, 0 }, 0.45f);
-    }
-
-    if (std::abs(lean) > 0.5f)
-    {
-        juce::Path lever;
-        lever.startNewSubPath(c.translated(-baseHalf, 0.0f));
-        lever.lineTo(c.translated(baseHalf, 0.0f));
-        lever.lineTo(tip.translated(tipHalf, 0.0f));
-        lever.lineTo(tip.translated(-tipHalf, 0.0f));
-        lever.closeSubPath();
-
-        // Cylindrical chrome: dark edges, a bright line left of centre, a softer reflection on the right.
-        juce::ColourGradient chrome(juce::Colour(0xff2e2e34), c.x - tipHalf, c.y, juce::Colour(0xff2a2a30), c.x + tipHalf + size * 0.18f, c.y, false);
-        chrome.addColour(0.28, juce::Colour(0xfff8f8fb));
-        chrome.addColour(0.45, juce::Colour(0xffa4a4ac));
-        chrome.addColour(0.72, juce::Colour(0xffd0d0d6));
-        g.setGradientFill(chrome);
-        g.fillPath(lever);
-        g.setColour(juce::Colours::black.withAlpha(0.4f));
-        g.strokePath(lever, juce::PathStrokeType(std::max(0.5f, size * 0.04f)));
-    }
-
-    // The rounded tip: a chrome ball end, lit from the top left.
-    const float ball = tipHalf * 1.1f;
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white, tip.x - ball * 0.4f, tip.y - ball * 0.45f, juce::Colour(0xff3a3a42), tip.x + ball * 0.7f,
-                                           tip.y + ball * 0.8f, true));
-    g.fillEllipse(circle(tip, ball));
-    g.setColour(juce::Colours::white.withAlpha(0.85f));
-    g.fillEllipse(circle(tip.translated(-ball * 0.32f, -ball * 0.35f), ball * 0.22f));
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.drawEllipse(circle(tip, ball), std::max(0.5f, size * 0.04f));
+    // A miniature toggle: a serrated lock washer, a chrome hex nut, the threaded bushing and the bat
+    // lever, leaning up the panel, straight at us (middle) or down towards us, with its long shadow.
+    drawRenderedToggle(g, c, size, positions <= 1 ? 0 : positions == 2 ? (position == 0 ? -1 : 1) : position - 1);
 }
 
 void drawFader(juce::Graphics& g, juce::Rectangle<float> slot, float value, juce::Colour ink)

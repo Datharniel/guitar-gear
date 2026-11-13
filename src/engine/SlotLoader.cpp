@@ -37,7 +37,7 @@ juce::String describe(const CabImpulse& impulse)
 } // namespace
 
 SlotLoader::SlotLoader()
-    : juce::Thread("DsGuitarGear slot loader")
+    : juce::Thread("Slot loader")
 {
     startThread(juce::Thread::Priority::low);
 }

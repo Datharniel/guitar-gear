@@ -82,7 +82,7 @@ std::map<juce::String, float> sceneValues(float gate, float threshold, float amp
 juce::String Preset::toJson() const
 {
     auto root = std::make_unique<juce::DynamicObject>();
-    root->setProperty("format", "DsGuitarGear preset");
+    root->setProperty("format", "DarkProwler preset");
     root->setProperty("formatVersion", formatVersion);
     root->setProperty("name", name);
     root->setProperty("number", number);
@@ -148,9 +148,9 @@ PresetParseResult Preset::fromJson(const juce::String& json)
         return result;
     }
 
-    if (root.getProperty("format", {}).toString() != "DsGuitarGear preset")
+    if (const auto format = root.getProperty("format", {}).toString(); format != "DarkProwler preset" && format != "DsGuitarGear preset") // the old name too
     {
-        result.error = "Not a D's Guitar Gear preset.";
+        result.error = "Not a Dark Prowler preset.";
         return result;
     }
 

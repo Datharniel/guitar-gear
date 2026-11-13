@@ -15,15 +15,15 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 #   projects use the plugin: the VST3 class ID and the AU identity derive
 #   from them (JUCE_VST3_CAN_REPLACE_VST2=0).
 # ==============================================================================
-set(DSG_PLUGIN_NAME       "D's Guitar Gear")
-set(DSG_PRODUCT_NAME      "DsGuitarGear")
+set(DSG_PLUGIN_NAME       "Dark Prowler")
+set(DSG_PRODUCT_NAME      "DarkProwler")
 set(DSG_COMPANY_NAME      "Datharniel")
-set(DSG_BUNDLE_ID         "com.datharniel.dsguitargear")
+set(DSG_BUNDLE_ID         "com.datharniel.darkprowler")
 set(DSG_MANUFACTURER_CODE "Snad")   # 4 chars, at least one upper-case letter
 set(DSG_PLUGIN_CODE       "Dsgg")   # 4 chars, exactly one upper-case letter
 set(DSG_VERSION           "0.1.0")
 
-project(DsGuitarGear VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
+project(DarkProwler VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
 
 # Windows: no min/max macros from windows.h (they break std::min and std::max, in NAM's resampler too).
 # Empty, exactly as JUCE defines it, so the two definitions agree.
@@ -134,6 +134,7 @@ target_sources(dsg_shared INTERFACE
     src/t3k/Types.cpp
     src/engine/AmpStage.cpp
     src/engine/CapturePedal.cpp
+    src/engine/DrumKitDownloader.cpp
     src/engine/DrumKitLibrary.cpp
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
@@ -154,6 +155,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/Rig.cpp
     src/plugin/RigPanels.cpp
     src/plugin/ChainStrip.cpp
+    src/plugin/GearLookMenu.cpp
     src/plugin/HardwareComponents.cpp
     src/plugin/HeaderBar.cpp
     src/plugin/DrumsPage.cpp
@@ -174,6 +176,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp
+    src/ui/Rendered.cpp
     src/ui/Theme.cpp)
 
 target_include_directories(dsg_shared INTERFACE
@@ -209,7 +212,7 @@ else()
     set(DSG_COPY_AFTER_BUILD FALSE)  # Windows: C:\Program Files\Common Files\VST3 needs admin rights
 endif()
 
-juce_add_plugin(DsGuitarGear
+juce_add_plugin(DarkProwler
     PRODUCT_NAME                  "${DSG_PRODUCT_NAME}"
     PLUGIN_NAME                   "${DSG_PLUGIN_NAME}"
     COMPANY_NAME                  "${DSG_COMPANY_NAME}"
@@ -225,19 +228,19 @@ juce_add_plugin(DsGuitarGear
     EDITOR_WANTS_KEYBOARD_FOCUS   FALSE
     VST3_CATEGORIES               Fx Distortion
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT    "D's Guitar Gear needs audio input to hear your guitar."
+    MICROPHONE_PERMISSION_TEXT    "Dark Prowler needs audio input to hear your guitar."
     BLUETOOTH_PERMISSION_ENABLED  TRUE
-    BLUETOOTH_PERMISSION_TEXT     "D's Guitar Gear uses Bluetooth to connect MIDI foot controllers."
+    BLUETOOTH_PERMISSION_TEXT     "Dark Prowler uses Bluetooth to connect MIDI foot controllers."
     COPY_PLUGIN_AFTER_BUILD       ${DSG_COPY_AFTER_BUILD}
     # Bundle file names come from PRODUCT_NAME (no apostrophe); this makes macOS show
     # the visible name, with the apostrophe, in the menu bar and Finder.
     PLIST_TO_MERGE "<plist><dict><key>CFBundleName</key><string>${DSG_PLUGIN_NAME}</string><key>CFBundleDisplayName</key><string>${DSG_PLUGIN_NAME}</string></dict></plist>")
 
-target_compile_definitions(DsGuitarGear PUBLIC
+target_compile_definitions(DarkProwler PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0                # required: the default (1) stops the VST3 build
     JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)    # our own standalone app, src/plugin/StandaloneApp.cpp
 
-target_link_libraries(DsGuitarGear
+target_link_libraries(DarkProwler
     PRIVATE
         dsg_shared
     PUBLIC
@@ -245,28 +248,40 @@ target_link_libraries(DsGuitarGear
         juce::juce_recommended_warning_flags)
 
 # The standalone app only exists in the Standalone target.
-target_sources(DsGuitarGear_Standalone PRIVATE src/plugin/StandaloneApp.cpp)
-target_include_directories(DsGuitarGear_Standalone PRIVATE
+target_sources(DarkProwler_Standalone PRIVATE src/plugin/StandaloneApp.cpp)
+target_include_directories(DarkProwler_Standalone PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_BINARY_DIR}/generated")
 
 # JUCE re-signs the VST3 and AU bundles, but never the Standalone app.
 # Seal it with an ad hoc signature so macOS sees a valid bundle.
 if(APPLE)
-    add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
-        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
+    add_custom_command(TARGET DarkProwler_Standalone POST_BUILD
+        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DarkProwler_Standalone>"
         VERBATIM)
 endif()
 
 # Install the standalone app in ~/Applications after each build, like the VST3 and AU (macOS).
 option(DSG_INSTALL_STANDALONE "Copy the standalone app to ~/Applications after building" ON)
 
+# The plugin was called DsGuitarGear until 13 Nov 2026. Its old bundles carry the same IDs, so a host would
+# list the plugin twice: delete them wherever this build installs.
+if(APPLE AND DSG_COPY_AFTER_BUILD)
+    add_custom_command(TARGET DarkProwler_VST3 POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "$ENV{HOME}/Library/Audio/Plug-Ins/VST3/DsGuitarGear.vst3"
+        VERBATIM)
+    add_custom_command(TARGET DarkProwler_AU POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "$ENV{HOME}/Library/Audio/Plug-Ins/Components/DsGuitarGear.component"
+        VERBATIM)
+endif()
+
 if(DSG_INSTALL_STANDALONE AND APPLE)
     set(dsg_standalone_install_dir "$ENV{HOME}/Applications")
-    add_custom_command(TARGET DsGuitarGear_Standalone POST_BUILD
+    add_custom_command(TARGET DarkProwler_Standalone POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${dsg_standalone_install_dir}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${dsg_standalone_install_dir}/${DSG_PRODUCT_NAME}.app"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:DsGuitarGear_Standalone>"
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${dsg_standalone_install_dir}/DsGuitarGear.app"  # the old name
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:DarkProwler_Standalone>"
                 "${dsg_standalone_install_dir}/${DSG_PRODUCT_NAME}.app"
         VERBATIM)
 endif()

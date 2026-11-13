@@ -1,6 +1,6 @@
 # Third-party software
 
-D's Guitar Gear is a personal project. This file keeps the licence notices of everything it builds on. Giving a build to anyone (even a friend) is distribution: every obligation below applies, and JUCE requires either AGPLv3 compliance (the complete source offered to whoever gets the build) or a commercial licence.
+Dark Prowler is a personal project. This file keeps the licence notices of everything it builds on. Giving a build to anyone (even a friend) is distribution: every obligation below applies, and JUCE requires either AGPLv3 compliance (the complete source offered to whoever gets the build) or a commercial licence.
 
 ## Built into the plugin
 
@@ -28,7 +28,7 @@ D's Guitar Gear is a personal project. This file keeps the licence notices of ev
 
 ## Tones
 
-Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DsGuitarGear/TONE3000`, or `%APPDATA%\DsGuitarGear\TONE3000` on Windows).
+Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. Tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DarkProwler/TONE3000`, or `%APPDATA%\DarkProwler\TONE3000` on Windows).
 
 ## Licence texts
 

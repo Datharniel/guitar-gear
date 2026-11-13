@@ -72,18 +72,18 @@ float paragraph(juce::Graphics& g, const juce::String& text, juce::Rectangle<flo
 /** A small key drawn in a panel, in the theme's colours: lit (a pink jewel and outline), hovered, pressed. */
 void drawPanelKey(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, const juce::String& sub, bool lit, bool hovered, bool enabled = true)
 {
+    // The plugin's keycap (Painters: drawKeycap), in the theme's colours: dark or light, pink rim when lit.
     const auto& theme = ui::currentTheme();
     const bool dark = theme.name == "Dark";
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.5f : 0.14f));
-    g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 6.0f);
-    const auto top = lit ? (dark ? juce::Colour(0xff3a2030) : juce::Colour(0xffffe3ef)) : (dark ? juce::Colour(0xff2a282e) : juce::Colour(0xfffbf8fa));
-    const auto bottom = lit ? (dark ? juce::Colour(0xff1d1018) : juce::Colour(0xfff6c8dc)) : (dark ? juce::Colour(0xff151418) : juce::Colour(0xffe9e4e8));
-    g.setGradientFill(juce::ColourGradient(top.brighter(hovered && enabled ? 0.1f : 0.0f), r.getX(), r.getY(), bottom, r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle(r, 6.0f);
-    g.setColour(juce::Colours::white.withAlpha(dark ? 0.1f : 0.8f));
-    g.drawLine(r.getX() + 6.0f, r.getY() + 1.0f, r.getRight() - 6.0f, r.getY() + 1.0f, 1.0f);
-    g.setColour(lit ? pink.withAlpha(0.9f) : hovered && enabled ? pink.withAlpha(0.5f) : juce::Colours::black.withAlpha(dark ? 0.6f : 0.14f));
-    g.drawRoundedRectangle(r, 6.0f, lit ? 1.3f : 1.0f);
+    ui::KeycapLook look;
+    look.colour = lit ? (dark ? juce::Colour(0xff2a1722) : juce::Colour(0xfffbd5e6)) : (dark ? juce::Colour(0xff1f1d23) : juce::Colour(0xfff3eef1));
+    look.corner = 6.0f;
+    look.height = 2.5f;
+    look.hover = hovered && enabled;
+    look.enabled = enabled;
+    look.darkPanel = dark;
+    look.rim = lit ? pink.withAlpha(0.9f) : juce::Colour();
+    r = ui::drawKeycap(g, r, look);
 
     auto inner = r.reduced(std::min(8.0f, r.getWidth() * 0.12f), 2.0f);
 
@@ -1515,26 +1515,17 @@ private:
 //==============================================================================
 void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 {
-    auto r = getLocalBounds().toFloat().reduced(0.5f, 1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 6.0f);
-
-    if (down)
-        r = r.translated(0.0f, 1.0f);
-
-    if (lit)
-    {
-        g.setColour(pink.withAlpha(0.25f));
-        g.fillRoundedRectangle(r.expanded(2.0f), 8.0f);
-    }
-
-    g.setGradientFill(juce::ColourGradient(juce::Colour(lit ? 0xff4a2238 : 0xff302e35).brighter(highlighted ? 0.1f : 0.0f), r.getX(), r.getY(),
-                                           juce::Colour(lit ? 0xff220f1a : 0xff131216), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle(r, 6.0f);
-    g.setColour(juce::Colours::white.withAlpha(down ? 0.05f : 0.14f));
-    g.drawLine(r.getX() + 6.0f, r.getY() + 1.0f, r.getRight() - 6.0f, r.getY() + 1.0f, 1.0f);
-    g.setColour(lit ? pink.withAlpha(0.95f) : juce::Colours::black.withAlpha(0.7f));
-    g.drawRoundedRectangle(r, 6.0f, lit ? 1.4f : 1.0f);
+    // The same keycap as the plugin's hardware keys (Painters: drawKeycap), without a jewel; lit, a pink rim and glow.
+    ui::KeycapLook look;
+    look.colour = juce::Colour(lit ? 0xff2a1722 : 0xff222026);
+    look.corner = 6.0f;
+    look.height = 3.0f;
+    look.pressed = down;
+    look.hover = highlighted;
+    look.enabled = isEnabled();
+    look.rim = lit ? pink.withAlpha(0.95f) : juce::Colour();
+    look.glow = lit ? pink.withAlpha(0.35f) : juce::Colour();
+    const auto r = ui::drawKeycap(g, getLocalBounds().toFloat(), look);
 
     const auto text = getButtonText();
     const bool arrow = text == "Prev" || text == "Next";

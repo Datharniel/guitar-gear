@@ -3,7 +3,7 @@
      the same places a build from source uses, so nothing is ever installed twice). @VERSION@ is filled in by
      scripts/make-installer.sh. -->
 <installer-gui-script minSpecVersion="2">
-    <title>D's Guitar Gear @VERSION@</title>
+    <title>Dark Prowler @VERSION@</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="license.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
@@ -18,15 +18,15 @@
         <line choice="app"/>
     </choices-outline>
     <choice id="vst3" title="VST3 plugin" description="For REAPER and most other hosts. Goes to Library/Audio/Plug-Ins/VST3 in your home folder.">
-        <pkg-ref id="com.datharniel.dsguitargear.vst3"/>
+        <pkg-ref id="com.datharniel.darkprowler.vst3"/>
     </choice>
     <choice id="au" title="Audio Unit plugin" description="For Logic Pro, GarageBand and other Audio Unit hosts. Goes to Library/Audio/Plug-Ins/Components in your home folder.">
-        <pkg-ref id="com.datharniel.dsguitargear.au"/>
+        <pkg-ref id="com.datharniel.darkprowler.au"/>
     </choice>
     <choice id="app" title="Standalone app" description="Plays without a host. Goes to the Applications folder in your home folder.">
-        <pkg-ref id="com.datharniel.dsguitargear.app"/>
+        <pkg-ref id="com.datharniel.darkprowler.app"/>
     </choice>
-    <pkg-ref id="com.datharniel.dsguitargear.vst3" version="@VERSION@" onConclusion="none">DsGuitarGear-VST3.pkg</pkg-ref>
-    <pkg-ref id="com.datharniel.dsguitargear.au" version="@VERSION@" onConclusion="none">DsGuitarGear-AU.pkg</pkg-ref>
-    <pkg-ref id="com.datharniel.dsguitargear.app" version="@VERSION@" onConclusion="none">DsGuitarGear-App.pkg</pkg-ref>
+    <pkg-ref id="com.datharniel.darkprowler.vst3" version="@VERSION@" onConclusion="none">DarkProwler-VST3.pkg</pkg-ref>
+    <pkg-ref id="com.datharniel.darkprowler.au" version="@VERSION@" onConclusion="none">DarkProwler-AU.pkg</pkg-ref>
+    <pkg-ref id="com.datharniel.darkprowler.app" version="@VERSION@" onConclusion="none">DarkProwler-App.pkg</pkg-ref>
 </installer-gui-script>

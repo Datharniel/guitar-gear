@@ -37,7 +37,7 @@ public:
     /** Loads the global settings and the preset numbered 0 (or the built-in starter rig). */
     void initialiseForNewInstance();
 
-    /** ~/Library/Application Support/DsGuitarGear (or $DSG_SUPPORT_FOLDER, used by the tests). */
+    /** ~/Library/Application Support/DarkProwler (or $DSG_SUPPORT_FOLDER, used by the tests). */
     static juce::File supportFolder();
 
     //==========================================================================
@@ -73,6 +73,8 @@ public:
         slot goes back to the guess.
     */
     GearLook getSlotLook(SlotKind kind, int slot) const;
+    GearLook guessSlotLook(SlotKind kind, int slot) const; // what the names alone say
+    bool hasSlotFile(SlotKind kind, int slot) const;       // a look can only be chosen for a file
     bool isSlotLookChosen(SlotKind kind, int slot) const;
     void setSlotLook(SlotKind kind, int slot, std::optional<GearLook> look); // nothing: back to the guess
 
