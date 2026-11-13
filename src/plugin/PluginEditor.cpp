@@ -26,10 +26,26 @@ constexpr int refreshHz = 30;
 constexpr int headerHeight = 92;
 constexpr int tabsHeight = 44;
 
-/** A page key in the recessed tab rail: dark metal, a jewel LED lit on the page shown, engraved text. */
+/**
+    A page key in the recessed tab rail: dark metal, a jewel LED lit on the page shown, engraved text.
+    A key can be a beacon (the Rig key while another page is shown): its jewel blinks green, the way back.
+*/
 class TabKey final : public juce::TextButton
 {
 public:
+    /** Message thread: `beacon` on or off, and whether the blink is lit right now. Repaints only on a change. */
+    void setBeacon(bool beacon, bool lit)
+    {
+        lit = beacon && lit;
+
+        if (beacon != isBeacon || lit != beaconLit)
+        {
+            isBeacon = beacon;
+            beaconLit = lit;
+            repaint();
+        }
+    }
+
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override
     {
         const auto& theme = ui::currentTheme();
@@ -47,7 +63,8 @@ public:
         const auto r = ui::drawKeycap(g, getLocalBounds().toFloat().reduced(1.0f, 0.5f), look);
 
         // Every key alike: a jewel lit on the page shown, then its name.
-        ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
+        const juce::Colour green(0xff2ee59d);
+        ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active || beaconLit, active ? pink : isBeacon ? green : pink);
 
         g.setFont(ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold, 0.04f));
         const auto text = r.withTrimmedLeft(22.0f);
@@ -56,6 +73,9 @@ public:
         g.setColour(active ? (dark ? juce::Colours::white : theme.accentText) : theme.text.withAlpha(0.8f));
         g.drawText(getButtonText(), text, juce::Justification::centred);
     }
+
+private:
+    bool isBeacon = false, beaconLit = false;
 };
 constexpr int scenesHeight = 46;
 constexpr int margin = 16;
@@ -236,6 +256,9 @@ public:
 
         const int version = processor.getStatusVersion();
         const bool periodic = ++frame % (refreshHz / 2) == 0;
+
+        // Away from the rig, its key's jewel blinks green (half a second on, half off): the way back.
+        tabs[0].setBeacon(current != Page::rig, (frame / (refreshHz / 2)) % 2 == 0);
 
         if (version != lastVersion || periodic)
         {
