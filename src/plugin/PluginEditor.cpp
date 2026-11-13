@@ -6,6 +6,7 @@
 #include "plugin/Pages.h"
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/FoldBar.h"
 #include "plugin/Rig.h"
 #include "plugin/RigPage.h"
 #include "plugin/RigPanels.h"
@@ -189,6 +190,21 @@ public:
         for (juce::Component* c : std::initializer_list<juce::Component*> { &header, &scenes, &rig })
             addAndMakeVisible(c);
 
+        // Bars that fold down to a thin strip; how they were left comes from Interface.json.
+        pagesFolded = interfaceSettings.pagesFolded;
+        scenesFolded = interfaceSettings.scenesFolded;
+        rig.setChainFolded(interfaceSettings.chainFolded);
+        rig.onChainFolded = [this](bool) { if (onFoldsChanged) onFoldsChanged(); };
+        pagesFold.onClick = [this] { setFolded(pagesFolded, true); };
+        pagesStrip.onClick = [this] { setFolded(pagesFolded, false); };
+        scenesFold.onClick = [this] { setFolded(scenesFolded, true); };
+        scenesStrip.onClick = [this] { setFolded(scenesFolded, false); };
+
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &pagesFold, &pagesStrip, &scenesFold, &scenesStrip })
+            addChildComponent(c);
+
+        applyFolds();
+
         for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &drums, &fretMap, &tunerDisplay, &learnBanner })
             addChildComponent(c);
 
@@ -213,6 +229,15 @@ public:
 
     std::function<void(Page)> onTab;
     std::function<void()> onFullScreen;
+    std::function<void()> onFoldsChanged; // a bar was folded or opened: the editor saves it
+
+    /** Which bars are folded, into the settings saved in Interface.json. */
+    void storeFolds(ui::InterfaceSettings& s) const
+    {
+        s.pagesFolded = pagesFolded;
+        s.scenesFolded = scenesFolded;
+        s.chainFolded = rig.isChainFolded();
+    }
 
     void show(Page shown)
     {
@@ -233,6 +258,7 @@ public:
             tone3000.pageShown();
 
         current = shown;
+        updateFoldedStrips();
     }
 
     void showSection(ChainStrip::Section which) { rig.show(which); }
@@ -258,7 +284,9 @@ public:
         const bool periodic = ++frame % (refreshHz / 2) == 0;
 
         // Away from the rig, its key's jewel blinks green (half a second on, half off): the way back.
-        tabs[0].setBeacon(current != Page::rig, (frame / (refreshHz / 2)) % 2 == 0);
+        const bool blinkLit = (frame / (refreshHz / 2)) % 2 == 0;
+        tabs[0].setBeacon(current != Page::rig, blinkLit);
+        pagesStrip.setBeacon(pagesFolded && current != Page::rig && blinkLit); // the keys folded away: the strip blinks instead
 
         if (version != lastVersion || periodic)
         {
@@ -266,6 +294,7 @@ public:
             lastVersion = version;
             presetBar.refresh();
             scenes.refresh();
+            updateFoldedStrips();
 
             if (wizard != nullptr)
                 wizard->refresh();
@@ -305,7 +334,8 @@ public:
         g.fillRect(area);
 
         // The page keys sit in a recessed rail: darker inside, a shadow along its top edge, light along the bottom.
-        ui::drawRecess(g, tabArea().toFloat().expanded(4.0f), 12.0f);
+        if (! pagesFolded)
+            ui::drawRecess(g, tabArea().toFloat().expanded(4.0f), 12.0f);
     }
 
     void resized() override
@@ -314,19 +344,40 @@ public:
         header.setBounds(area.removeFromTop(headerHeight));
         learnBanner.setBounds(header.getBounds().reduced(240, 22));
 
-        auto tabsRow = area.removeFromTop(tabsHeight).reduced(margin, 6);
-        auto t = tabArea();
+        if (pagesFolded)
+        {
+            pagesStrip.setBounds(area.removeFromTop(FoldedStrip::height + 10).reduced(margin, 5));
+        }
+        else
+        {
+            auto tabsRow = area.removeFromTop(tabsHeight).reduced(margin, 6);
+            auto t = tabArea();
 
-        for (auto& tab : tabs)
-            tab.setBounds(t.removeFromLeft(t.getWidth() / (int) (&tabs.back() - &tab + 1)).reduced(2, 0));
+            for (auto& tab : tabs)
+                tab.setBounds(t.removeFromLeft(t.getWidth() / (int) (&tabs.back() - &tab + 1)).reduced(2, 0));
 
-        fullScreen.setBounds(tabsRow.getRight() - 40, headerHeight + 4, 40, tabsHeight - 8); // level with the tab pill
+            fullScreen.setBounds(tabsRow.getRight() - 40, headerHeight + 4, 40, tabsHeight - 8); // level with the tab pill
+            pagesFold.setBounds(fullScreen.getX() - 8 - FoldKey::width, headerHeight + 4, FoldKey::width, tabsHeight - 8);
 
-        const int presetLeft = tabArea().getRight() + 24;
-        presetBar.setBounds(presetLeft, headerHeight + 2, std::min(440, fullScreen.getX() - 16 - presetLeft), tabsHeight - 4);
+            const int presetLeft = tabArea().getRight() + 24;
+            presetBar.setBounds(presetLeft, headerHeight + 2, std::min(440, pagesFold.getX() - 16 - presetLeft), tabsHeight - 4);
+        }
+
         area.removeFromTop(4);
-        scenes.setBounds(area.removeFromTop(scenesHeight).reduced(margin - 3, 3));
-        area.removeFromTop(10);
+
+        if (scenesFolded)
+        {
+            scenesStrip.setBounds(area.removeFromTop(FoldedStrip::height).reduced(margin, 0));
+            area.removeFromTop(8);
+        }
+        else
+        {
+            auto row = area.removeFromTop(scenesHeight).reduced(margin - 3, 3);
+            scenesFold.setBounds(row.removeFromRight(FoldKey::width + 3).withTrimmedRight(3).withSizeKeepingCentre(FoldKey::width, 32));
+            row.removeFromRight(4);
+            scenes.setBounds(row);
+            area.removeFromTop(10);
+        }
         const auto pageArea = area.reduced(margin, 0).withTrimmedBottom(margin);
 
         for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings, &drums, &fretMap })
@@ -340,6 +391,52 @@ public:
 
 private:
     juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 672, tabsHeight - 16 }; }
+
+    void setFolded(bool& flag, bool folded)
+    {
+        if (flag == folded)
+            return;
+
+        flag = folded;
+        applyFolds();
+
+        if (onFoldsChanged)
+            onFoldsChanged();
+    }
+
+    /** Shows each bar or its strip, lays out again (the page below takes the room) and fills the strips. */
+    void applyFolds()
+    {
+        for (auto& tab : tabs)
+            tab.setVisible(! pagesFolded);
+
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &fullScreen, &pagesFold })
+            c->setVisible(! pagesFolded);
+
+        pagesStrip.setVisible(pagesFolded);
+        scenes.setVisible(! scenesFolded);
+        scenesFold.setVisible(! scenesFolded);
+        scenesStrip.setVisible(scenesFolded);
+        resized();
+        repaint();
+        updateFoldedStrips();
+    }
+
+    /** The folded strips' one-line summaries: the page and the preset; the active scene. */
+    void updateFoldedStrips()
+    {
+        const auto& r = processor.getRig();
+        const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
+
+        if (pagesFolded)
+            pagesStrip.setSummary(juce::String(tabName(current)) + dot + r.getPreset().name + (r.isModified() ? " *" : ""));
+
+        if (scenesFolded)
+        {
+            const int scene = juce::jlimit(0, Preset::numScenes - 1, r.getActiveScene());
+            scenesStrip.setSummary(juce::String(scene + 1) + "  " + r.getPreset().scenes[(size_t) scene].name);
+        }
+    }
 
     // The page keys in order (the enum keeps its values: Drums came last).
     static constexpr std::array<Page, 6> tabPages { Page::rig, Page::presets, Page::drums, Page::fretMap, Page::tone3000, Page::settings };
@@ -365,6 +462,9 @@ private:
     PresetBar presetBar;
     std::array<TabKey, 6> tabs;
     FullScreenButton fullScreen;
+    FoldKey pagesFold { "page keys" }, scenesFold { "scenes" };
+    FoldedStrip pagesStrip { "Pages" }, scenesStrip { "Scenes" };
+    bool pagesFolded = false, scenesFolded = false;
     SceneBar scenes;
     RigPage rig;
     PresetsPage presets;
@@ -426,6 +526,12 @@ void PluginEditor::rebuild()
 
     content = std::make_unique<Content>(pluginProcessor, settings);
     content->onTab = [this](Page p) { showPage(p); };
+    content->onFoldsChanged = [this]
+    {
+        content->storeFolds(settings);
+        settings.save();
+        savedScale = settings.scale;
+    };
     content->getSettings().onThemeChange = [this](const juce::String& theme)
     {
         if (theme == settings.theme)

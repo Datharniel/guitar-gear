@@ -559,6 +559,10 @@ RigPage::RigPage(PluginProcessor& processorToUse)
     };
 
     addAndMakeVisible(chain);
+    addAndMakeVisible(chainFold);
+    addChildComponent(chainStrip);
+    chainFold.onClick = [this] { setChainFolded(true); };
+    chainStrip.onClick = [this] { setChainFolded(false); };
     addChildComponent(pre);
     addChildComponent(post);
     addChildComponent(amp);
@@ -579,9 +583,28 @@ void RigPage::show(ChainStrip::Section section, std::optional<PedalUnit> pedal)
         (section == ChainStrip::Section::pre ? pre : post).showPedal(*pedal);
 }
 
+void RigPage::setChainFolded(bool folded)
+{
+    if (folded == chainFolded)
+        return;
+
+    chainFolded = folded;
+    chain.setVisible(! folded);
+    chainFold.setVisible(! folded);
+    chainStrip.setVisible(folded);
+    resized();
+    refresh();
+
+    if (onChainFolded)
+        onChainFolded(folded);
+}
+
 void RigPage::refresh()
 {
     chain.refresh();
+
+    if (chainFolded)
+        chainStrip.setSummary(chain.summary());
 
     if (pre.isVisible()) pre.refresh();
     if (post.isVisible()) post.refresh();
@@ -592,8 +615,20 @@ void RigPage::refresh()
 void RigPage::resized()
 {
     auto area = getLocalBounds();
-    chain.setBounds(area.removeFromTop(84));
-    area.removeFromTop(12);
+
+    if (chainFolded)
+    {
+        chainStrip.setBounds(area.removeFromTop(FoldedStrip::height));
+        area.removeFromTop(8);
+    }
+    else
+    {
+        auto top = area.removeFromTop(84);
+        chainFold.setBounds(top.removeFromRight(FoldKey::width).withSizeKeepingCentre(FoldKey::width, 30));
+        top.removeFromRight(6);
+        chain.setBounds(top);
+        area.removeFromTop(12);
+    }
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &pre, &post, &amp, &cab })
         c->setBounds(area);

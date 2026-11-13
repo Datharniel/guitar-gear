@@ -44,6 +44,9 @@ public:
     /** Message thread: picks up layout, on/off and slot changes. */
     void refresh();
 
+    /** One line for the folded strip: the pedals that are on, the amp and cab slots ("Purr · Claw  >  Amp A  >  Cab A  >  Echo"). */
+    juce::String summary() const;
+
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;

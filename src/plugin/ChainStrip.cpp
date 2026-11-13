@@ -38,6 +38,40 @@ void ChainStrip::setSelected(Section section)
     repaint();
 }
 
+juce::String ChainStrip::summary() const
+{
+    const auto& layout = processor.getRig().getBoardLayout();
+    const auto pedalsOn = [this, &layout](PedalZone zone)
+    {
+        juce::StringArray names;
+
+        for (const auto index : layout.zone(zone))
+            if (const auto info = unitInfo(PedalUnit::fromIndex(index)); isOn(processor, info.onId))
+                names.add(info.displayName);
+
+        return names.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
+    };
+    const auto slot = [this](const char* id, const char* name, const char* onId)
+    {
+        const int index = juce::roundToInt(processor.getParameters().getRawParameterValue(id)->load());
+        return juce::String(name) + " " + juce::String::charToString((juce::juce_wchar) ('A' + juce::jlimit(0, 3, index)))
+             + (isOn(processor, onId) ? "" : " (off)");
+    };
+
+    juce::StringArray parts;
+
+    if (const auto pre = pedalsOn(PedalZone::pre); pre.isNotEmpty())
+        parts.add(pre);
+
+    parts.add(slot(params::id::ampSlot, "Amp", params::id::ampOn));
+    parts.add(slot(params::id::cabSlot, "Cab", params::id::cabOn));
+
+    if (const auto post = pedalsOn(PedalZone::post); post.isNotEmpty())
+        parts.add(post);
+
+    return parts.joinIntoString(juce::String::fromUTF8("  \xe2\x80\xba  "));
+}
+
 void ChainStrip::refresh()
 {
     // A cheap fingerprint of what the strip shows: layout, switches, slots.

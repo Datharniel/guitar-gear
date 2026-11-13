@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plugin/ChainStrip.h"
+#include "plugin/FoldBar.h"
 #include "plugin/HardwareComponents.h"
 #include "plugin/ParameterKnob.h"
 #include "plugin/PedalComponent.h"
@@ -151,12 +152,20 @@ public:
 
     std::function<void(SlotKind, int, int)> onTone3000;
 
+    /** The chain strip folded down to a thin strip (the section below gets its room); onChainFolded tells the editor. */
+    void setChainFolded(bool folded);
+    bool isChainFolded() const noexcept { return chainFolded; }
+    std::function<void(bool)> onChainFolded;
+
     void refresh();
     void show(ChainStrip::Section section, std::optional<PedalUnit> pedal = std::nullopt);
     void resized() override;
 
 private:
     ChainStrip chain;
+    FoldedStrip chainStrip { "Chain" };
+    FoldKey chainFold { "chain" };
+    bool chainFolded = false;
     PedalShelf pre, post;
     AmpSection amp;
     CabSection cab;
