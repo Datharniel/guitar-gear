@@ -464,6 +464,9 @@ void tolexBox(juce::Graphics& g, juce::Rectangle<float> body, float corner, juce
         g.fillRect(body);
     }
 
+    // Its outline on the sides and the bottom only: at the top, the front rolls over into the box's top (drawBoxTop).
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(body.withTrimmedTop(corner * 1.5f).expanded(2.0f, 2.0f).withTrimmedTop(2.0f).toNearestInt());
     g.setColour(juce::Colours::white.withAlpha(0.12f));
     g.drawRoundedRectangle(body.reduced(1.0f), corner, 1.2f);
     g.setColour(juce::Colours::black.withAlpha(0.7f));
@@ -519,58 +522,160 @@ juce::Image tolexSurface(int width, int height, juce::uint32 seed)
 
 namespace
 {
-/** The top of a box, seen a little from above: a band of tolex narrowing towards the back, lit from above. */
+/**
+    The top of a box seen from the front and a little from above: one tolex surface that carries on from
+    the front's rolled top edge and narrows a little towards the back. Draw it before the front: its front
+    part sits behind the front, so the rounded corners of the front curve over onto it.
+*/
 void drawBoxTop(juce::Graphics& g, juce::Rectangle<float> body, float depth, float inset, float corner, juce::uint32 seed)
 {
-    juce::Path top;
-    top.startNewSubPath(body.getX() + corner * 0.6f, body.getY() + 1.0f);
-    top.lineTo(body.getRight() - corner * 0.6f, body.getY() + 1.0f);
-    top.lineTo(body.getRight() - inset, body.getY() - depth);
-    top.lineTo(body.getX() + inset, body.getY() - depth);
-    top.closeSubPath();
-    juce::Graphics::ScopedSaveState state(g);
-    g.reduceClipRegion(top);
-    g.setOpacity(1.0f);
-    g.drawImage(tolexSurface((int) body.getWidth(), (int) depth + 2, seed), body.withY(body.getY() - depth).withHeight(depth + 1.0f));
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.2f), 0.0f, body.getY() - depth, juce::Colours::white.withAlpha(0.05f), 0.0f, body.getY(), false));
-    g.fillPath(top);
-    g.setColour(juce::Colours::white.withAlpha(0.22f)); // the back edge catches the light
-    g.fillRect(body.getX(), body.getY() - depth, body.getWidth(), 1.0f);
+    const float back = body.getY() - depth, hidden = body.getY() + corner * 2.5f;
+    juce::Path outline;
+    outline.startNewSubPath(body.getX(), hidden);
+    outline.lineTo(body.getX(), body.getY());
+    outline.lineTo(body.getX() + inset, back);
+    outline.lineTo(body.getRight() - inset, back);
+    outline.lineTo(body.getRight(), body.getY());
+    outline.lineTo(body.getRight(), hidden);
+    outline.closeSubPath();
+    const auto top = outline.createPathWithRoundedCorners(corner * 0.9f);
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(top);
+        const auto area = juce::Rectangle<float>(body.getX(), back, body.getWidth(), hidden - back);
+        const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        g.setOpacity(1.0f);
+        g.drawImage(tolexSurface((int) std::ceil(area.getWidth() * scale), (int) std::ceil(area.getHeight() * scale), seed), area,
+                    juce::RectanglePlacement::stretchToFit);
+
+        // It faces the lamp: lighter than the front, a little more on the left, and darker as it rolls away at the back.
+        juce::ColourGradient light(juce::Colours::white.withAlpha(0.16f), area.getX(), 0.0f, juce::Colours::white.withAlpha(0.07f), area.getRight(), 0.0f, false);
+        g.setGradientFill(light);
+        g.fillRect(area);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.35f), 0.0f, back, juce::Colours::transparentBlack, 0.0f, back + depth * 0.35f, false));
+        g.fillRect(area);
+
+        // The rolled front edge catches the light where the top turns down into the front.
+        juce::ColourGradient roll(juce::Colours::transparentWhite, 0.0f, body.getY() - corner * 1.1f, juce::Colours::white.withAlpha(0.2f), 0.0f, body.getY() + 1.0f, false);
+        g.setGradientFill(roll);
+        g.fillRect(area.withTop(body.getY() - corner * 1.1f));
+
+        // The rolled back edge: a thin line of light, then the dark where it falls away.
+        g.setColour(juce::Colours::white.withAlpha(0.2f));
+        g.fillRect(body.getX() + inset + corner, back + 1.0f, body.getWidth() - (inset + corner) * 2.0f, 1.0f);
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.strokePath(top, juce::PathStrokeType(1.0f));
 }
 
-/** A strap handle lying on a box's top: leather between two chrome end caps, with its shadow. */
-void drawStrapHandle(juce::Graphics& g, juce::Point<float> centre, float width, float height)
+/**
+    A strap handle on a box's top, seen from the front and a little from above: a leather strap lying
+    across the top, rising a little in the middle, held at each end by a chrome bracket screwed to the
+    tolex. `centre` is the middle of the top's visible depth, `depth` that depth.
+*/
+void drawStrapHandle(juce::Graphics& g, juce::Point<float> centre, float width, float depth)
 {
-    const auto strap = juce::Rectangle<float>(width, height).withCentre(centre);
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.fillRoundedRectangle(strap.translated(height * 0.25f, height * 0.5f), height * 0.5f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff40343a), strap.getX(), strap.getY(), juce::Colour(0xff0d0a0c), strap.getX(), strap.getBottom(), false));
-    g.fillRoundedRectangle(strap, height * 0.5f);
-    g.setColour(juce::Colours::white.withAlpha(0.16f));
-    g.drawLine(strap.getX() + height, strap.getY() + 1.2f, strap.getRight() - height, strap.getY() + 1.2f, 1.0f);
+    const float strapFace = depth * 0.3f;               // the strap's upper face, foreshortened
+    const float thick = std::max(1.5f, depth * 0.1f);   // its front edge
+    const float rise = depth * 0.28f;                   // how far its middle stands up
+    const float capW = width * 0.12f, capH = depth * 0.46f;
+    const float x0 = centre.x - width * 0.5f + capW * 0.5f, x1 = centre.x + width * 0.5f - capW * 0.5f;
 
-    // Pink stitching along it.
-    const auto stitch = strap.reduced(height * 1.5f, height * 0.26f);
-    const float dashes[] { 3.0f, 2.5f };
-    juce::Path stitchPath, dashed;
-    stitchPath.addRoundedRectangle(stitch, stitch.getHeight() * 0.45f);
-    juce::PathStrokeType(0.9f).createDashedStroke(dashed, stitchPath, dashes, 2);
-    g.setColour(pink.withAlpha(0.55f));
-    g.fillPath(dashed);
-
-    for (const float x : { strap.getX(), strap.getRight() })
+    // An edge of the strap: a curve from one bracket to the other, `offset` below the centre line, rising by `lift` in the middle.
+    const auto edge = [&](juce::Path& p, float offset, float lift, bool reverse, bool start)
     {
-        const auto cap = juce::Rectangle<float>(height * 1.5f, height * 1.25f).withCentre({ x, centre.y });
-        g.setColour(juce::Colours::black.withAlpha(0.5f));
-        g.fillRoundedRectangle(cap.translated(height * 0.15f, height * 0.3f), cap.getHeight() * 0.3f);
-        juce::ColourGradient chrome(juce::Colour(0xfff6f6fa), cap.getX(), cap.getY(), juce::Colour(0xff3c3c44), cap.getX(), cap.getBottom(), false);
-        chrome.addColour(0.45, juce::Colour(0xffa8a8b0));
-        chrome.addColour(0.55, juce::Colour(0xff6a6a72));
+        const juce::Point<float> a { reverse ? x1 : x0, centre.y + offset }, b { reverse ? x0 : x1, centre.y + offset };
+        if (start)
+            p.startNewSubPath(a);
+        else
+            p.lineTo(a);
+        p.quadraticTo({ centre.x, centre.y + offset - lift * 2.0f }, b);
+    };
+
+    const auto band = [&](float upper, float lower, float liftUpper, float liftLower)
+    {
+        juce::Path p;
+        edge(p, upper, liftUpper, false, true);
+        edge(p, lower, liftLower, true, false);
+        p.closeSubPath();
+        return p;
+    };
+
+    // Its shadow on the tolex: under the ends it touches, falling forward and to the right under the raised middle.
+    {
+        const auto shadow = band(-strapFace * 0.4f + thick, strapFace * 0.5f + thick * 2.0f, rise * 0.1f, -rise * 0.15f);
+        g.setColour(juce::Colours::black.withAlpha(0.3f));
+        g.fillPath(shadow, juce::AffineTransform::translation(thick * 1.2f, 0.0f));
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillPath(shadow, juce::AffineTransform::translation(thick * 0.6f, -thick * 0.5f));
+    }
+
+    // The strap: its front edge (the leather's thickness), then its upper face, lit from above.
+    const auto face = band(-strapFace * 0.5f, strapFace * 0.5f, rise, rise);
+    g.setColour(juce::Colour(0xff070506));
+    g.fillPath(band(strapFace * 0.2f, strapFace * 0.5f + thick, rise, rise));
+    juce::ColourGradient leather(juce::Colour(0xff4a3c43), centre.x, centre.y - strapFace * 0.5f - rise, juce::Colour(0xff1a1418), centre.x, centre.y + strapFace * 0.5f - rise, false);
+    g.setGradientFill(leather);
+    g.fillPath(face);
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(face);
+
+        // Light along the strap where it bows up towards the lamp.
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.22f), centre.x - width * 0.12f, centre.y - rise, juce::Colours::transparentWhite,
+                                               centre.x + width * 0.4f, centre.y, true));
+        g.fillPath(face);
+    }
+
+    // Pink stitching down the middle of the strap.
+    {
+        juce::Path line, dashed;
+        edge(line, 0.0f, rise, false, true);
+        const float dashes[] { 3.0f, 2.5f };
+        juce::PathStrokeType(std::max(0.8f, strapFace * 0.12f)).createDashedStroke(dashed, line, dashes, 2);
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(face);
+        g.excludeClipRegion(juce::Rectangle<float>(x0 - capW, centre.y - depth, capW * 1.6f, depth * 2.0f).toNearestInt());
+        g.excludeClipRegion(juce::Rectangle<float>(x1 - capW * 0.6f, centre.y - depth, capW * 1.6f, depth * 2.0f).toNearestInt());
+        g.setColour(pink.withAlpha(0.6f));
+        g.fillPath(dashed);
+    }
+
+    // The brackets: chrome plates lying on the top, the strap's ends tucked under them, a screw at the outer end.
+    for (const float x : { x0, x1 })
+    {
+        const auto plate = juce::Rectangle<float>(capW, capH).withCentre({ x, centre.y });
+        const float rounding = capH * 0.45f;
+        const float edgeH = std::max(1.5f, capH * 0.28f);
+
+        g.setColour(juce::Colours::black.withAlpha(0.55f));
+        g.fillRoundedRectangle(plate.translated(thick * 0.8f, edgeH * 0.6f).expanded(1.0f), rounding);
+        g.setColour(juce::Colour(0xff2c2c32)); // the plate's front edge
+        g.fillRoundedRectangle(plate.translated(0.0f, edgeH), rounding);
+
+        juce::ColourGradient chrome(juce::Colour(0xfff4f4f8), plate.getX(), plate.getY(), juce::Colour(0xff55555d), plate.getRight(), plate.getBottom(), false);
+        chrome.addColour(0.4, juce::Colour(0xffb4b4bc));
+        chrome.addColour(0.55, juce::Colour(0xff76767e));
+        chrome.addColour(0.7, juce::Colour(0xffc8c8d0));
         g.setGradientFill(chrome);
-        g.fillRoundedRectangle(cap, cap.getHeight() * 0.3f);
-        g.setColour(juce::Colours::white.withAlpha(0.6f));
-        g.fillRect(cap.getX() + cap.getHeight() * 0.3f, cap.getY() + 1.0f, cap.getWidth() - cap.getHeight() * 0.6f, 1.0f);
-        screw(g, cap.getCentre(), cap.getHeight() * 0.16f, 0.9f);
+        g.fillRoundedRectangle(plate, rounding);
+
+        // The raised loop the strap goes through.
+        const bool left = x < centre.x;
+        const auto loop = plate.withWidth(capW * 0.42f).withX(left ? plate.getRight() - capW * 0.5f : plate.getX() + capW * 0.08f).reduced(0.0f, capH * 0.08f);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white, loop.getX(), loop.getY(), juce::Colour(0xff4a4a52), loop.getX(), loop.getBottom(), false));
+        g.fillRoundedRectangle(loop, loop.getHeight() * 0.4f);
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        g.drawRoundedRectangle(loop, loop.getHeight() * 0.4f, 0.8f);
+
+        g.setColour(juce::Colours::white.withAlpha(0.7f));
+        g.fillRect(plate.getX() + rounding, plate.getY() + 0.8f, plate.getWidth() - rounding * 2.0f, 0.9f);
+        g.setColour(juce::Colours::black.withAlpha(0.5f));
+        g.drawRoundedRectangle(plate, rounding, 0.8f);
+
+        screw(g, { left ? plate.getX() + capW * 0.28f : plate.getRight() - capW * 0.28f, plate.getCentreY() }, capH * 0.2f, left ? 0.5f : 2.1f);
     }
 }
 
@@ -917,8 +1022,8 @@ void drawAmpHead(juce::Graphics& g, juce::Rectangle<float> bounds, const AmpHead
         drawFoot(g, juce::Rectangle<float>(unit * 0.1f, unit * 0.035f).withCentre({ body.getX() + body.getWidth() * x, body.getBottom() + unit * 0.012f }));
 
     const float topDepth = unit * (combo ? 0.04f : 0.045f);
-    drawBoxTop(g, body, topDepth, unit * 0.035f, corner, 33);
-    drawStrapHandle(g, { body.getCentreX(), body.getY() - topDepth * 0.55f }, unit * (combo ? 0.3f : 0.34f), topDepth * 0.5f);
+    drawBoxTop(g, body, topDepth, topDepth * 0.45f, corner, 33);
+    drawStrapHandle(g, { body.getCentreX(), body.getY() - topDepth * 0.5f }, unit * (combo ? 0.3f : 0.34f), topDepth);
     drawBoxFront(g, body, corner, 9);
 
     // Pink piping around the front.
@@ -1126,8 +1231,8 @@ void drawSpeakerCab(juce::Graphics& g, juce::Rectangle<float> bounds, const CabL
     }
 
     castShadow(g, body.withTrimmedTop(-topDepth), corner, { unit * 0.02f, unit * 0.035f }, unit * 0.04f);
-    drawBoxTop(g, body, topDepth, unit * 0.04f, corner, 33);
-    drawStrapHandle(g, { body.getCentreX(), body.getY() - topDepth * 0.55f }, unit * 0.3f, topDepth * 0.45f);
+    drawBoxTop(g, body, topDepth, topDepth * 0.45f, corner, 33);
+    drawStrapHandle(g, { body.getCentreX(), body.getY() - topDepth * 0.5f }, unit * 0.3f, topDepth);
     drawBoxFront(g, body, corner, 21);
 
     // The baffle, set back in the frame behind its cloth (a 4x12's upper half leans back).

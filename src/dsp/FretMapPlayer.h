@@ -1,5 +1,9 @@
 #pragma once
 
+#include "dsp/Biquad.h"
+#include "dsp/pedals/PedalDsp.h"
+#include "dsp/pedals/ReverbBlocks.h"
+
 #include <juce_core/juce_core.h>
 
 #include <array>
@@ -14,9 +18,13 @@ namespace dsg
     The FretMap page's sound (milestone 13): plucked strings for the chords, scales and notes it shows,
     and the practice walk, one note of a scale per beat of the plugin's metronome or drums.
 
-    - The voice: Karplus-Strong (a noise burst circulating in a delay line one period long, softened a
-      little on every pass), tuned exactly with a fractional all-pass, plucked near the bridge, with
-      lower strings ringing longer. Plucking a string again stops the note it was playing.
+    - The voice: Karplus-Strong (a pluck circulating in a delay line one period long, softened a little
+      on every pass), tuned exactly with a fractional all-pass. The pluck is the string's shape when
+      picked near the bridge plus a little noise for the pick, brighter for harder notes; high notes
+      lose their highs more slowly on each pass (as real strings do), lower strings ring longer.
+      Plucking a string again stops the note it was playing.
+    - The guitar round it: each note placed in the stereo image by its pitch (low strings to the left),
+      a body (its air and top resonances, a softer top end) and a small room.
     - Notes can start later (a strum, a scale run): they wait in a fixed list, sample-exact.
     - The practice walk: a list of notes; on each beat (or 2, 3 or 4 times per beat, spread evenly over
       the beat) it moves to the next note, lights it (getWalkPosition) and plays it if asked.
@@ -59,7 +67,26 @@ public:
         }
 
         scheduledCount = 0;
-        dcIn = dcOut = smooth = 0.0f;
+
+        for (auto& side : sides)
+        {
+            side.dcIn = side.dcOut = side.smooth = 0.0f;
+            side.body[0].setCoefficients(Biquad::peak(sampleRate, 105.0, 1.8, 4.5));  // the air in the body
+            side.body[1].setCoefficients(Biquad::peak(sampleRate, 215.0, 2.2, 3.0));  // the top
+            side.body[2].setCoefficients(Biquad::peak(sampleRate, 650.0, 1.0, -2.5)); // less box
+            side.body[3].setCoefficients(Biquad::highShelf(sampleRate, 6000.0, 0.7, -3.0));
+
+            for (auto& b : side.body)
+                b.reset();
+        }
+
+        room.prepare(sampleRate, { { 641, 727, 811, 887, 967, 1049, 1151, 1229 }, { 109, 163, 229, 311 }, 0.62f,
+                                   { 5.1f, 8.3f, 12.7f, 16.1f, 20.9f, 26.3f } });
+        room.setDecay(roomSeconds, 0.4);
+        roomHighPass.setCutoff(sampleRate, 220.0);
+        roomHighPass.reset();
+        roomTailSamples = (int) (3.0 * roomSeconds * sampleRate);
+        roomIdleSamples = roomTailSamples;
         walkPosition.store(-1, std::memory_order_relaxed);
         subStepsLeft = 0;
     }
@@ -162,6 +189,8 @@ private:
         int length = 0, index = 0;
         float apCoefficient = 0.0f, apState = 0.0f, previous = 0.0f;
         float loopGain = 0.99f, amplitude = 0.0f;
+        float stretch = 0.5f;                 // the loop filter: how much of the previous sample (0.5: the plain average)
+        float panLeft = 1.0f, panRight = 1.0f;
         float release = 1.0f, releaseStep = 0.0f;
         bool active = false, releasing = false;
         int string = -1;
@@ -239,21 +268,31 @@ private:
         auto& v = *voice;
         const double frequency = 440.0 * std::pow(2.0, (juce::jlimit(12, 108, midi) - 69) / 12.0);
         const double period = sampleRate / frequency;
+        const double w = juce::MathConstants<double>::twoPi / period;
 
-        // Loop delay = whole samples + 0.5 (the two-point average) + the all-pass's fraction (kept in 0.1..1.1).
-        const int whole = juce::jlimit(2, (int) v.line.size() - 1, (int) std::floor(period - 0.6));
-        const double fraction = period - 0.5 - (double) whole;
+        // The loop filter: y = (1 - S) x + S x[-1]. S = 0.5 (the plain average) up to A2, less above, so
+        // high notes keep their highs longer (Jaffe and Smith's decay stretching).
+        const double stretch = juce::jlimit(0.22, 0.5, 0.5 - 0.09 * std::log2(std::max(1.0, frequency / 110.0)));
+        v.stretch = (float) stretch;
+        const double filterDelay = std::atan2(stretch * std::sin(w), 1.0 - stretch + stretch * std::cos(w)) / w;
+        const double filterGain = std::sqrt((1.0 - stretch) * (1.0 - stretch) + stretch * stretch + 2.0 * stretch * (1.0 - stretch) * std::cos(w));
+
+        // Loop delay = whole samples + the filter's delay + the all-pass's fraction (kept in 0.1..1.1).
+        const int whole = juce::jlimit(2, (int) v.line.size() - 1, (int) std::floor(period - filterDelay - 0.1));
+        const double fraction = period - filterDelay - (double) whole;
         v.apCoefficient = (float) ((1.0 - fraction) / (1.0 + fraction));
         v.length = whole;
         v.index = 0;
         v.apState = v.previous = 0.0f;
 
-        // Low strings ring longer: about 3.5 s at E2, 1.6 s two octaves up.
+        // Low strings ring longer: about 3.5 s at E2, 1.6 s two octaves up (the filter's own loss counted).
         const double ringSeconds = juce::jlimit(0.7, 5.0, 3.5 * std::pow(82.4 / frequency, 0.45));
-        v.loopGain = (float) std::pow(10.0, -3.0 / (ringSeconds * frequency));
+        v.loopGain = (float) (std::pow(10.0, -3.0 / (ringSeconds * frequency)) / std::max(0.5, filterGain));
 
-        // The pluck: noise, softer for quiet notes, then a comb for picking a seventh of the way from the bridge.
-        const float softness = juce::jlimit(0.15f, 0.75f, 0.75f - 0.5f * velocity);
+        // The pluck. The string's shape where the pick pulls it (a triangle peaking a seventh of the way
+        // from the bridge) and the pick's scrape (noise, with the same seventh missing), brighter for harder notes.
+        const float softness = juce::jlimit(0.1f, 0.8f, 0.8f - 0.6f * velocity);
+        const int pick = std::max(1, whole / 7);
         float state = 0.0f, mean = 0.0f;
 
         for (int i = 0; i < whole; ++i)
@@ -264,20 +303,59 @@ private:
         }
 
         mean /= (float) whole;
-        const int pick = std::max(1, whole / 7);
-        float peak = 1.0e-6f;
 
         for (int i = whole - 1; i >= 0; --i)
         {
             const float behind = i >= pick ? v.line[(size_t) (i - pick)] - mean : 0.0f;
             v.line[(size_t) i] = (v.line[(size_t) i] - mean) - behind;
+        }
+
+        float peak = 1.0e-6f;
+
+        for (int i = 0; i < whole; ++i)
+            peak = std::max(peak, std::abs(v.line[(size_t) i]));
+
+        float shapeMean = 0.0f;
+
+        for (int i = 0; i < whole; ++i)
+        {
+            const float shape = i < pick ? (float) i / (float) pick : (float) (whole - i) / (float) (whole - pick);
+            v.line[(size_t) i] = 0.55f * v.line[(size_t) i] / peak + 0.45f * shape;
+            shapeMean += v.line[(size_t) i];
+        }
+
+        shapeMean /= (float) whole;
+        peak = 1.0e-6f;
+
+        for (int i = 0; i < whole; ++i)
+        {
+            v.line[(size_t) i] -= shapeMean;
             peak = std::max(peak, std::abs(v.line[(size_t) i]));
         }
 
         for (int i = 0; i < whole; ++i)
             v.line[(size_t) i] /= peak;
 
-        v.amplitude = 0.28f * juce::jlimit(0.05f, 1.0f, velocity) * (midi < 40 ? 1.4f : 1.0f);
+        // Soft notes lose a little more of the pick's edge: a gentle smoothing pass or two.
+        for (int pass = 0; pass < (int) (softness * 4.0f); ++pass)
+        {
+            float last = v.line[(size_t) (whole - 1)];
+
+            for (int i = 0; i < whole; ++i)
+            {
+                const float x = v.line[(size_t) i];
+                v.line[(size_t) i] = 0.5f * (x + last);
+                last = x;
+            }
+        }
+
+        // Where it sits: low notes a little to the left, high ones to the right (equal power, 0 dB in the middle).
+        const float pan = juce::jlimit(-1.0f, 1.0f, (float) (midi - 57) / 24.0f) * 0.4f;
+        const float angle = juce::MathConstants<float>::pi * 0.25f * (1.0f + pan);
+        v.panLeft = std::cos(angle) * juce::MathConstants<float>::sqrt2;
+        v.panRight = std::sin(angle) * juce::MathConstants<float>::sqrt2;
+
+        v.amplitude = 0.17f * juce::jlimit(0.05f, 1.0f, velocity) * (midi < 40 ? 1.4f : 1.0f);
         v.release = 1.0f;
         v.releaseStep = (float) (1.0 / (0.02 * sampleRate));
         v.releasing = false;
@@ -291,12 +369,21 @@ private:
         if (numSamples <= 0)
             return;
 
+        bool anyActive = false;
+
+        for (const auto& v : voices)
+            anyActive = anyActive || v.active;
+
+        if (! anyActive && roomIdleSamples >= roomTailSamples)
+            return; // silent: nothing to add
+
         const float dcCoefficient = (float) std::exp(-juce::MathConstants<double>::twoPi * 20.0 / sampleRate);
-        const float smoothCoefficient = (float) std::exp(-juce::MathConstants<double>::twoPi * 6000.0 / sampleRate);
+        const float smoothCoefficient = (float) std::exp(-juce::MathConstants<double>::twoPi * 9000.0 / sampleRate);
 
         for (int i = 0; i < numSamples; ++i)
         {
-            float mix = 0.0f;
+            float mixLeft = 0.0f, mixRight = 0.0f;
+            int active = 0;
 
             for (auto& v : voices)
             {
@@ -305,11 +392,11 @@ private:
 
                 const float out = v.line[(size_t) v.index];
 
-                // Average with the previous sample (the string's loss of highs), lose a little, then the all-pass fraction.
-                const float averaged = 0.5f * (out + v.previous) * v.loopGain;
+                // The loop filter (the string's loss of highs), a little loss, then the all-pass fraction.
+                const float filtered = ((1.0f - v.stretch) * out + v.stretch * v.previous) * v.loopGain;
                 v.previous = out;
-                const float allpassed = v.apCoefficient * averaged + v.apState;
-                v.apState = averaged - v.apCoefficient * allpassed;
+                const float allpassed = v.apCoefficient * filtered + v.apState;
+                v.apState = filtered - v.apCoefficient * allpassed;
                 v.line[(size_t) v.index] = allpassed;
                 v.index = v.index + 1 >= v.length ? 0 : v.index + 1;
 
@@ -324,7 +411,10 @@ private:
                     }
                 }
 
-                mix += out * v.amplitude * v.release;
+                const float x = out * v.amplitude * v.release;
+                mixLeft += x * v.panLeft;
+                mixRight += x * v.panRight;
+                ++active;
                 ++v.age;
 
                 // Rung out: free the voice.
@@ -340,25 +430,63 @@ private:
                 }
             }
 
-            // A DC blocker and a gentle top cut, then the level.
-            const float blocked = mix - dcIn + dcCoefficient * dcOut;
-            dcIn = mix;
-            dcOut = blocked;
-            smooth = blocked + smoothCoefficient * (smooth - blocked);
-            const float sample = smooth * gain;
+            // The body on each side: a DC blocker, its resonances and a gentle top cut.
+            const auto body = [&](Side& side, float x)
+            {
+                const float blocked = x - side.dcIn + dcCoefficient * side.dcOut;
+                side.dcIn = x;
+                side.dcOut = blocked;
+                float y = blocked;
 
-            left[i] += sample;
+                for (auto& b : side.body)
+                    y = b.processSample(y);
+
+                side.smooth = y + smoothCoefficient * (side.smooth - y);
+                return side.smooth;
+            };
+
+            float outLeft = body(sides[0], mixLeft), outRight = body(sides[1], mixRight);
+
+            // A small room round it, until its tail has died away once the last note stopped.
+            roomIdleSamples = active > 0 ? 0 : std::min(roomIdleSamples + 1, roomTailSamples);
+
+            if (roomIdleSamples < roomTailSamples)
+            {
+                float roomLeft = 0.0f, roomRight = 0.0f;
+                room.process(roomHighPass.highPass(0.5f * (outLeft + outRight)), roomLeft, roomRight);
+                outLeft += roomLevel * roomLeft;
+                outRight += roomLevel * roomRight;
+            }
 
             if (right != nullptr)
-                right[i] += sample;
+            {
+                left[i] += outLeft * gain;
+                right[i] += outRight * gain;
+            }
+            else
+            {
+                left[i] += 0.5f * (outLeft + outRight) * gain;
+            }
         }
     }
+
+    struct Side
+    {
+        std::array<Biquad, 4> body;
+        float dcIn = 0.0f, dcOut = 0.0f, smooth = 0.0f;
+    };
+
+    static constexpr double roomSeconds = 0.9;
+    static constexpr float roomLevel = 0.22f;
 
     double sampleRate = 48000.0;
     std::array<Voice, numVoices> voices;
     std::array<Scheduled, maxScheduled> scheduled {};
     int scheduledCount = 0;
-    float dcIn = 0.0f, dcOut = 0.0f, smooth = 0.0f;
+    std::array<Side, 2> sides;
+    pedal::FeedbackDelayNetwork room;
+    pedal::OnePole roomHighPass;
+    int roomTailSamples = 0, roomIdleSamples = 0;
     std::uint32_t random = 0x9e3779b9u;
 
     Walk walk;

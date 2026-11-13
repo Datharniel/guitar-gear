@@ -13,7 +13,6 @@
 #include "plugin/Tone3000Page.h"
 #include "plugin/TunerViews.h"
 #include "ui/Fonts.h"
-#include "ui/FretMapArt.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
@@ -47,16 +46,11 @@ public:
         look.rim = active ? pink.withAlpha(0.9f) : juce::Colour();
         const auto r = ui::drawKeycap(g, getLocalBounds().toFloat().reduced(1.0f, 0.5f), look);
 
-        // FretMap's key carries its symbol (a slice of neck whose dot lights) instead of the jewel.
-        const bool symbol = getButtonText() == "FretMap";
-
-        if (symbol)
-            ui::drawFretMapSymbol(g, { r.getX() + 7.0f, r.getCentreY() - 7.0f, 20.0f, 14.0f }, active);
-        else
-            ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
+        // Every key alike: a jewel lit on the page shown, then its name.
+        ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active, pink);
 
         g.setFont(ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold, 0.04f));
-        const auto text = r.withTrimmedLeft(symbol ? 28.0f : 22.0f);
+        const auto text = r.withTrimmedLeft(22.0f);
         g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.0f));
         g.drawText(getButtonText(), text.translated(0.0f, 1.0f), juce::Justification::centred);
         g.setColour(active ? (dark ? juce::Colours::white : theme.accentText) : theme.text.withAlpha(0.8f));
