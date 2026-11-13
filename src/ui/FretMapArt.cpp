@@ -16,7 +16,7 @@ bool isInlay(int fret) { return fret == 3 || fret == 5 || fret == 7 || fret == 9
 bool isDoubleInlay(int fret) { return fret == 12 || fret == 24; }
 
 /** A string's thickness on screen from its open note (a plain high E is thinnest), and whether it is wound. */
-float gaugeOf(int midi) { return juce::jlimit(0.9f, 4.4f, 0.9f + (float) (64 - midi) * 0.072f); }
+float gaugeOf(int midi) { return juce::jlimit(1.0f, 4.6f, 1.0f + (float) (64 - midi) * 0.085f); }
 bool isWound(int midi) { return midi <= 51; }
 
 /** Pearl: a white disc with a soft pink and blue shimmer, set flush in the wood. */

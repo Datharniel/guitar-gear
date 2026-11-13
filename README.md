@@ -136,6 +136,21 @@ Your presets on the left. MIDI on the right: the settings, the learned mappings 
   2. Unzip it into `DrumKits` in the support folder (kit menu > *Show the drum kits folder*), so the kit has its own folder there (for example `DrumKits/CrocellKit/`).
   3. Choose it in the kit menu.
 
+### FretMap page
+
+**FretMap**, a fretboard study tool (the FretMap web app, rebuilt inside the plugin). The key with the small slice of neck, after *Drums*. The whole neck is always on screen; every note is a light on it, coloured by its job: **pink** the root, **amber** the 3rd, **violet** the 5th, **blue** the 7th, **silver** the rest. Hover a note to see its name, interval, string and fret; click it to hear it.
+
+- **Mode keys:** *Chords*, *Scales*, *Arpeggios*, *Name a chord*, *Practice*, *Tuner*.
+- **Tuning screen:** click it for the instrument (6-, 7-, 8- and 9-string guitar, 4-, 5- and 6-string bass) and the tuning (standard, drop and open tunings, then yours); scroll over it for the next tuning. **Edit** opens the tuning editor: each string a semitone up or down (click its note to hear it), add or remove a low or high string, **Save as** to keep it (`FretMap.json` in the support folder, shared by every instance), **Delete** a saved one. **Lefty** mirrors the neck.
+- **Root** keys, and the **chord or scale screen**: click it for the list by family, scroll over it or use the arrows to step. **Labels:** note names or intervals. **Spelling:** flats or sharps. **Neck:** 12 to 27 frets.
+- **Chords:** every playable shape of the chord in this tuning, as small charts under the neck, with fingers and barres. Click a chart to see it on the neck and hear it strummed; **Strum** plays it again. **Fingers** puts finger numbers on the neck, **All notes** shows (faded) every other place the chord's notes live, **Inversions** adds shapes with another note in the bass, **5-fret stretch** allows wider shapes. The panel says how the chord is built and which scales fit over it (click one).
+- **Scales** (17, from the pentatonics and the modes to harmonic minor, Phrygian dominant, double harmonic and Hungarian minor) and **Arpeggios:** under the neck, *Whole neck*, *Part* (a fret range), *One string*, *CAGED* (five boxes; needs standard intervals) or *3 per string* (scales of 6 notes or more); the arrows and the screen beside them pick the box, the string or the range. **Play** runs up and back down what is shown. The panels show the steps and intervals, the chords of the key (triads or 7th chords; click one to see its shapes), and what fits what.
+- **Name a chord:** click the neck to put one note on each string (beside the nut: an open string; click again to take it off). The screen names the chord, inversions included; the panel lists the other possible names.
+- **Practice:** the scale lights up one note per beat of the plugin's own **Click** or **Drums** (the keys in the panel are the same as in the header, and the tempo is the header's), 1, 2, 3 or 4 notes per beat; **Play notes** plays them too, **Restart** goes back to the first note. Pick a CAGED or 3-per-string box to practise one position. The **speed trainer** raises the tempo by a step every few bars up to a top speed (not while the tempo follows REAPER).
+- **Tuner:** the plugin's tuner (the guitar's input), following the strings of the chosen tuning, drop tunings included. *Auto* follows the nearest string; click a string's key (or its note on the neck) to lock the tuner to it and hear it.
+- **Level** (bottom right of the neck): the volume of the notes FretMap plays. They are added to the output like the metronome and the drums, before the limiter.
+- Everything on the page is saved with the REAPER project and the app, and new instances start where you last left it.
+
 ### TONE3000 page
 
 Browse, sign in and download. See [TONE3000](#tone3000).
@@ -341,7 +356,7 @@ Everything you made or downloaded lives in one folder, the **support folder**:
 - macOS: `~/Library/Application Support/DsGuitarGear` (in Finder: Go > Go to Folder..., then paste that path);
 - Windows: `%APPDATA%\DsGuitarGear`.
 
-It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DsGuitarGear.settings`), your drum patterns (`DrumPatterns.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
+It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size and theme (`Interface.json`), the app's audio settings (`DsGuitarGear.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
 
 1. Close the app and REAPER on the old computer.
 2. Copy the whole `DsGuitarGear` folder to an external drive (or let Apple's Migration Assistant move it with everything else).
