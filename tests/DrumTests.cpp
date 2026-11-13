@@ -709,3 +709,57 @@ TEST_CASE("The downloadable kits are the two checked DrumGizmo kits, with sizes 
         CHECK(kit.unpackedBytes > kit.downloadBytes);
     }
 }
+
+// Network: the real server, a few MB of the smaller kit, stopped and resumed. Hidden (run by hand:
+// build/dsg_tests "[.network]"), so the normal check never downloads anything.
+TEST_CASE("A real kit download stops and resumes where it stopped", "[.network]")
+{
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("dsg-kit-network-" + juce::String(juce::Random::getSystemRandom().nextInt64()));
+    const auto kits = root.getChildFile("DrumKits");
+    kits.createDirectory();
+    const auto kit = dsg::downloadableDrumKits().back(); // MuldjordKit 3, the smaller one
+    dsg::DrumKitDownloader downloader;
+
+    const auto fetchSome = [&](juce::int64 atLeast)
+    {
+        REQUIRE(downloader.start(kit, kits));
+
+        for (int i = 0; i < 600 && downloader.getStatus().done < atLeast && downloader.getStatus().busy(); ++i)
+            juce::Thread::sleep(50);
+
+        downloader.cancel();
+
+        for (int i = 0; i < 200 && downloader.getStatus().busy(); ++i)
+            juce::Thread::sleep(50);
+
+        return downloader.getStatus();
+    };
+
+    const auto first = fetchSome(3 << 20);
+    INFO(first.error);
+    CHECK(first.state == dsg::DrumKitDownloader::Status::State::cancelled);
+    const auto partial = kits.getChildFile(".downloading").getChildFile(juce::String(kit.folderName) + ".zip");
+    const auto kept = partial.getSize();
+    CHECK(kept >= (3 << 20));
+
+    // The second start goes on from the partial file: its first progress is already past what was kept
+    // (a fresh start would count from zero).
+    REQUIRE(downloader.start(kit, kits));
+    juce::int64 firstSeen = 0;
+
+    for (int i = 0; i < 600 && firstSeen == 0 && downloader.getStatus().busy(); ++i)
+    {
+        firstSeen = downloader.getStatus().done;
+        juce::Thread::sleep(5);
+    }
+
+    downloader.cancel();
+
+    for (int i = 0; i < 200 && downloader.getStatus().busy(); ++i)
+        juce::Thread::sleep(50);
+
+    CHECK(firstSeen > kept);
+    CHECK(partial.getSize() > kept);
+
+    root.deleteRecursively();
+}

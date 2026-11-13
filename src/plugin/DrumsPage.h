@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/drums/DrumPattern.h"
+#include "engine/DrumKitDownloader.h"
 #include "plugin/HeaderBar.h"
 #include "plugin/ParameterKnob.h"
 #include "ui/LookAndFeel.h"
@@ -78,6 +79,9 @@ private:
     float bodyScale = 0.0f;
     int shownPart = DrumPattern::groove;
     int lastVersion = -1, lastStatus = -1;
+    int lastDownloadsFinished = -1;                 // the downloader's finished count last seen
+    DrumKitDownloader::Status::State lastDownloadState {};
+    juce::String shownDownloadFailure;              // a failure already seen (cleared by the next download)
     juce::String message;
     juce::uint32 messageUntil = 0;
 

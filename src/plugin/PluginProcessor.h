@@ -4,6 +4,7 @@
 #include "dsp/OutputGuard.h"
 #include "dsp/Metronome.h"
 #include "dsp/drums/DrumMachine.h"
+#include "engine/DrumKitDownloader.h"
 #include "engine/DrumKitLibrary.h"
 #include "engine/DrumLibrary.h"
 #include "engine/Engine.h"
@@ -143,6 +144,9 @@ public:
     /** Any thread: how far a kit being read is (0..1), or -1. */
     float getDrumKitProgress() const noexcept { return drumKitLibrary->getProgress(); }
 
+    /** Downloads recorded kits from their official page (process-wide: goes on when the editor closes). */
+    DrumKitDownloader& getDrumKitDownloader() noexcept { return *drumKitDownloader; }
+
     /** Any thread: what the drum machine plays (step -1 when stopped), for the playhead and the lights. */
     const DrumMachine& getDrumMachine() const noexcept { return drumMachine; }
 
@@ -249,6 +253,7 @@ private:
 
     // Recorded kits: the message thread keeps every kit it sent alive until the audio thread hands it back.
     juce::SharedResourcePointer<DrumKitLibrary> drumKitLibrary;
+    juce::SharedResourcePointer<DrumKitDownloader> drumKitDownloader;
     std::shared_ptr<DrumKitLibrary::Ticket> drumKitTicket; // the load in progress, checked by updateFromEngine()
     DrumKitStatus drumKitStatus;
     std::vector<std::shared_ptr<const SampledDrumKit>> heldDrumKits;
