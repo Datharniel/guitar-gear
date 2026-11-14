@@ -151,16 +151,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     // Pedals: an on/off switch and the controls of each, in catalog order. Pedals added later go at the
     // end of the list (after the tuner), so the hosts' parameter order of older projects never shifts.
+    // A pedal's own controls; those added to it after its release come at the very end (addLaterControls).
     const auto addPedal = [&layout](PedalUnit unit)
     {
         const auto& info = unitInfo(unit);
-        const int versionHint = unit.copy == 0 ? describe(unit.type).versionHint : pedalCopiesVersionHint;
+        const auto& pedal = describe(unit.type);
+        const int versionHint = unit.copy == 0 ? pedal.versionHint : std::max(pedalCopiesVersionHint, pedal.versionHint);
         const bool onByDefault = unit.type == PedalType::looper; // the looper plays whenever it is on the board
         layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { info.onId, versionHint },
                                                               info.typeName + " On", onByDefault));
 
         for (int k = 0; k < info.parameterIds.size(); ++k)
-            layout.add(pedalParameter(info, k, versionHint));
+            if (pedal.parameters[(size_t) k].versionHint <= versionHint)
+                layout.add(pedalParameter(info, k, versionHint));
     };
 
     for (const auto& pedal : pedalCatalog())
@@ -194,7 +197,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     // Pedals added after the copies (milestone 10: the looper), each after everything before it.
     for (const auto& pedal : pedalCatalog())
-        if (pedal.versionHint > pedalCopiesVersionHint)
+        if (pedal.versionHint == looperVersionHint)
             addPedal(pedal.type);
 
     // Metronome (milestone 10).
@@ -212,13 +215,42 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add(std::make_unique<Float>(juce::ParameterID { id::drumsLevel, drumsVersionHint }, "Drums Level",
                                        juce::NormalisableRange<float>(-40.0f, 6.0f, 0.1f), -6.0f, FloatAttributes().withLabel("dB")));
 
+    // Milestone 14: the new pedals, then their copies, then the controls added to older pedals (Savanna's
+    // Infinite), each group after everything before it.
+    for (const auto& pedal : pedalCatalog())
+        if (pedal.versionHint == milestone14VersionHint)
+            addPedal(pedal.type);
+
+    for (int copy = 1; copy < maxPedalCopies; ++copy)
+        for (const auto& pedal : pedalCatalog())
+            if (pedal.versionHint == milestone14VersionHint && unitExists({ pedal.type, copy }))
+                addPedal({ pedal.type, copy });
+
+    for (int u = 0; u < numPedalUnits; ++u)
+    {
+        const auto unit = PedalUnit::fromIndex(u);
+        const auto& pedal = describe(unit.type);
+
+        if (! unitExists(unit))
+            continue;
+
+        for (size_t k = 0; k < pedal.parameters.size(); ++k)
+            if (pedal.parameters[k].versionHint == milestone14VersionHint && pedal.versionHint < milestone14VersionHint)
+                layout.add(pedalParameter(unitInfo(unit), (int) k, milestone14VersionHint));
+    }
+
     return layout;
 }
 
 Scope scopeOf(const juce::String& parameterId)
 {
     if (const auto ref = findPedalParameter(parameterId))
+    {
+        if (isLiveControl(parameterId))
+            return Scope::rig; // played, not stored
+
         return ref->unit.type == PedalType::looper ? Scope::preset : Scope::scene; // the loop plays on across scenes
+    }
 
     if (sceneParameterIds().contains(parameterId))
         return Scope::scene;
@@ -249,7 +281,10 @@ const juce::StringArray& sceneParameterIds()
 
             const auto& info = unitInfo(unit);
             result.add(info.onId);
-            result.addArray(info.parameterIds);
+
+            for (const auto& id : info.parameterIds)
+                if (! isLiveControl(id))
+                    result.add(id);
         }
 
         return result;

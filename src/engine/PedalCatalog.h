@@ -78,6 +78,13 @@ struct PedalParameterSpec
     float interval = 0.01f;
     float centre = -1.0f; // value at the middle of the knob travel (skewed range), or -1 for linear
     std::span<const char* const> choices {};
+
+    // A control added to a pedal after its release: this version hint, and its host parameter goes after every
+    // older one (so hosts' parameter order never shifts). 0 = the pedal's own.
+    int versionHint = 0;
+
+    // Played live, not stored (Savanna's Infinite): kept out of scenes, like a footswitch held down.
+    bool live = false;
 };
 
 struct PedalDescriptor
@@ -118,6 +125,9 @@ inline constexpr int pedalCopiesVersionHint = 4;
 
 /** Version hint of the looper's parameters (milestone 10), after the copies. */
 inline constexpr int looperVersionHint = 5;
+
+/** Version hint of the milestone 14 pedals, their copies and the controls added to older pedals then. */
+inline constexpr int milestone14VersionHint = 7;
 
 /**
     One pedal on the board: a type and which of its copies. Its index is
@@ -172,7 +182,10 @@ std::optional<PedalParameterRef> findPedalParameter(const juce::String& paramete
 /** The control a foot treadle moves (Wah, Yowl, Tiptoe), for the expression pedal's Auto target; nullptr for other pedals. */
 const char* treadleParameter(PedalType type) noexcept;
 
-/** Sets every switch (off) and control (catalog default) of every copy of every scene pedal (all but the looper). */
+/** True for a control that is played, not stored (kept out of scenes). */
+bool isLiveControl(const juce::String& parameterId);
+
+/** Sets every switch (off) and control (catalog default) of every copy of every scene pedal (all but the looper and live controls). */
 void addPedalDefaults(std::map<juce::String, float>& values);
 
 } // namespace dsg

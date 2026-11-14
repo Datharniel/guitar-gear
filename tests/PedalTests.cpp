@@ -574,9 +574,10 @@ TEST_CASE("Reverb modes have similar wet levels", "[pedals]")
     for (auto& v : in)
         v = noise(random);
 
-    std::array<float, 5> levels {};
+    std::array<float, 8> levels {};
+    REQUIRE(dsg::describe(PedalType::reverb).parameters[0].choices.size() == levels.size());
 
-    for (int mode = 0; mode < 5; ++mode)
+    for (int mode = 0; mode < (int) levels.size(); ++mode)
     {
         const auto out = runPedal(PedalType::reverb, in, defaults(PedalType::reverb, { { "reverb_mode", (float) mode }, { "reverb_mix", 100.0f } }));
         levels[(size_t) mode] = dsg::test::rmsDb(out, 48000) - dsg::test::rmsDb(in, 48000);
@@ -585,6 +586,118 @@ TEST_CASE("Reverb modes have similar wet levels", "[pedals]")
 
     REQUIRE(*std::max_element(levels.begin(), levels.end()) - *std::min_element(levels.begin(), levels.end()) < 4.0f);
     REQUIRE(std::abs(levels[1]) < 6.0f);
+}
+
+namespace
+{
+/** Energy (dB) of each 50 ms window. */
+std::vector<double> windowEnergy(const std::vector<float>& out, size_t window = 2400)
+{
+    std::vector<double> energy;
+
+    for (size_t s = 0; s + window <= out.size(); s += window)
+        energy.push_back(dsg::test::rmsDb(out.data() + s, window));
+
+    return energy;
+}
+
+/** Runs the reverb in 128-sample blocks, calling `change(seconds, values)` before each block. */
+template <typename Change>
+std::vector<float> runReverb(const std::vector<float>& input, std::array<float, dsg::Pedal::maxParameters> values, Change&& change)
+{
+    auto pedal = dsg::createPedal(PedalType::reverb);
+    pedal->prepare(48000.0, 4096);
+    pedal->reset();
+    std::vector<float> left(input), right(input);
+    dsg::PedalContext context;
+
+    for (size_t position = 0; position < input.size(); position += 128)
+    {
+        const int n = (int) std::min<size_t>(128, input.size() - position);
+        float* channels[] = { left.data() + position, right.data() + position };
+        change((double) position / 48000.0, values);
+        pedal->setParameters(values.data());
+        pedal->setActive(true);
+        pedal->process(channels, 2, n, context);
+    }
+
+    return left;
+}
+} // namespace
+
+TEST_CASE("Reverb, Reverse: the reverb of a note swells up instead of dying away", "[pedals]")
+{
+    // Decay 2.5 s: 1 s segments. The note at 0.1 s is recorded in the first and played backwards in the
+    // second (1 to 2 s): its tail rises towards the note, near the segment's end.
+    const auto out = runPedal(PedalType::reverb, impulse(48000 * 3, 4800),
+                              defaults(PedalType::reverb, { { "reverb_mode", 5.0f }, { "reverb_decay", 2.5f }, { "reverb_predelay", 0.0f },
+                                                            { "reverb_mix", 100.0f } }));
+    const double early = dsg::test::rmsDb(out.data() + (size_t) (48000 * 1.1), 14400);
+    const double late = dsg::test::rmsDb(out.data() + (size_t) (48000 * 1.6), 14400);
+    const auto energy = windowEnergy(out);
+    const double loudestAt = (double) std::distance(energy.begin(), std::max_element(energy.begin(), energy.end())) * 0.05;
+    std::cout << "  reverse: " << early << " dB early in the segment, " << late << " dB late, loudest at " << loudestAt << " s\n";
+    REQUIRE(dsg::test::allFinite(out));
+    REQUIRE(late > early + 15.0);
+    REQUIRE(loudestAt > 1.5);
+    REQUIRE(loudestAt < 2.0);
+}
+
+TEST_CASE("Reverb, Echo: repeats a quarter note apart at the tempo, dying away as Decay says", "[pedals]")
+{
+    // The context's tempo is 120 BPM: a repeat every 0.5 s (the note at 0.1 s).
+    const auto out = runPedal(PedalType::reverb, impulse(48000 * 3, 4800),
+                              defaults(PedalType::reverb, { { "reverb_mode", 7.0f }, { "reverb_decay", 3.0f }, { "reverb_predelay", 0.0f },
+                                                            { "reverb_mix", 100.0f }, { "reverb_damping", 0.0f } }));
+    const auto peakNear = [&](double seconds)
+    {
+        float result = 0.0f;
+
+        for (size_t i = (size_t) ((seconds - 0.01) * 48000); i < (size_t) ((seconds + 0.01) * 48000); ++i)
+            result = std::max(result, std::abs(out[i]));
+
+        return result;
+    };
+
+    const float first = peakNear(0.6), second = peakNear(1.1), between = peakNear(0.85);
+    std::cout << "  echo: " << first << " at 0.6 s, " << second << " at 1.1 s, " << between << " between\n";
+    REQUIRE(first > 0.05f);
+    REQUIRE(second < first);
+    REQUIRE(second > first * 0.12f); // 3 s to -60 dB: -10 dB a repeat, and each repeat is a little duller (a click loses its peak)
+    REQUIRE(between < first * 0.01f);
+}
+
+TEST_CASE("Reverb, Infinite: what rings holds, nothing new goes in, and letting go lets it die away", "[pedals]")
+{
+    std::mt19937 random(11);
+    std::normal_distribution<float> noise(0.0f, 0.1f);
+    std::vector<float> in(48000 * 9, 0.0f);
+
+    // A burst of noise, silence while it is held, another burst while held, then silence after letting go.
+    for (size_t i = 0; i < 24000; ++i)
+        in[i] = noise(random);
+
+    for (size_t i = 48000 * 3; i < 48000 * 3 + 24000; ++i)
+        in[i] = noise(random);
+
+    for (int mode : { 0, 1, 2, 3, 4, 5, 6, 7 })
+    {
+        INFO("mode " << mode);
+        const auto out = runReverb(in, defaults(PedalType::reverb, { { "reverb_mode", (float) mode }, { "reverb_decay", 1.0f },
+                                                                      { "reverb_mix", 100.0f } }),
+                                   [](double t, auto& v) { v[5] = t > 0.6 && t < 5.0 ? 1.0f : 0.0f; });
+        const double held = dsg::test::rmsDb(out.data() + 48000 * 1, 48000);
+        const double later = dsg::test::rmsDb(out.data() + (size_t) (48000 * 4.5), 24000);
+        const double afterBurst = dsg::test::rmsDb(out.data() + (size_t) (48000 * 3.5), 24000);
+        const double released = dsg::test::rmsDb(out.data() + 48000 * 8, 48000);
+        std::cout << "  infinite mode " << mode << ": " << held << " dB held, " << afterBurst << " after a burst, " << later
+                  << " later, " << released << " after letting go\n";
+        REQUIRE(dsg::test::allFinite(out));
+        REQUIRE(held > -60.0);
+        REQUIRE(std::abs(later - held) < 6.0);    // still there 3.5 s on (a 1 s decay would be 200 dB down)
+        REQUIRE(afterBurst - held < 3.0);         // the second burst did not go in
+        REQUIRE(released < held - 40.0);          // let go: it dies away
+    }
 }
 
 TEST_CASE("Graphic EQ bands boost and cut at their centre frequencies", "[pedals]")

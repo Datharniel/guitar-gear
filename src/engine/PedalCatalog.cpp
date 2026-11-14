@@ -47,13 +47,21 @@ constexpr Spec toggle(const char* id, const char* name, bool defaultValue)
     return { id, name, Kind::toggle, Unit::none, 0.0f, 1.0f, defaultValue ? 1.0f : 0.0f, 1.0f, -1.0f, {} };
 }
 
+/** A control added to a released pedal (its host parameter goes after every older one); `live`: kept out of scenes. */
+constexpr Spec addedLater(Spec spec, int versionHint, bool live = false)
+{
+    spec.versionHint = versionHint;
+    spec.live = live;
+    return spec;
+}
+
 // Must match pedal::syncBeats() in dsp/pedals/PedalDsp.h.
 constexpr const char* syncChoices[] { "Free", "1/2", "1/4", "1/4 dotted", "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16" };
 constexpr const char* wahModes[] { "Expression", "Auto" };
 constexpr const char* phaserStages[] { "4", "6", "8", "10", "12" };
 constexpr const char* tremoloWaves[] { "Sine", "Triangle", "Square" };
 constexpr const char* whammyIntervals[] { "+2 Oct", "+1 Oct", "+5th", "+4th", "-2nd", "-4th", "-5th", "-1 Oct", "-2 Oct" };
-constexpr const char* reverbModes[] { "Room", "Hall", "Plate", "Shimmer", "Spring" }; // new modes only at the end
+constexpr const char* reverbModes[] { "Room", "Hall", "Plate", "Shimmer", "Spring", "Reverse", "Flerb", "Echo" }; // new modes only at the end
 
 // Each list is in the order the pedal's setParameters() expects.
 constexpr Spec compressor[] {
@@ -154,6 +162,7 @@ constexpr Spec reverb[] {
     skewed("reverb_predelay", "Pre-Delay", Unit::milliseconds, 0.0f, 200.0f, 10.0f, 40.0f, 1.0f),
     knob("reverb_damping", "Damping", 5.0f),
     percent("reverb_mix", "Mix", 25.0f),
+    addedLater(toggle("reverb_infinite", "Infinite", false), milestone14VersionHint, true), // milestone 14
 };
 
 constexpr Spec graphicEq[] {
@@ -363,8 +372,15 @@ void addPedalDefaults(std::map<juce::String, float>& values)
         values[info.onId] = 0.0f;
 
         for (size_t k = 0; k < pedal.parameters.size(); ++k)
-            values[info.parameterIds[(int) k]] = pedal.parameters[k].defaultValue;
+            if (! pedal.parameters[k].live)
+                values[info.parameterIds[(int) k]] = pedal.parameters[k].defaultValue;
     }
+}
+
+bool isLiveControl(const juce::String& parameterId)
+{
+    const auto ref = findPedalParameter(parameterId);
+    return ref.has_value() && ref->control >= 0 && describe(ref->unit.type).parameters[(size_t) ref->control].live;
 }
 
 std::optional<PedalParameterRef> findPedalParameter(const juce::String& parameterId)

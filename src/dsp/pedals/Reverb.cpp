@@ -5,6 +5,9 @@
 
 #include <signalsmith-stretch/signalsmith-stretch.h>
 
+#include <numbers>
+#include <vector>
+
 namespace dsg::pedals
 {
 
@@ -311,18 +314,254 @@ private:
 };
 
 //==============================================================================
+/** The hall's shape, shared by the Hall mode and the tanks behind Reverse and Flerb. */
+const FeedbackDelayNetwork::Shape hallShape { { 1949, 2269, 2551, 2789, 3121, 3389, 3631, 3967 },
+                                              { 173, 241, 359, 499 }, 0.7f,
+                                              { 9.1f, 14.7f, 21.3f, 28.9f, 35.2f, 43.6f } };
+
+/**
+    Reverse: a hall's tail, recorded a segment at a time and played backwards, so the reverb of what you
+    played swells up towards you instead of dying away, then the next segment begins. Decay sets the segment
+    (0.15 to 2 s) and the tank behind it rings for about as long. Frozen (Infinite): the last segment plays
+    again and again, and nothing new is recorded.
+*/
+class ReverseTank
+{
+public:
+    void prepare(double newSampleRate)
+    {
+        sampleRate = newSampleRate;
+        tank.prepare(sampleRate, hallShape);
+        ringSize = (int) std::ceil(4.5 * sampleRate);
+
+        for (auto& b : buffer)
+            b.assign((size_t) ringSize, 0.0f);
+
+        edge = std::max(8, (int) (0.006 * sampleRate));
+        length = nextLength = (int) (0.6 * sampleRate);
+        clear();
+    }
+
+    void clear() noexcept
+    {
+        tank.clear();
+
+        for (auto& b : buffer)
+            std::fill(b.begin(), b.end(), 0.0f);
+
+        write = 0;
+        position = 0;
+        recordedEnd = 0;
+        recordedLength = 0;
+        started = false;
+    }
+
+    void setDecay(double seconds, double highRatio, bool isFrozen) noexcept
+    {
+        frozen = isFrozen;
+        const double segment = std::clamp(seconds * 0.4, 0.15, 2.0);
+        nextLength = (int) (segment * sampleRate);
+        tank.setDecay(isFrozen ? 600.0 : segment * 1.2, isFrozen ? 1.0 : highRatio);
+    }
+
+    void process(float input, float& left, float& right) noexcept
+    {
+        if (! started)
+        {
+            started = true;
+            length = nextLength; // the first segment is already as long as Decay says
+        }
+
+        if (! frozen)
+        {
+            float l = 0.0f, r = 0.0f;
+            tank.process(input, l, r);
+            buffer[0][(size_t) write] = l;
+            buffer[1][(size_t) write] = r;
+            write = (write + 1) % ringSize;
+        }
+
+        // At the end of a segment, the one just recorded becomes the one played (backwards) next.
+        if (++position >= length)
+        {
+            position = 0;
+
+            if (! frozen)
+            {
+                recordedEnd = write;
+                recordedLength = length;
+                length = nextLength;
+            }
+            else
+            {
+                length = std::max(1, recordedLength);
+            }
+        }
+
+        left = right = 0.0f;
+
+        if (position >= recordedLength || recordedLength <= 0)
+            return;
+
+        const int index = ((recordedEnd - 1 - position) % ringSize + ringSize) % ringSize;
+
+        // A swell up to the segment's end, with short fades at both ends so the joins never click.
+        const float t = (float) position / (float) recordedLength;
+        const float fadeIn = std::min(1.0f, (float) position / (float) edge);
+        const float fadeOut = std::min(1.0f, (float) (recordedLength - position) / (float) edge);
+        const float swell = t * std::sqrt(t) * fadeIn * fadeOut;
+        left = buffer[0][(size_t) index] * swell;
+        right = buffer[1][(size_t) index] * swell;
+    }
+
+private:
+    double sampleRate = 48000.0;
+    FeedbackDelayNetwork tank;
+    std::array<std::vector<float>, 2> buffer;
+    int ringSize = 1, write = 0, position = 0, edge = 256;
+    int length = 1, nextLength = 1, recordedEnd = 0, recordedLength = 0;
+    bool frozen = false, started = false;
+};
+
+/**
+    Flerb: a hall whose tail runs through a slow, resonant flanger (0.6 to 4 ms, a sweep every seven
+    seconds or so, the right side a quarter turn ahead), so the reverb itself seems to turn.
+*/
+class FlangedTank
+{
+public:
+    void prepare(double newSampleRate)
+    {
+        sampleRate = newSampleRate;
+        tank.prepare(sampleRate, hallShape);
+
+        for (int c = 0; c < 2; ++c)
+        {
+            lines[(size_t) c].prepare((int) std::ceil(0.006 * sampleRate) + 8);
+            lfos[(size_t) c].prepare(sampleRate);
+            lfos[(size_t) c].setRate(0.14f);
+            lfos[(size_t) c].setPhase(c == 0 ? 0.0f : 0.25f);
+        }
+
+        clear();
+    }
+
+    void clear() noexcept
+    {
+        tank.clear();
+
+        for (auto& line : lines)
+            line.clear();
+
+        feedback = {};
+    }
+
+    void setDecay(double seconds, double highRatio) noexcept { tank.setDecay(seconds, highRatio); }
+
+    void process(float input, float& left, float& right) noexcept
+    {
+        float wet[2] {};
+        tank.process(input, wet[0], wet[1]);
+        const float samplesPerMs = (float) (sampleRate * 0.001);
+
+        for (int c = 0; c < 2; ++c)
+        {
+            const float sweep = 0.5f + 0.5f * std::sin(2.0f * std::numbers::pi_v<float> * lfos[(size_t) c].advance());
+            const float delay = (0.6f + 3.4f * sweep * sweep) * samplesPerMs;
+            auto& line = lines[(size_t) c];
+            const float delayed = line.read(std::max(3.0f, delay));
+            line.push(wet[c] + 0.6f * feedback[(size_t) c]);
+            feedback[(size_t) c] = delayed;
+            wet[c] = 0.6f * (wet[c] + delayed);
+        }
+
+        left = wet[0];
+        right = wet[1];
+    }
+
+private:
+    double sampleRate = 48000.0;
+    FeedbackDelayNetwork tank;
+    std::array<DelayLine, 2> lines;
+    std::array<Lfo, 2> lfos;
+    std::array<float, 2> feedback {};
+};
+
+/**
+    Echo: clean repeats a quarter note apart at the tempo (tap or host; 50 ms to 2 s), the time gliding
+    when the tempo changes. Decay is how long the repeats last (to -60 dB), Damping darkens each one.
+    Frozen (Infinite): the repeats go round for ever and nothing new goes in.
+*/
+class EchoTank
+{
+public:
+    void prepare(double newSampleRate)
+    {
+        sampleRate = newSampleRate;
+        line.prepare((int) std::ceil(2.05 * sampleRate) + 8);
+        time.prepare(sampleRate, 0.15);
+        clear();
+    }
+
+    void clear() noexcept
+    {
+        line.clear();
+        tone.reset();
+        lowCut.reset();
+    }
+
+    void setTempo(double bpm) noexcept
+    {
+        const double seconds = std::clamp(60.0 / std::max(20.0, bpm), 0.05, 2.0);
+        time.setTarget((float) (seconds * sampleRate));
+    }
+
+    void setDecay(double seconds, double damping01, bool isFrozen) noexcept
+    {
+        frozen = isFrozen;
+        const double repeat = std::max(1.0, (double) time.getTarget()) / sampleRate;
+        gain = isFrozen ? 1.0f : (float) std::min(0.95, std::pow(10.0, -3.0 * repeat / std::max(0.05, seconds)));
+        tone.setCutoff(sampleRate, isFrozen ? 16000.0 : expMap(1.0f - (float) damping01, 1500.0f, 14000.0f));
+        lowCut.setCutoff(sampleRate, isFrozen ? 20.0 : 90.0);
+    }
+
+    void process(float input, float& left, float& right) noexcept
+    {
+        const float delayed = line.read(std::max(3.0f, time.next()));
+        const float back = lowCut.highPass(tone.lowPass(delayed));
+        line.push((frozen ? 0.0f : input) + feedbackSaturate(gain * back));
+        left = right = delayed;
+    }
+
+private:
+    double sampleRate = 48000.0;
+    DelayLine line;
+    LinearSmoother time;
+    OnePole tone, lowCut;
+    float gain = 0.5f;
+    bool frozen = false;
+};
+
+//==============================================================================
 /**
     Reverb pedal: Room, Hall, Plate, Shimmer (a hall whose tail climbs an
-    octave at a time) or Spring, with Decay (0.2 to 10 s), Pre-Delay,
-    Damping (how much faster the highs die away) and Mix. The low end is
-    trimmed before the tank so long reverbs stay clear. Changing the mode
-    crossfades between the two tanks. Trails.
+    octave at a time), Spring, Reverse, Flerb (a flanged hall) or Echo, with
+    Decay (0.2 to 10 s), Pre-Delay, Damping (how much faster the highs die
+    away) and Mix. The low end is trimmed before the tank so long reverbs stay
+    clear. Changing the mode crossfades between the two tanks. Trails.
+    Infinite (held, not stored): what is ringing rings on for ever, nothing new
+    goes in, and you play on top of it; let go and it dies away as set.
 */
 class Reverb final : public Pedal
 {
 public:
     bool hasTrails() const noexcept override { return true; }
-    void setActive(bool on) noexcept override { trails.setActive(on); }
+
+    void setActive(bool on) noexcept override
+    {
+        trails.setActive(on);
+        active = on; // switched off, Infinite lets go, so the tail can end
+    }
     bool isFinished() const noexcept override { return trails.isFinished(); }
     double getTailSeconds() const noexcept override { return 10.0 + maxPreDelayMs * 0.001; }
 
@@ -336,9 +575,7 @@ public:
         room.prepare(sampleRate, { { 601, 691, 773, 853, 947, 1031, 1123, 1201 },
                                    { 113, 157, 233, 307 }, 0.6f,
                                    { 4.3f, 7.9f, 11.2f, 15.7f, 19.4f, 23.1f } });
-        hall.prepare(sampleRate, { { 1949, 2269, 2551, 2789, 3121, 3389, 3631, 3967 },
-                                   { 173, 241, 359, 499 }, 0.7f,
-                                   { 9.1f, 14.7f, 21.3f, 28.9f, 35.2f, 43.6f } });
+        hall.prepare(sampleRate, hallShape);
         plate.prepare(sampleRate);
         shimmerHall.prepare(sampleRate, { { 2113, 2399, 2689, 2953, 3251, 3517, 3821, 4093 },
                                           { 181, 263, 383, 521 }, 0.7f,
@@ -346,6 +583,10 @@ public:
         octaveFeed.prepare(sampleRate, maxBlockSize);
         shimmerTone.setCutoff(sampleRate, 6000.0);
         spring.prepare(sampleRate);
+        reverse.prepare(sampleRate);
+        flerb.prepare(sampleRate);
+        echo.prepare(sampleRate);
+        freeze.prepare(sampleRate, 0.05);
 
         // Second order at 150 Hz: a low B or F# riff no longer fills the tank with mud.
         lowCut.setCoefficients(Biquad::highPass(sampleRate, 150.0, 0.707));
@@ -361,6 +602,7 @@ public:
         trails.reset();
         preDelayMs.snap();
         compensation.snap();
+        freeze.snap();
         previousMode = -1;
         fade = 0;
     }
@@ -381,26 +623,39 @@ public:
         preDelayMs.setTarget(std::clamp(v[2], 0.0f, (float) maxPreDelayMs));
         damping = std::clamp(v[3], 0.0f, 10.0f) / 10.0f;
         trails.setMix(v[4]);
+        infinite = v[5] > 0.5f;
     }
 
-    void process(float* const* ch, int numChannels, int numSamples, const PedalContext&) noexcept override
+    void process(float* const* ch, int numChannels, int numSamples, const PedalContext& context) noexcept override
     {
         if (trails.takeClearRequest())
             clearBuffers();
 
         trails.beginBlock();
+        echo.setTempo(context.tempoBpm);
+        const bool frozen = infinite && active;
+        freeze.setTarget(frozen ? 1.0f : 0.0f);
 
-        if (! sameFloat(decaySeconds, appliedDecay) || ! sameFloat(damping, appliedDamping))
+        // The echo's feedback follows its repeat time, which follows the tempo: kept up to date every block.
+        echo.setDecay(decaySeconds, damping, frozen);
+
+        if (! sameFloat(decaySeconds, appliedDecay) || ! sameFloat(damping, appliedDamping) || frozen != appliedFrozen)
         {
             appliedDecay = decaySeconds;
             appliedDamping = damping;
+            appliedFrozen = frozen;
             const double highRatio = expMap(1.0f - damping, 0.08f, 1.0f);
             const double plateDamping = expMap(1.0f - damping, 1500.0f, 18000.0f);
-            room.setDecay(decaySeconds, highRatio);
-            hall.setDecay(decaySeconds, highRatio);
-            plate.setDecay(decaySeconds, plateDamping);
-            shimmerHall.setDecay(decaySeconds, highRatio);
-            spring.setDecay(decaySeconds, expMap(1.0f - damping, 2000.0f, 7000.0f));
+
+            // Frozen, every tank holds what it has: a very long decay and no extra damping.
+            const double decay = frozen ? 600.0 : decaySeconds;
+            room.setDecay(decay, frozen ? 1.0 : highRatio);
+            hall.setDecay(decay, frozen ? 1.0 : highRatio);
+            plate.setDecay(decay, frozen ? 20000.0 : plateDamping);
+            shimmerHall.setDecay(decay, frozen ? 1.0 : highRatio);
+            spring.setDecay(decay, frozen ? 8000.0 : expMap(1.0f - damping, 2000.0f, 7000.0f));
+            reverse.setDecay(decaySeconds, highRatio, frozen);
+            flerb.setDecay(decay, frozen ? 1.0 : highRatio);
 
             // A longer decay piles up more energy: trim it partly, so long reverbs do not get much louder.
             compensation.setTarget(std::clamp(std::pow(2.0f / decaySeconds, 0.3f), 0.6f, 1.6f)); // smoothed: turning Decay never steps
@@ -424,13 +679,14 @@ public:
             for (int c = 0; c < numChannels; ++c)
                 input += ch[c][i];
 
-            input = lowCut.processSample(input * send / (float) numChannels);
+            const float held = freeze.next();
+            input = lowCut.processSample(input * send * (1.0f - held) / (float) numChannels);
             const float decayCompensation = compensation.next();
             const float delayed = preDelay.read(std::max(3.0f, preDelayMs.next() * samplesPerMs));
             preDelay.push(input);
 
             // Shimmer: the tail, an octave up, goes back into its own tank.
-            const float octave = shimmering ? shimmerTone.lowPass(octaveFeed.next()) : 0.0f;
+            const float octave = shimmering ? shimmerTone.lowPass(octaveFeed.next()) * (1.0f - held) : 0.0f; // frozen: no more climbing
 
             float left = 0.0f, right = 0.0f;
             engineFor(mode).process(delayed + (mode == shimmer ? shimmerAmount * octave : 0.0f), left, right);
@@ -483,7 +739,10 @@ private:
             else if (which == 1) owner.hall.process(in, l, r);
             else if (which == 2) owner.plate.process(in, l, r);
             else if (which == shimmer) owner.shimmerHall.process(in, l, r);
-            else owner.spring.process(in, l, r);
+            else if (which == 4) owner.spring.process(in, l, r);
+            else if (which == 5) owner.reverse.process(in, l, r);
+            else if (which == 6) owner.flerb.process(in, l, r);
+            else owner.echo.process(in, l, r);
         }
 
         void clearAll() noexcept
@@ -492,19 +751,22 @@ private:
             else if (which == 1) owner.hall.clear();
             else if (which == 2) owner.plate.clear();
             else if (which == shimmer) { owner.shimmerHall.clear(); owner.octaveFeed.clear(); }
-            else owner.spring.clear();
+            else if (which == 4) owner.spring.clear();
+            else if (which == 5) owner.reverse.clear();
+            else if (which == 6) owner.flerb.clear();
+            else owner.echo.clear();
         }
     };
 
     EngineRef engineFor(int which) noexcept { return { *this, which }; }
 
-    static constexpr int numModes = 5, shimmer = 3;
+    static constexpr int numModes = 8, shimmer = 3;
     static constexpr float shimmerAmount = 0.45f;
 
     /** Roughly equal wet loudness across the modes. */
     static float wetScale(int which) noexcept
     {
-        constexpr float scales[] { 0.66f, 1.0f, 1.55f, 0.85f, 1.0f }; // measured with noise at Mix 100%
+        constexpr float scales[] { 0.66f, 1.0f, 1.55f, 0.85f, 1.0f, 2.65f, 1.0f, 0.9f }; // measured with noise at Mix 100%
         return scales[std::clamp(which, 0, numModes - 1)];
     }
 
@@ -518,6 +780,9 @@ private:
         octaveFeed.clear();
         shimmerTone.reset();
         spring.clear();
+        reverse.clear();
+        flerb.clear();
+        echo.clear();
         lowCut.reset();
         fade = 0;
     }
@@ -533,8 +798,13 @@ private:
     OctaveFeed octaveFeed;
     OnePole shimmerTone;
     SpringTank spring;
+    ReverseTank reverse;
+    FlangedTank flerb;
+    EchoTank echo;
+    LinearSmoother freeze;
 
     int mode = 1, previousMode = -1;
+    bool infinite = false, active = false, appliedFrozen = false;
     int fade = 0, fadeLength = 4800;
     float decaySeconds = 2.0f, damping = 0.5f;
     float appliedDecay = -1.0f, appliedDamping = -1.0f;

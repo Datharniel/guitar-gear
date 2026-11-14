@@ -361,6 +361,7 @@ if(DSG_BUILD_TESTS)
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/OutputGuardTests.cpp
+        tests/ParameterOrderTests.cpp
         tests/PedalTests.cpp
         tests/PresetMidiTests.cpp
         tests/SceneTests.cpp
@@ -384,7 +385,8 @@ if(DSG_BUILD_TESTS)
 
     target_compile_definitions(dsg_tests PRIVATE
         DSG_NAM_EXAMPLES_DIR="${NAM_ROOT}/example_models"
-        DSG_NAM_EXAMPLE_AUDIO="${NAM_ROOT}/example_audio/input.wav")
+        DSG_NAM_EXAMPLE_AUDIO="${NAM_ROOT}/example_audio/input.wav"
+        DSG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 
     catch_discover_tests(dsg_tests DISCOVERY_MODE PRE_TEST)
 endif()
