@@ -426,3 +426,9 @@ stalk_fuzz_on_3 7
 reverb_infinite 7
 reverb_infinite_2 7
 reverb_infinite_3 7
+oldtom_sync 8
+stalk_loop 8
+oldtom_sync_2 8
+stalk_loop_2 8
+oldtom_sync_3 8
+stalk_loop_3 8

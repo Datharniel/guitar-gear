@@ -21,7 +21,7 @@ set(DSG_COMPANY_NAME      "Datharniel")
 set(DSG_BUNDLE_ID         "com.datharniel.darkprowler")
 set(DSG_MANUFACTURER_CODE "Snad")   # 4 chars, at least one upper-case letter
 set(DSG_PLUGIN_CODE       "Dsgg")   # 4 chars, exactly one upper-case letter
-set(DSG_VERSION           "0.3.1")
+set(DSG_VERSION           "0.3.2")
 
 project(DarkProwler VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
 
