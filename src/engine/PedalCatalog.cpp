@@ -171,6 +171,17 @@ constexpr Spec transparentDrive[] { // milestone 14
     decibels("sphinx_output", "Output", -24.0f, 12.0f, 0.0f),
 };
 
+constexpr const char* analogDelayRates[] { "Chorus", "Medium", "Vibrato" };
+
+constexpr Spec analogDelay[] { // milestone 14
+    skewed("oldtom_delay", "Delay", Unit::milliseconds, 30.0f, 550.0f, 300.0f, 200.0f, 1.0f),
+    percent("oldtom_feedback", "Feedback", 35.0f),
+    percent("oldtom_blend", "Blend", 40.0f),
+    knob("oldtom_depth", "Depth", 3.0f),
+    choice("oldtom_rate", "Rate", analogDelayRates, 0),
+    toggle("oldtom_square", "Square", false),
+};
+
 constexpr Spec graphicEq[] {
     decibels("geq_100", "100 Hz", -12.0f, 12.0f, 0.0f),
     decibels("geq_200", "200 Hz", -12.0f, 12.0f, 0.0f),
@@ -237,6 +248,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::looper, "looper", "Looper", "Tail Chaser", "looper_on", PedalZone::post, looper, looperVersionHint, 1 },
     { PedalType::transparentDrive, "transparentDrive", "Transparent Drive", "Sphinx", "sphinx_on", PedalZone::pre, transparentDrive,
       milestone14VersionHint },
+    { PedalType::analogDelay, "analogDelay", "Analog Delay", "Old Tom", "oldtom_on", PedalZone::post, analogDelay, milestone14VersionHint },
 } };
 } // namespace
 
@@ -281,6 +293,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::space: return makeSpacePedal();
         case PedalType::looper: return pedals::makeLooper();
         case PedalType::transparentDrive: return pedals::makeTransparentDrive();
+        case PedalType::analogDelay: return pedals::makeAnalogDelay();
     }
 
     return nullptr;

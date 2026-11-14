@@ -312,9 +312,121 @@ private:
     float saturation = 0.4f, wowNoiseGain = 1.0f, flutterNoiseGain = 1.0f;
     std::uint32_t random = 0x1234567u;
 };
+
+//==============================================================================
+/**
+    Old Tom: an analog (bucket-brigade) delay after the Deluxe Memory Man and Memory Boy (their manuals,
+    notes/research/new-pedals-2026-11-13.md): 30 to 550 ms; the repeats get darker the longer the delay, as
+    the chips' clock slows down; a soft overload at the chips' input; Feedback runs away into
+    self-oscillation at the top of its travel; Depth sets how much the repeats are modulated, Rate picks
+    the speed (Chorus slow, Medium, Vibrato fast) and Square makes the modulation jump between two delay
+    times instead of sweeping. Blend from all dry to all wet. Mono repeats on both sides. Trails.
+*/
+class AnalogDelay final : public DelayPedal
+{
+public:
+    void prepare(double newSampleRate, int) override
+    {
+        prepareDelay(newSampleRate, 0.12);
+        line.prepare((int) std::ceil((maxSeconds + 0.02) * sampleRate) + 16);
+        lfo.prepare(sampleRate);
+        depth.prepare(sampleRate, 0.05);
+        squareSmoothing.setCutoff(sampleRate, 60.0);
+        lowCut.setCutoff(sampleRate, 70.0);
+        appliedBandwidth = -1.0f;
+        reset();
+    }
+
+    void setParameters(const float* v) noexcept override
+    {
+        setTiming(std::clamp(v[0], 30.0f, maxSeconds * 1000.0f), 0.0f);
+
+        // The last fifth of the knob climbs from 0.8 to 1.25: the repeats grow and run away, held by the overload.
+        const float knob = std::clamp(v[1] * 0.01f, 0.0f, 1.0f);
+        setFeedback(knob <= 0.8f ? knob : 0.8f + 2.25f * (knob - 0.8f));
+        trails.setMix(v[2]);
+        depth.setTarget(std::clamp(v[3], 0.0f, 10.0f) / 10.0f);
+        rate = std::clamp((int) std::lround(v[4]), 0, 2);
+        square = v[5] > 0.5f;
+        lfo.setRate(rates[(size_t) rate]);
+    }
+
+    void process(float* const* ch, int numChannels, int numSamples, const PedalContext& context) noexcept override
+    {
+        const float target = beginBlock(context);
+
+        // The chips' bandwidth falls as their clock slows for longer delays (two 4096-stage chips in a row).
+        const float bandwidth = std::clamp(0.38f * 8192.0f / (2.0f * target / (float) sampleRate), 2500.0f, 9000.0f);
+
+        if (std::abs(bandwidth - appliedBandwidth) > 25.0f)
+        {
+            appliedBandwidth = bandwidth;
+            const auto k = Biquad::lowPass(sampleRate, bandwidth, 0.65);
+            antiAlias.setCoefficients(k);
+            reconstruction.setCoefficients(k);
+        }
+
+        const float samplesPerMs = (float) (sampleRate * 0.001);
+        const float swing = modulationMs[(size_t) rate] * samplesPerMs;
+        float wetPeak = 0.0f;
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float send = trails.nextInput();
+            const float dryGain = trails.nextDry();
+            const float wetGain = trails.nextWet();
+            const float phase = lfo.advance();
+            const float shape = square ? squareSmoothing.lowPass(phase < 0.5f ? 1.0f : -1.0f) : 4.0f * std::abs(phase - 0.5f) - 1.0f;
+            const float delay = nextDelay(target) + depth.next() * swing * shape;
+            const float echo = reconstruction.processSample(line.read(std::max(3.0f, delay)));
+            wetPeak = std::max(wetPeak, std::abs(echo));
+
+            float input = 0.0f;
+
+            for (int c = 0; c < numChannels; ++c)
+                input += ch[c][i];
+
+            input *= send / (float) numChannels;
+            const float repeat = feedback.next() * lowCut.highPass(echo);
+
+            // The chips' input overloads softly (unity for small signals, so the feedback stays in check).
+            line.push(antiAlias.processSample(std::tanh(1.4f * (input + repeat)) / 1.4f));
+
+            for (int c = 0; c < numChannels; ++c)
+                ch[c][i] = ch[c][i] * dryGain + echo * wetGain;
+        }
+
+        trails.endBlock(wetPeak, numSamples, holdSamples());
+    }
+
+private:
+    static constexpr float maxSeconds = 0.55f;
+    static constexpr std::array<float, 3> rates { 0.7f, 2.4f, 6.0f };         // Chorus, Medium, Vibrato
+    static constexpr std::array<float, 3> modulationMs { 3.0f, 1.2f, 0.9f }; // the swing at Depth 10: about 14, 20 and 37 cents
+
+    void clearBuffers() noexcept override
+    {
+        line.clear();
+        antiAlias.reset();
+        reconstruction.reset();
+        lowCut.reset();
+        squareSmoothing.reset();
+        depth.snap();
+    }
+
+    DelayLine line;
+    Lfo lfo;
+    LinearSmoother depth;
+    Biquad antiAlias, reconstruction;
+    OnePole lowCut, squareSmoothing;
+    float appliedBandwidth = -1.0f;
+    int rate = 0;
+    bool square = false;
+};
 } // namespace
 
 std::unique_ptr<Pedal> makeDigitalDelay() { return std::make_unique<DigitalDelay>(); }
 std::unique_ptr<Pedal> makeTapeDelay() { return std::make_unique<TapeDelay>(); }
+std::unique_ptr<Pedal> makeAnalogDelay() { return std::make_unique<AnalogDelay>(); }
 
 } // namespace dsg::pedals

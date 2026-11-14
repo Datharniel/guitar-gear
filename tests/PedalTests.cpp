@@ -1608,3 +1608,87 @@ TEST_CASE("Sphinx: nearly clean at low gain, more drive as Gain rises, always so
     REQUIRE(up - flat == Catch::Approx(8.0).margin(1.5));
     REQUIRE(down - flat == Catch::Approx(-8.0).margin(1.5));
 }
+
+TEST_CASE("Old Tom: repeats at the Delay time, darker for long delays, running away at full Feedback, modulated by Depth", "[pedals]")
+{
+    using P = std::pair<const char*, float>;
+    const auto run = [](const std::vector<float>& in, std::initializer_list<P> changes)
+    { return runPedal(PedalType::analogDelay, in, defaults(PedalType::analogDelay, changes)); };
+
+    // The first repeat of a click at 0.1 s, 300 ms later.
+    {
+        const auto out = run(impulse(48000, 4800), { P { "oldtom_blend", 100.0f }, P { "oldtom_depth", 0.0f } });
+        const auto loudest = (size_t) std::distance(out.begin(), std::max_element(out.begin(), out.end(), [](float a, float b) { return std::abs(a) < std::abs(b); }));
+        std::cout << "  old tom: first repeat at " << (double) (loudest - 4800) / 48.0 << " ms\n";
+        REQUIRE((double) (loudest - 4800) / 48.0 == Catch::Approx(300.0).margin(3.0));
+    }
+
+    // Long delays are darker: the share of the echo above 4 kHz falls.
+    std::mt19937 random(9);
+    std::normal_distribution<float> noise(0.0f, 0.1f);
+    std::vector<float> burst(48000 * 2, 0.0f);
+
+    for (size_t i = 9600; i < 12000; ++i) // after the pedal's own fade in
+        burst[i] = noise(random);
+
+    const auto brightness = [&](float ms)
+    {
+        auto out = run(burst, { P { "oldtom_delay", ms }, P { "oldtom_blend", 100.0f }, P { "oldtom_feedback", 0.0f }, P { "oldtom_depth", 0.0f } });
+        std::vector<float> high(out);
+        dsg::Biquad first, second;
+        first.setCoefficients(dsg::Biquad::highPass(48000.0, 4000.0));
+        second.setCoefficients(dsg::Biquad::highPass(48000.0, 4000.0));
+        first.process(high.data(), (int) high.size());
+        second.process(high.data(), (int) high.size());
+
+        return dsg::test::rmsDb(high) - dsg::test::rmsDb(out);
+    };
+
+    const double shortDelay = brightness(60.0f), longDelay = brightness(550.0f);
+    std::cout << "  old tom: above 4 kHz " << shortDelay << " dB at 60 ms, " << longDelay << " dB at 550 ms\n";
+    REQUIRE(longDelay < shortDelay - 6.0);
+
+    // Full Feedback runs away: the repeats grow until the overload holds them; the default dies away.
+    std::vector<float> longBurst(burst);
+    longBurst.resize(48000 * 6, 0.0f);
+    const auto tail = [&](float feedback, double from)
+    {
+        const auto out = run(longBurst, { P { "oldtom_delay", 200.0f }, P { "oldtom_blend", 100.0f }, P { "oldtom_feedback", feedback } });
+        return dsg::test::rmsDb(out.data() + (size_t) (from * 48000), 48000);
+    };
+
+    const double early = tail(100.0f, 1.0), late = tail(100.0f, 5.0), normal = tail(35.0f, 1.0);
+    std::cout << "  old tom: full feedback " << early << " dB at 1 s, " << late << " dB at 5 s; " << normal << " dB at 35%\n";
+    REQUIRE(late > early + 3.0); // growing
+    REQUIRE(late > -20.0);
+    REQUIRE(late < 0.0);         // held by the overload
+    REQUIRE(normal < early - 25.0);
+
+    // Depth: the repeats of a steady note wobble in pitch (Vibrato), not at Depth 0.
+    const auto note = sine(440.0, 2.0, 48000.0, 0.2f);
+    const auto wobble = [&](float depthKnob)
+    {
+        const auto out = run(note, { P { "oldtom_blend", 100.0f }, P { "oldtom_feedback", 0.0f }, P { "oldtom_depth", depthKnob },
+                                     P { "oldtom_rate", 2.0f } });
+        // Zero-crossing intervals of the echo: their spread is the pitch wobble.
+        std::vector<double> periods;
+        size_t last = 0;
+
+        for (size_t i = 48000; i < out.size(); ++i)
+            if (out[i - 1] < 0.0f && out[i] >= 0.0f)
+            {
+                if (last > 0)
+                    periods.push_back((double) (i - last));
+
+                last = i;
+            }
+
+        const auto [low, high] = std::minmax_element(periods.begin(), periods.end());
+        return *high - *low;
+    };
+
+    const double still = wobble(0.0f), moving = wobble(10.0f);
+    std::cout << "  old tom: period spread " << still << " samples at Depth 0, " << moving << " at Depth 10\n";
+    REQUIRE(still <= 2.0);
+    REQUIRE(moving > 4.0);
+}
