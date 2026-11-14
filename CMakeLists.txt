@@ -136,6 +136,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/pedals/Delays.cpp
     src/dsp/pedals/Drive.cpp
     src/dsp/pedals/Dynamics.cpp
+    src/dsp/pedals/EnvelopeFilters.cpp
     src/dsp/pedals/Modulation.cpp
     src/dsp/pedals/Pitch.cpp
     src/dsp/pedals/Looper.cpp

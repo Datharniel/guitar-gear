@@ -45,5 +45,7 @@ std::unique_ptr<Pedal> makeLooper();
 // Milestone 14
 std::unique_ptr<Pedal> makeTransparentDrive(); // Drive.cpp
 std::unique_ptr<Pedal> makeAnalogDelay();      // Delays.cpp
+std::unique_ptr<Pedal> makeEnvelopeFilter();   // EnvelopeFilters.cpp
+std::unique_ptr<Pedal> makeOptoFilter();       // EnvelopeFilters.cpp
 
 } // namespace dsg::pedals

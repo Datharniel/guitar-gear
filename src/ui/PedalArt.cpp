@@ -777,11 +777,12 @@ std::vector<juce::Point<float>> togglePlaces(size_t knobs, size_t toggles)
     switch (knobs)
     {
         case 3: return toggles == 1 ? std::vector<juce::Point<float>> { { 0.5f, 0.16f } }
-                                    : std::vector<juce::Point<float>> { { 0.42f, 0.16f }, { 0.58f, 0.16f } };
+                                    : std::vector<juce::Point<float>> { { 0.2f, 0.36f }, { 0.8f, 0.36f } }; // either side of the low knob
         case 4: return toggles == 1 ? std::vector<juce::Point<float>> { { 0.5f, 0.275f } }
                                     : std::vector<juce::Point<float>> { { 0.5f, 0.2f }, { 0.5f, 0.355f } };
-        default: return toggles == 1 ? std::vector<juce::Point<float>> { { 0.5f, 0.37f } }
-                                     : std::vector<juce::Point<float>> { { 0.36f, 0.37f }, { 0.64f, 0.37f } };
+        default: return toggles == 1   ? std::vector<juce::Point<float>> { { 0.5f, 0.37f } }
+                        : toggles == 2 ? std::vector<juce::Point<float>> { { 0.36f, 0.37f }, { 0.64f, 0.37f } }
+                                       : std::vector<juce::Point<float>> { { 0.26f, 0.37f }, { 0.5f, 0.37f }, { 0.74f, 0.37f } };
     }
 }
 
@@ -1083,7 +1084,8 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
 
     parts.toggleSize = fw * 0.035f;
 
-    for (const auto& place : togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(2, look.toggles.size())))
+    // Up to two toggles beside the knobs; three on a pedal with one or two knobs (a row under them).
+    for (const auto& place : togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(look.knobs.size() <= 2 ? 3 : 2, look.toggles.size())))
         parts.toggles.push_back(at(place));
 
     parts.stomp = { face.getCentreX(), face.getY() + fh * 0.8f };

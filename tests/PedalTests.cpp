@@ -1692,3 +1692,93 @@ TEST_CASE("Old Tom: repeats at the Delay time, darker for long delays, running a
     REQUIRE(still <= 2.0);
     REQUIRE(moving > 4.0);
 }
+
+namespace
+{
+/** A bright, steady note (a band-limited sawtooth at 110 Hz) at `amplitude`, from `start` to `end` seconds. */
+std::vector<float> sawNote(double seconds, double start, double end, float amplitude, std::vector<float> into = {})
+{
+    if (into.empty())
+        into.assign((size_t) (seconds * 48000.0), 0.0f);
+
+    for (size_t i = (size_t) (start * 48000.0); i < (size_t) (end * 48000.0) && i < into.size(); ++i)
+    {
+        const double t = (double) i / 48000.0;
+        double v = 0.0;
+
+        for (int h = 1; h <= 30; ++h)
+            v += std::sin(2.0 * std::numbers::pi * 110.0 * h * t) / h;
+
+        into[i] += amplitude * (float) v * 0.5f;
+    }
+
+    return into;
+}
+
+/** Share of the energy above `hz` (1 kHz by default), in dB, over [from, to) seconds. */
+double brightnessDb(const std::vector<float>& out, double from, double to, double hz = 1000.0)
+{
+    std::vector<float> part(out.begin() + (long) (from * 48000.0), out.begin() + (long) (to * 48000.0));
+    std::vector<float> high(part);
+    dsg::Biquad first, second;
+    first.setCoefficients(dsg::Biquad::highPass(48000.0, hz));
+    second.setCoefficients(dsg::Biquad::highPass(48000.0, hz));
+    first.process(high.data(), (int) high.size());
+    second.process(high.data(), (int) high.size());
+    return dsg::test::rmsDb(high) - dsg::test::rmsDb(part);
+}
+} // namespace
+
+TEST_CASE("Snarl and Meow: harder playing sweeps the filter (the other way with Down), Hi is brighter", "[pedals]")
+{
+    for (const auto type : { PedalType::envelopeFilter, PedalType::optoFilter })
+    {
+        const auto& d = dsg::describe(type);
+        const juce::String prefix = type == PedalType::envelopeFilter ? "snarl_" : "meow_";
+        INFO(d.displayName);
+
+        const auto values = [&](bool down, bool high)
+        {
+            auto v = defaults(type);
+
+            for (size_t k = 0; k < d.parameters.size(); ++k)
+            {
+                if (juce::String(d.parameters[k].id) == prefix + "down") v[k] = down ? 1.0f : 0.0f;
+                if (juce::String(d.parameters[k].id) == prefix + "range") v[k] = high ? 1.0f : 0.0f;
+            }
+
+            return v;
+        };
+
+        const auto soft = sawNote(1.0, 0.1, 1.0, 0.01f), loud = sawNote(1.0, 0.1, 1.0, 0.25f);
+        const auto bright = [&](const std::vector<float>& in, bool down, bool high, double hz = 1000.0)
+        { return brightnessDb(runPedal(type, in, values(down, high)), 0.3, 0.8, hz); };
+
+        const double upSoft = bright(soft, false, false), upLoud = bright(loud, false, false);
+        const double downSoft = bright(soft, true, false), downLoud = bright(loud, true, false);
+        const double lo = bright(loud, false, false, 2500.0), hi = bright(loud, false, true, 2500.0); // Lo peaks at 1.5 kHz, Hi at 3.5
+        std::cout << "  " << d.displayName << ": up " << upSoft << " -> " << upLoud << " dB, down " << downSoft << " -> " << downLoud
+                  << " dB, range lo " << lo << " hi " << hi << " dB\n";
+        REQUIRE(upLoud > upSoft + 3.0);
+        REQUIRE(downLoud < downSoft - 3.0);
+        REQUIRE(hi > lo + 2.0);
+    }
+}
+
+TEST_CASE("Meow: the photocell remembers a loud note for a while; Snarl lets go at once", "[pedals]")
+{
+    // A loud note, then (from 0.6 s) a soft one: just after the change, Meow's filter is still more open than
+    // a second later; Snarl's has already closed.
+    auto in = sawNote(2.2, 0.1, 0.6, 0.25f);
+    in = sawNote(2.2, 0.6, 2.2, 0.01f, in);
+    const auto change = [&](PedalType type)
+    {
+        const auto out = runPedal(type, in, defaults(type));
+        return brightnessDb(out, 0.7, 0.85) - brightnessDb(out, 1.9, 2.1);
+    };
+
+    const double meow = change(PedalType::optoFilter), snarl = change(PedalType::envelopeFilter);
+    std::cout << "  after a loud note: Meow " << meow << " dB brighter than later, Snarl " << snarl << " dB\n";
+    REQUIRE(meow > 2.0);
+    REQUIRE(meow > snarl + 1.5);
+}

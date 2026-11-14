@@ -182,6 +182,27 @@ constexpr Spec analogDelay[] { // milestone 14
     toggle("oldtom_square", "Square", false),
 };
 
+constexpr const char* envelopeModes[] { "LP", "BP", "HP", "Mix" };
+constexpr const char* optoFilterModes[] { "Low", "Band", "High" };
+
+constexpr Spec envelopeFilter[] { // milestone 14
+    knob("snarl_gain", "Gain", 5.0f),
+    knob("snarl_peak", "Peak", 7.0f),
+    choice("snarl_mode", "Mode", envelopeModes, 1),
+    toggle("snarl_range", "Hi", false),
+    toggle("snarl_down", "Down", false),
+    toggle("snarl_boost", "Boost", false),
+};
+
+constexpr Spec optoFilter[] { // milestone 14
+    knob("meow_gain", "Gain", 5.0f),
+    knob("meow_peak", "Peak", 6.0f),
+    decibels("meow_level", "Level", -12.0f, 12.0f, 0.0f),
+    choice("meow_filter", "Filter", optoFilterModes, 1),
+    toggle("meow_range", "Hi", true),
+    toggle("meow_down", "Down", false),
+};
+
 constexpr Spec graphicEq[] {
     decibels("geq_100", "100 Hz", -12.0f, 12.0f, 0.0f),
     decibels("geq_200", "200 Hz", -12.0f, 12.0f, 0.0f),
@@ -249,6 +270,8 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::transparentDrive, "transparentDrive", "Transparent Drive", "Sphinx", "sphinx_on", PedalZone::pre, transparentDrive,
       milestone14VersionHint },
     { PedalType::analogDelay, "analogDelay", "Analog Delay", "Old Tom", "oldtom_on", PedalZone::post, analogDelay, milestone14VersionHint },
+    { PedalType::envelopeFilter, "envelopeFilter", "Envelope Filter", "Snarl", "snarl_on", PedalZone::pre, envelopeFilter, milestone14VersionHint },
+    { PedalType::optoFilter, "optoFilter", "Opto Filter", "Meow", "meow_on", PedalZone::pre, optoFilter, milestone14VersionHint },
 } };
 } // namespace
 
@@ -294,6 +317,8 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::looper: return pedals::makeLooper();
         case PedalType::transparentDrive: return pedals::makeTransparentDrive();
         case PedalType::analogDelay: return pedals::makeAnalogDelay();
+        case PedalType::envelopeFilter: return pedals::makeEnvelopeFilter();
+        case PedalType::optoFilter: return pedals::makeOptoFilter();
     }
 
     return nullptr;
