@@ -37,6 +37,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 
@@ -99,9 +100,15 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
 
 #ifdef DSG_NAM_EXAMPLES_DIR
     const juce::File examples(DSG_NAM_EXAMPLES_DIR);
-    processor.getEngine().requestLoad(dsg::SlotKind::amp, 0, examples.getChildFile("A2.nam"));
-    processor.getEngine().requestLoad(dsg::SlotKind::amp, 1, examples.getChildFile("lstm.nam"));
-    processor.getEngine().requestLoad(dsg::SlotKind::amp, 3, juce::File("/no/such/folder/Missing Capture.nam"));
+
+    // DSG_SNAPSHOT_STARTER=1 keeps the Starter Rig's own amps (screenshots for the README); otherwise the
+    // example captures and a missing file show every kind of slot screen.
+    if (std::getenv("DSG_SNAPSHOT_STARTER") == nullptr)
+    {
+        processor.getEngine().requestLoad(dsg::SlotKind::amp, 0, examples.getChildFile("A2.nam"));
+        processor.getEngine().requestLoad(dsg::SlotKind::amp, 1, examples.getChildFile("lstm.nam"));
+        processor.getEngine().requestLoad(dsg::SlotKind::amp, 3, juce::File("/no/such/folder/Missing Capture.nam"));
+    }
 
     // Two Copycats with captures in them (the example amp captures stand in for pedals), and a second overdrive.
     if (page.startsWith("copycat"))

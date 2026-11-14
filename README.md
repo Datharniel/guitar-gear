@@ -1,6 +1,19 @@
 # Dark Prowler
 
-A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 21 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows.
+A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 27 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows.
+
+![The Rig page: the Starter Rig's Peavey 5150 capture on stage, the signal chain above it](docs/screenshots/01-rig-amp.jpg)
+
+| | |
+|---|---|
+| ![The pedalboard with Stalk, Snarl, Meow and Sphinx](docs/screenshots/02-pedalboard.jpg) | ![The effects after the cab: chorus, delay and reverb](docs/screenshots/03-effects.jpg) |
+| Pedals before the amp | Effects after the cab |
+| ![The cab and its controls](docs/screenshots/04-cab.jpg) | ![Presets, MIDI mappings and the MIDI monitor](docs/screenshots/05-presets-midi.jpg) |
+| The cab | Presets and MIDI |
+| ![The drum machine](docs/screenshots/06-drums.jpg) | ![FretMap: chords and scales on the neck](docs/screenshots/07-fretmap.jpg) |
+| Drums | FretMap |
+| ![The tuner](docs/screenshots/08-tuner.jpg) | ![The light theme](docs/screenshots/09-light-theme.jpg) |
+| Tuner | Light theme |
 
 > **Safety:** start every session at a low volume. A wrong setting or a bug can be very loud in headphones. The plugin silences invalid audio and clamps its output just below 0 dBFS, but start quiet anyway.
 
