@@ -27,6 +27,7 @@
 #include "plugin/RigPage.h"
 #include "plugin/RigPanels.h"
 #include "AmpSheet.h"
+#include "AppIcon.h"
 #include "FontSheet.h"
 #include "PedalSheet.h"
 #include "ui/DesignSheet.h"
@@ -476,6 +477,14 @@ int main(int argc, char** argv)
         }
 
         return 0;
+    }
+
+    // The app's icon, 1024 pixels: assets/icon/DarkProwler-1024.png.
+    if (args.size() >= 2 && args[0] == "appicon")
+    {
+        AppIcon icon;
+        const auto image = icon.createComponentSnapshot(icon.getLocalBounds(), true, 1.0f);
+        return writePng(image, juce::File::getCurrentWorkingDirectory().getChildFile(args[1])) ? 0 : 1;
     }
 
     // Every pedal alone, switched on, on a transparent background: <folder>/<key>.png (for documents).

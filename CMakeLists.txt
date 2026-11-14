@@ -249,6 +249,8 @@ juce_add_plugin(DarkProwler
     NEEDS_MIDI_OUTPUT             FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS   FALSE
     VST3_CATEGORIES               Fx Distortion
+    ICON_BIG                      "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/DarkProwler-1024.png"   # dsg_snapshot appicon
+    ICON_SMALL                    "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/DarkProwler-1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT    "Dark Prowler needs audio input to hear your guitar."
     BLUETOOTH_PERMISSION_ENABLED  TRUE
