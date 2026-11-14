@@ -74,10 +74,27 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
     dsg::PluginProcessor processor;
     processor.prepareToPlay(48000.0, 128);
 
-    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post") || page.startsWith("copycat") || page.startsWith("looper"))
+    if (page.startsWith("pedals") || page.startsWith("pre") || page.startsWith("post") || page.startsWith("copycat") || page.startsWith("looper")
+        || page.startsWith("newpedals"))
     {
         processor.getRig().loadPreset(dsg::Preset::starterRig(), {});
         processor.getRig().selectScene(2);
+    }
+
+    // The milestone 14 pedals before the amp, switched on (Old Tom goes after the cab).
+    if (page.startsWith("newpedals"))
+    {
+        dsg::BoardLayout layout;
+        int position = 0;
+
+        for (auto type : { dsg::PedalType::attackDecay, dsg::PedalType::envelopeFilter, dsg::PedalType::optoFilter, dsg::PedalType::transparentDrive })
+            layout.place(type, dsg::PedalZone::pre, position++);
+
+        layout.place(dsg::PedalType::analogDelay, dsg::PedalZone::post, 0);
+        processor.getRig().setBoardLayout(layout);
+
+        for (const char* id : { "stalk_on", "snarl_on", "meow_on", "sphinx_on", "oldtom_on" })
+            processor.getParameters().getParameter(id)->setValueNotifyingHost(1.0f);
     }
 
 #ifdef DSG_NAM_EXAMPLES_DIR
@@ -304,7 +321,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         else
         {
             ours->showPage(Page::rig);
-            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" ? Section::pre : name == "post" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
+            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" || name == "newpedals" ? Section::pre : name == "post" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
         }
 
         // Let the editor read the parameters, as its timer would.
@@ -410,7 +427,7 @@ int main(int argc, char** argv)
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums | fretmap (and
     // fretmapscales, fretmaparps, fretmapname, fretmappractice), each with an optional "-light".
     if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums", "fretmap", "fretmapscales",
-                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9" }
+                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9", "newpedals" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0], args.size() >= 4 ? args[3] : juce::String());

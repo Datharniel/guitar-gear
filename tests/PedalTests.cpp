@@ -1782,3 +1782,65 @@ TEST_CASE("Meow: the photocell remembers a loud note for a while; Snarl lets go 
     REQUIRE(meow > 2.0);
     REQUIRE(meow > snarl + 1.5);
 }
+
+TEST_CASE("Stalk: notes swell in over Attack and fade over Decay; Poly swells a new note without dipping the others; Fuzz", "[pedals]")
+{
+    using P = std::pair<const char*, float>;
+    const auto run = [](const std::vector<float>& in, std::initializer_list<P> changes)
+    { return runPedal(PedalType::attackDecay, in, defaults(PedalType::attackDecay, changes)); };
+
+    // A held note from 0.2 s: the pick attack is gone and the note rises over the Attack time.
+    const auto note = sawNote(2.0, 0.2, 2.0, 0.2f);
+    {
+        const auto out = run(note, { P { "stalk_attack", 400.0f }, P { "stalk_decay", 8000.0f } });
+        const double start = dsg::test::rmsDb(out.data() + (size_t) (0.2 * 48000), 960) - dsg::test::rmsDb(note.data() + (size_t) (0.2 * 48000), 960);
+        const double middle = dsg::test::rmsDb(out.data() + (size_t) (0.38 * 48000), 960);
+        const double full = dsg::test::rmsDb(out.data() + (size_t) (0.7 * 48000), 960);
+        std::cout << "  stalk: first 20 ms " << start << " dB against the note; " << middle << " dB half way, " << full << " dB swelled\n";
+        REQUIRE(start < -20.0);
+        REQUIRE(middle < full - 3.0);
+        REQUIRE(middle > full - 20.0);
+    }
+
+    // Decay 200 ms: the held note is gone a second later.
+    {
+        const auto out = run(note, { P { "stalk_attack", 50.0f }, P { "stalk_decay", 200.0f } });
+        const double peakDb = dsg::test::rmsDb(out.data() + (size_t) (0.26 * 48000), 960);
+        const double later = dsg::test::rmsDb(out.data() + (size_t) (1.2 * 48000), 960);
+        std::cout << "  stalk: decay 200 ms, " << peakDb << " dB swelled, " << later << " dB a second later\n";
+        REQUIRE(later < peakDb - 40.0);
+    }
+
+    // A low note held, a high one from 1 s: Mono starts the swell again for both, Poly leaves the low one be.
+    std::vector<float> chord((size_t) (2.0 * 48000), 0.0f);
+
+    for (size_t i = (size_t) (0.1 * 48000); i < chord.size(); ++i)
+        chord[i] += 0.2f * (float) std::sin(2.0 * std::numbers::pi * 82.4 * (double) i / 48000.0);
+
+    for (size_t i = 48000; i < chord.size(); ++i) // a picked note: a strong attack that dies down
+    {
+        const double t = (double) (i - 48000) / 48000.0;
+        chord[i] += (float) ((0.15 + 0.5 * std::exp(-t / 0.15)) * std::sin(2.0 * std::numbers::pi * 2637.0 * t));
+    }
+
+    const auto lowDip = [&](float poly)
+    {
+        auto out = run(chord, { P { "stalk_attack", 300.0f }, P { "stalk_decay", 8000.0f }, P { "stalk_poly", poly } });
+        dsg::Biquad lp;
+        lp.setCoefficients(dsg::Biquad::lowPass(48000.0, 200.0));
+        lp.process(out.data(), (int) out.size());
+        return dsg::test::rmsDb(out.data() + (size_t) (1.02 * 48000), 2400) - dsg::test::rmsDb(out.data() + (size_t) (0.9 * 48000), 2400);
+    };
+
+    const double mono = lowDip(0.0f), poly = lowDip(1.0f);
+    std::cout << "  stalk: the low note when a high one starts: mono " << mono << " dB, poly " << poly << " dB\n";
+    REQUIRE(mono < -10.0);
+    REQUIRE(poly > -3.0);
+
+    // Fuzz on: a rich, sustained note.
+    const auto sineNote = sine(220.0, 1.5, 48000.0, 0.2f);
+    const double clean = harmonicsDb(run(sineNote, { P { "stalk_attack", 20.0f }, P { "stalk_decay", 8000.0f } }), 220.0);
+    const double fuzzed = harmonicsDb(run(sineNote, { P { "stalk_attack", 20.0f }, P { "stalk_decay", 8000.0f }, P { "stalk_fuzz_on", 1.0f } }), 220.0);
+    std::cout << "  stalk: harmonics " << clean << " dB clean, " << fuzzed << " dB with the fuzz\n";
+    REQUIRE(fuzzed > clean + 20.0);
+}

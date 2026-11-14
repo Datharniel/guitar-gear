@@ -133,6 +133,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/drums/DrumKit.cpp
     src/dsp/drums/DrumMachine.cpp
     src/dsp/drums/DrumSampler.cpp
+    src/dsp/pedals/AttackDecay.cpp
     src/dsp/pedals/Delays.cpp
     src/dsp/pedals/Drive.cpp
     src/dsp/pedals/Dynamics.cpp

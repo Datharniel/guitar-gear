@@ -203,6 +203,18 @@ constexpr Spec optoFilter[] { // milestone 14
     toggle("meow_down", "Down", false),
 };
 
+constexpr Spec attackDecay[] { // milestone 14
+    skewed("stalk_attack", "Attack", Unit::milliseconds, 5.0f, 3000.0f, 300.0f, 300.0f, 1.0f),
+    skewed("stalk_decay", "Decay", Unit::milliseconds, 30.0f, 8000.0f, 1500.0f, 1000.0f, 1.0f),
+    knob("stalk_sensitivity", "Sensitivity", 5.0f),
+    percent("stalk_blend", "Blend", 100.0f),
+    decibels("stalk_volume", "Volume", -24.0f, 12.0f, 0.0f),
+    knob("stalk_fuzz", "Gain", 5.0f), // the fuzz's
+    knob("stalk_tone", "Tone", 5.0f),
+    toggle("stalk_poly", "Poly", false),
+    toggle("stalk_fuzz_on", "Fuzz", false),
+};
+
 constexpr Spec graphicEq[] {
     decibels("geq_100", "100 Hz", -12.0f, 12.0f, 0.0f),
     decibels("geq_200", "200 Hz", -12.0f, 12.0f, 0.0f),
@@ -272,6 +284,7 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::analogDelay, "analogDelay", "Analog Delay", "Old Tom", "oldtom_on", PedalZone::post, analogDelay, milestone14VersionHint },
     { PedalType::envelopeFilter, "envelopeFilter", "Envelope Filter", "Snarl", "snarl_on", PedalZone::pre, envelopeFilter, milestone14VersionHint },
     { PedalType::optoFilter, "optoFilter", "Opto Filter", "Meow", "meow_on", PedalZone::pre, optoFilter, milestone14VersionHint },
+    { PedalType::attackDecay, "attackDecay", "Attack Decay", "Stalk", "stalk_on", PedalZone::pre, attackDecay, milestone14VersionHint },
 } };
 } // namespace
 
@@ -319,6 +332,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::analogDelay: return pedals::makeAnalogDelay();
         case PedalType::envelopeFilter: return pedals::makeEnvelopeFilter();
         case PedalType::optoFilter: return pedals::makeOptoFilter();
+        case PedalType::attackDecay: return pedals::makeAttackDecay();
     }
 
     return nullptr;

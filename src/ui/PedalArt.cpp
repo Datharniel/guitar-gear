@@ -186,6 +186,21 @@ struct KnobPlace
     bool labelAbove;
 };
 
+/** A wide pedal's knobs (5 to 8): four along the top, the rest under them (x across the whole face). */
+std::vector<KnobPlace> wideKnobPlaces(size_t count)
+{
+    std::vector<KnobPlace> places;
+    const size_t top = std::min<size_t>(4, count), bottom = std::min<size_t>(4, count - top);
+
+    for (size_t i = 0; i < top; ++i)
+        places.push_back({ { 0.14f + 0.24f * (float) i, 0.18f }, 0.085f, true });
+
+    for (size_t i = 0; i < bottom; ++i)
+        places.push_back({ { 0.5f + 0.24f * ((float) i - (float) (bottom - 1) * 0.5f), 0.37f }, 0.085f, false });
+
+    return places;
+}
+
 std::vector<KnobPlace> knobPlaces(size_t count)
 {
     switch (count)
@@ -597,6 +612,15 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
 }
 
 //==============================================================================
+/**
+    What a stompbox's sizes follow (labels, knobs, the switch): the face width of a standard pedal of this
+    height. A wide pedal (Stalk) keeps the same sizes and only spreads its controls further apart.
+*/
+static float stompUnit(juce::Rectangle<float> face)
+{
+    return std::min(face.getWidth(), face.getHeight() * 0.7f);
+}
+
 juce::Rectangle<float> pedalFace(juce::Rectangle<float> b)
 {
     return b.withTrimmedLeft(b.getWidth() * 0.06f)
@@ -842,7 +866,7 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
 {
     const auto parts = pedalParts(bounds, look);
     const auto face = parts.face;
-    const float fw = face.getWidth();
+    const float fw = stompUnit(face);
     const auto& finish = look.finish;
 
     drawEnclosure(g, face, bounds.getHeight() * 0.075f, finish);
@@ -909,7 +933,7 @@ void drawStompbox(juce::Graphics& g, juce::Rectangle<float> bounds, const PedalL
         drawLabel(g, look.buttons[i], juce::Rectangle<float>(fw * 0.26f, fw * 0.05f).withCentre(parts.buttons[i].translated(0.0f, -parts.buttonRadius * 1.75f)),
                   fw * 0.034f, finish.ink);
 
-    const auto nameArea = juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, fw, fw * 0.09f);
+    const auto nameArea = juce::Rectangle<float>(face.getX(), face.getY() + face.getHeight() * 0.9f, face.getWidth(), fw * 0.09f);
     drawLabel(g, look.name, nameArea, fw * 0.07f, finish.ink);
     printed.push_back(nameArea.withSizeKeepingCentre(fw * 0.6f, nameArea.getHeight() * 0.7f));
     chipPrint(g, printed, finish, fw);
@@ -1062,9 +1086,9 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
     }
 
     const auto face = pedalFace(bounds);
-    const float fw = face.getWidth(), fh = face.getHeight();
+    const float fw = stompUnit(face), fh = face.getHeight();
     parts.face = face;
-    const auto at = [&](juce::Point<float> unit) { return juce::Point<float> { face.getX() + unit.x * fw, face.getY() + unit.y * fh }; };
+    const auto at = [&](juce::Point<float> unit) { return juce::Point<float> { face.getX() + unit.x * face.getWidth(), face.getY() + unit.y * fh }; };
 
     if (! look.sliders.empty())
     {
@@ -1076,7 +1100,7 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
     }
     else
     {
-        const auto places = knobPlaces(std::min<size_t>(4, std::max<size_t>(1, look.knobs.size())));
+        const auto places = look.knobs.size() > 4 ? wideKnobPlaces(look.knobs.size()) : knobPlaces(std::max<size_t>(1, look.knobs.size()));
 
         for (size_t i = 0; i < places.size() && i < look.knobs.size(); ++i)
             parts.knobs.push_back({ at(places[i].centre), places[i].radius * fw, places[i].labelAbove });
@@ -1084,9 +1108,18 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
 
     parts.toggleSize = fw * 0.035f;
 
-    // Up to two toggles beside the knobs; three on a pedal with one or two knobs (a row under them).
-    for (const auto& place : togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(look.knobs.size() <= 2 ? 3 : 2, look.toggles.size())))
-        parts.toggles.push_back(at(place));
+    // Up to two toggles beside the knobs; three on a pedal with one or two knobs (a row under them); on a wide
+    // pedal, one at each end beside the icon.
+    if (look.knobs.size() > 4)
+    {
+        for (size_t i = 0; i < std::min<size_t>(2, look.toggles.size()); ++i)
+            parts.toggles.push_back(at({ i == 0 ? 0.14f : 0.86f, 0.55f }));
+    }
+    else
+    {
+        for (const auto& place : togglePlaces(std::min<size_t>(4, look.knobs.size()), std::min<size_t>(look.knobs.size() <= 2 ? 3 : 2, look.toggles.size())))
+            parts.toggles.push_back(at(place));
+    }
 
     parts.stomp = { face.getCentreX(), face.getY() + fh * 0.8f };
     parts.stompRadius = fw * 0.12f;
