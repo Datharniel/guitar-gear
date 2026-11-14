@@ -37,10 +37,11 @@ enum class PedalType : int
     pitchShifter,
     capture,
     space,
-    looper // milestone 10
+    looper,           // milestone 10
+    transparentDrive  // milestone 14
 };
 
-inline constexpr int numPedalTypes = 22;
+inline constexpr int numPedalTypes = 23;
 
 enum class PedalZone
 {

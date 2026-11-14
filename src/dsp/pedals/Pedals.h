@@ -42,4 +42,7 @@ std::unique_ptr<Pedal> makePitchShifter();
 // Looper.cpp (milestone 10)
 std::unique_ptr<Pedal> makeLooper();
 
+// Milestone 14
+std::unique_ptr<Pedal> makeTransparentDrive(); // Drive.cpp
+
 } // namespace dsg::pedals

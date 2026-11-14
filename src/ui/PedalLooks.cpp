@@ -42,6 +42,7 @@ Style styleFor(PedalType type)
         case PedalType::capture: return { 0xff2a2530, 0xffd9a99b, PedalIcon::copycat, 0.5f, "Copycat" };
         case PedalType::space: return { 0xff3d1b2f, 0xfff3d7e3, PedalIcon::alley, 0.55f, "Alley" };
         case PedalType::looper: return { 0xff17121a, 0xffff4fa6, PedalIcon::tail, 0.5f, "Chaser" };
+        case PedalType::transparentDrive: return { 0xffd9a99b, 0xff1a1416, PedalIcon::sphinx, 0.6f, "Sphinx" }; // rose gold: our nod to the gold original
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };

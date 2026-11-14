@@ -165,6 +165,12 @@ constexpr Spec reverb[] {
     addedLater(toggle("reverb_infinite", "Infinite", false), milestone14VersionHint, true), // milestone 14
 };
 
+constexpr Spec transparentDrive[] { // milestone 14
+    knob("sphinx_gain", "Gain", 4.0f),
+    knob("sphinx_treble", "Treble", 5.0f),
+    decibels("sphinx_output", "Output", -24.0f, 12.0f, 0.0f),
+};
+
 constexpr Spec graphicEq[] {
     decibels("geq_100", "100 Hz", -12.0f, 12.0f, 0.0f),
     decibels("geq_200", "200 Hz", -12.0f, 12.0f, 0.0f),
@@ -229,6 +235,8 @@ const std::array<PedalDescriptor, numPedalTypes> catalog { {
     { PedalType::capture, "capture", "NAM Capture", "Copycat", "cap_on", PedalZone::pre, capture, 3 },
     { PedalType::space, "space", "Space", "Alley", "space_on", PedalZone::post, space, 3 },
     { PedalType::looper, "looper", "Looper", "Tail Chaser", "looper_on", PedalZone::post, looper, looperVersionHint, 1 },
+    { PedalType::transparentDrive, "transparentDrive", "Transparent Drive", "Sphinx", "sphinx_on", PedalZone::pre, transparentDrive,
+      milestone14VersionHint },
 } };
 } // namespace
 
@@ -272,6 +280,7 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::capture: return makeCapturePedal();
         case PedalType::space: return makeSpacePedal();
         case PedalType::looper: return pedals::makeLooper();
+        case PedalType::transparentDrive: return pedals::makeTransparentDrive();
     }
 
     return nullptr;

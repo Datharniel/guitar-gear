@@ -36,7 +36,12 @@ enum class PedalIcon
     litter,   // Litter (octaver, milestone 7)
     yowl,     // Yowl (pitch shifter, milestone 7)
     copycat,  // Copycat (NAM capture, milestone 7)
-    alley     // Alley (Space: a room IR, milestone 7)
+    alley,    // Alley (Space: a room IR, milestone 7)
+    sphinx,   // Sphinx (transparent overdrive, milestone 14)
+    pocketWatch, // Old Tom (analog delay)
+    fangs,    // Snarl (envelope filter)
+    meow,     // Meow (opto envelope filter)
+    eyes      // Stalk (attack and decay swells)
 };
 
 struct PedalFinish

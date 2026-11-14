@@ -290,6 +290,91 @@ private:
 
 //==============================================================================
 /**
+    Sphinx: a "transparent" overdrive in the spirit of the Klon Centaur (own model, from published analyses
+    of the circuit; notes/research/new-pedals-2026-11-13.md):
+    - the guitar splits into a clean path and a drive path; one Gain knob turns the drive up and the clean
+      down together, and some clean always stays in (so the attack and the lows stay the guitar's own);
+    - the drive stage's gain runs from about 4.6 to 26, with the op-amp's bandwidth falling as it rises,
+      then germanium-like clipping: low and very soft, so it compresses more than it fuzzes;
+    - the two paths meet with a gentle hump around 1 kHz;
+    - Treble: an active treble control, -8 to +8 dB above about 1.2 kHz (5 = flat);
+    - Output: plenty of clean level, so at low Gain it is a clean boost.
+*/
+class TransparentDrive final : public DrivePedal
+{
+protected:
+    float outputTrim() const noexcept override { return 0.322f; } // Output 0 dB = bypassed loudness at the defaults
+
+    void resetCircuit() noexcept override
+    {
+        softClipTable(2.5); // built here, not on the audio thread
+        for (auto& s : clipState) s.reset();
+        previousClean.fill(0.0f);
+        for (auto& f : driveHighPass) f.reset();
+        for (auto& f : bandwidth) f.reset();
+        for (auto& f : cleanLowPass) f.reset();
+        for (auto& f : hump) f.reset();
+        for (auto& f : treble) f.reset();
+    }
+
+    void updateCircuit(float drive01, float tone01) noexcept override
+    {
+        gain = 4.6f + 21.2f * drive01 * drive01;           // 1 + 422k / (17k + 100k * (1 - taper))
+        cleanLevel = 0.15f + 0.85f * (1.0f - drive01);     // the dual-gang pot fades the clean out, never all of it
+        driveLevel = 0.06f + 0.74f * std::sqrt(drive01);
+
+        for (auto& f : driveHighPass) f.setCutoff(oversampledRate, 160.0);
+        for (auto& f : bandwidth) f.setCutoff(oversampledRate, 1.0e6 / gain * 0.35); // an op-amp of about 1 MHz
+        for (auto& f : cleanLowPass) f.setCutoff(oversampledRate, 4500.0);
+
+        const auto humpK = Biquad::peak(sampleRate, 1000.0, 0.7, 2.5);
+        const auto trebleK = Biquad::highShelf(sampleRate, 1200.0, 0.6, (tone01 - 0.5f) * 16.0f);
+
+        for (auto& f : hump) f.setCoefficients(humpK);
+        for (auto& f : treble) f.setCoefficients(trebleK);
+    }
+
+    void preFilter(int, float*, int) noexcept override {}
+
+    void clip(int c, float* x, int n) noexcept override
+    {
+        auto& hp = driveHighPass[(size_t) c];
+        auto& bw = bandwidth[(size_t) c];
+        auto& lp = cleanLowPass[(size_t) c];
+        auto& state = clipState[(size_t) c];
+        auto& clean = previousClean[(size_t) c];
+        const auto& table = softClipTable(2.5);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float drive = bw.lowPass(gain * hp.highPass(x[i]));
+            const float clipped = adaa(state, drive / germanium, [&table](double v) { return table.curve(v); }, table);
+
+            // The clean path gets the same half-sample delay as the anti-aliased clipper.
+            const float dry = lp.lowPass(0.5f * (x[i] + clean));
+            clean = x[i];
+            x[i] = cleanLevel * dry + driveLevel * germanium * clipped;
+        }
+    }
+
+    void postFilter(int c, float* x, int n) noexcept override
+    {
+        hump[(size_t) c].process(x, n);
+        treble[(size_t) c].process(x, n);
+    }
+
+private:
+    static constexpr float germanium = 0.3f; // a low, soft knee
+
+    float gain = 8.0f, cleanLevel = 0.6f, driveLevel = 0.6f;
+    std::array<AdaaState, maxChannels> clipState;
+    std::array<float, maxChannels> previousClean {};
+    std::array<OnePole, maxChannels> driveHighPass, bandwidth, cleanLowPass;
+    std::array<Biquad, maxChannels> hump, treble;
+};
+
+//==============================================================================
+/**
     Distortion in the spirit of the classic op-amp pedals with hard diode
     clipping to ground (own circuit model):
     - a gain stage whose gain rises above 60 Hz and again above 1.5 kHz,
@@ -570,6 +655,7 @@ private:
 };
 } // namespace
 
+std::unique_ptr<Pedal> makeTransparentDrive() { return std::make_unique<TransparentDrive>(); }
 std::unique_ptr<Pedal> makeOverdrive() { return std::make_unique<Overdrive>(); }
 std::unique_ptr<Pedal> makeDistortion() { return std::make_unique<Distortion>(); }
 std::unique_ptr<Pedal> makeFuzz() { return std::make_unique<Fuzz>(); }

@@ -519,6 +519,69 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
             blob(g, unit(0.56f, 0.72f), a.getWidth() * 0.03f, a.getHeight() * 0.025f, ink, random);
             break;
 
+        case PedalIcon::sphinx:
+            // A cat's head in the striped headdress of the sphinx.
+            stroke(line(a, { 0.32f, 0.36f }, { 0.35f, 0.04f }, 0.05f), 0.8f);
+            stroke(line(a, { 0.35f, 0.06f }, { 0.46f, 0.22f }, -0.05f), 0.8f);
+            stroke(line(a, { 0.68f, 0.36f }, { 0.65f, 0.04f }, -0.05f), 0.8f);
+            stroke(line(a, { 0.65f, 0.06f }, { 0.54f, 0.22f }, 0.05f), 0.8f);
+            stroke(arc(a, { 0.5f, 0.46f }, 0.17f, 0.2f, 0.95f * pi, 0.05f * pi), 0.8f);
+            stroke(line(a, { 0.3f, 0.3f }, { 0.12f, 0.96f }, 0.04f), 0.9f);
+            stroke(line(a, { 0.7f, 0.3f }, { 0.88f, 0.96f }, -0.04f), 0.9f);
+
+            for (int k = 0; k < 3; ++k)
+            {
+                const float y = 0.62f + 0.12f * (float) k;
+                stroke(line(a, { 0.24f - 0.03f * (float) k, y }, { 0.36f - 0.01f * (float) k, y + 0.02f }), 0.5f);
+                stroke(line(a, { 0.76f + 0.03f * (float) k, y }, { 0.64f + 0.01f * (float) k, y + 0.02f }), 0.5f);
+            }
+            break;
+
+        case PedalIcon::pocketWatch:
+            // A pocket watch with a cat's ears: memory.
+            stroke(arc(a, { 0.5f, 0.6f }, 0.32f, 0.32f, 0.0f, 2.0f * pi), 0.9f, true);
+            stroke(line(a, { 0.27f, 0.4f }, { 0.3f, 0.1f }, 0.04f), 0.75f);
+            stroke(line(a, { 0.3f, 0.12f }, { 0.43f, 0.29f }, -0.04f), 0.75f);
+            stroke(line(a, { 0.73f, 0.4f }, { 0.7f, 0.1f }, -0.04f), 0.75f);
+            stroke(line(a, { 0.7f, 0.12f }, { 0.57f, 0.29f }, 0.04f), 0.75f);
+            stroke(line(a, { 0.5f, 0.6f }, { 0.5f, 0.4f }), 0.6f);
+            stroke(line(a, { 0.5f, 0.6f }, { 0.64f, 0.68f }), 0.6f);
+            break;
+
+        case PedalIcon::fangs:
+            // A snarl: the upper lip drawn back over two fangs.
+            stroke(line(a, { 0.12f, 0.42f }, { 0.88f, 0.42f }, -0.12f), 1.0f);
+            stroke(line(a, { 0.33f, 0.44f }, { 0.39f, 0.8f }, -0.03f), 0.85f);
+            stroke(line(a, { 0.67f, 0.44f }, { 0.61f, 0.8f }, 0.03f), 0.85f);
+            stroke(arc(a, { 0.5f, 0.6f }, 0.3f, 0.3f, 0.65f * pi, 0.35f * pi), 0.7f);
+            break;
+
+        case PedalIcon::meow:
+            // A cat's open mouth, and the sound coming out of it.
+            stroke(arc(a, { 0.34f, 0.56f }, 0.16f, 0.22f, 0.0f, 2.0f * pi), 0.85f, true);
+            stroke(line(a, { 0.1f, 0.3f }, { 0.34f, 0.22f }, -0.08f), 0.6f);
+            stroke(line(a, { 0.58f, 0.3f }, { 0.34f, 0.22f }, 0.08f), 0.6f);
+
+            for (int k = 0; k < 2; ++k)
+                stroke(arc(a, { 0.34f, 0.56f }, 0.3f + 0.16f * (float) k, 0.34f + 0.16f * (float) k, -0.3f * pi, 0.3f * pi), 0.7f - 0.12f * (float) k);
+            break;
+
+        case PedalIcon::eyes:
+            // Two eyes over the grass, watching.
+            for (int k = 0; k < 2; ++k)
+            {
+                const float cx = k == 0 ? 0.32f : 0.68f;
+                stroke(arc(a, { cx, 0.36f }, 0.13f, 0.08f, 0.0f, 2.0f * pi), 0.6f, true);
+                stroke(line(a, { cx, 0.3f }, { cx, 0.42f }), 0.7f);
+            }
+
+            for (int k = 0; k < 5; ++k)
+            {
+                const float x = 0.1f + 0.2f * (float) k;
+                stroke(line(a, { x, 0.96f }, { x + 0.05f * (k % 2 == 0 ? 1.0f : -1.0f), 0.62f }, 0.05f), 0.6f);
+            }
+            break;
+
         case PedalIcon::tiptoe:
             for (int k = 0; k < 3; ++k)
             {

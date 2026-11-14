@@ -20,7 +20,7 @@ BoardLayout BoardLayout::allPedals()
     BoardLayout layout;
 
     for (auto type : { PedalType::wah, PedalType::capture, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
-                       PedalType::overdrive, PedalType::boost, PedalType::gate })
+                       PedalType::overdrive, PedalType::transparentDrive, PedalType::boost, PedalType::gate })
         layout.place(type, PedalZone::pre, numPedalUnits);
 
     for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::chorus, PedalType::phaser,

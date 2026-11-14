@@ -1547,3 +1547,64 @@ TEST_CASE("Every choice of a pedal is on a screen; printed labels never change w
         }
     }
 }
+
+//==============================================================================
+// Milestone 14 pedals
+namespace
+{
+/** Amplitude of one frequency in `signal` (a single DFT bin over a whole number of its periods). */
+double amplitudeAt(const std::vector<float>& signal, double frequency, size_t start, double sampleRate = 48000.0)
+{
+    const auto periods = (size_t) std::floor((double) (signal.size() - start) * frequency / sampleRate);
+    const auto length = (size_t) std::round((double) periods * sampleRate / frequency);
+    double re = 0.0, im = 0.0;
+
+    for (size_t i = 0; i < length; ++i)
+    {
+        const double phase = 2.0 * std::numbers::pi * frequency * (double) i / sampleRate;
+        re += signal[start + i] * std::cos(phase);
+        im += signal[start + i] * std::sin(phase);
+    }
+
+    return 2.0 * std::sqrt(re * re + im * im) / (double) length;
+}
+
+/** Harmonics 2 to 6 against the fundamental, in dB. */
+double harmonicsDb(const std::vector<float>& out, double frequency)
+{
+    double sum = 0.0;
+
+    for (int h = 2; h <= 6; ++h)
+        sum += std::pow(amplitudeAt(out, frequency * h, 24000), 2.0);
+
+    return 10.0 * std::log10(sum + 1.0e-30) - 20.0 * std::log10(amplitudeAt(out, frequency, 24000) + 1.0e-30);
+}
+} // namespace
+
+TEST_CASE("Sphinx: nearly clean at low gain, more drive as Gain rises, always some clean, an active treble", "[pedals]")
+{
+    const auto note = sine(220.0, 1.5, 48000.0, 0.3f);
+    const auto at = [&](float gain, float treble = 5.0f)
+    { return runPedal(PedalType::transparentDrive, note, defaults(PedalType::transparentDrive, { { "sphinx_gain", gain }, { "sphinx_treble", treble } })); };
+
+    const double low = harmonicsDb(at(0.0f), 220.0), middle = harmonicsDb(at(5.0f), 220.0), high = harmonicsDb(at(10.0f), 220.0);
+    std::cout << "  sphinx harmonics: gain 0 " << low << " dB, 5 " << middle << " dB, 10 " << high << " dB\n";
+    REQUIRE(low < -30.0);     // a clean boost at the bottom
+    REQUIRE(middle > low + 6.0);
+    REQUIRE(high > middle);
+    REQUIRE(high < -3.0);     // the clean path stays in: never a square wave
+
+    // Treble: -8 to +8 dB above about 1.2 kHz, flat at 5.
+    const auto bright = sine(5000.0, 1.0, 48000.0, 0.01f);
+    const auto trebleDb = [&](float treble)
+    {
+        const auto out = runPedal(PedalType::transparentDrive, bright,
+                                  defaults(PedalType::transparentDrive, { { "sphinx_gain", 0.0f }, { "sphinx_treble", treble } }));
+        return dsg::test::rmsDb(out, 24000);
+    };
+
+    const double flat = trebleDb(5.0f), up = trebleDb(10.0f), down = trebleDb(0.0f);
+    std::cout << "  sphinx treble at 5 kHz: " << down - flat << " / " << up - flat << " dB\n";
+    REQUIRE(up - flat == Catch::Approx(8.0).margin(1.5));
+    REQUIRE(down - flat == Catch::Approx(-8.0).margin(1.5));
+}
