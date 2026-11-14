@@ -1112,8 +1112,9 @@ PedalParts pedalParts(juce::Rectangle<float> bounds, const PedalLook& look)
     // pedal, one at each end beside the icon.
     if (look.knobs.size() > 4)
     {
-        for (size_t i = 0; i < std::min<size_t>(2, look.toggles.size()); ++i)
-            parts.toggles.push_back(at({ i == 0 ? 0.14f : 0.86f, 0.55f }));
+        // One at each end beside the icon, a third under the left one.
+        for (size_t i = 0; i < std::min<size_t>(3, look.toggles.size()); ++i)
+            parts.toggles.push_back(at({ i == 1 ? 0.86f : 0.14f, i == 2 ? 0.76f : 0.55f }));
     }
     else
     {

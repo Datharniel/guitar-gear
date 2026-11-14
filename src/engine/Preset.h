@@ -73,8 +73,12 @@ struct Preset
 
     static PresetParseResult fromJson(const juce::String& json);
 
-    /** The first preset: three scenes (Distortion, Clean, Ambient Clean) and empty slots. */
-    static Preset starterRig();
+    /**
+        The first preset: the four starter amps and cabs in eight scenes (Distortion, Clean, Ambient Clean,
+        Crunch, Chime, Lead, Funk and Swells). `version` 2 is the rig as 0.2 to 0.3.1 wrote it (six scenes,
+        two spare), kept to tell whether a player's copy is still untouched.
+    */
+    static Preset starterRig(int version = 3);
 
     bool operator==(const Preset&) const = default;
 };

@@ -303,8 +303,8 @@ private:
     std::atomic<int> expectedScene { -1 };
     std::atomic<bool> learning { false };
     std::atomic<bool> learnContinuous { false }, learnRestart { false };
-    std::array<std::uint8_t, 128> learnLastValue {}; // audio thread: per CC number, while learning a continuous target
-    std::array<std::uint8_t, 128> learnChanges {};
+    // Audio thread, while learning a continuous target: per CC number, which values it has sent (128 bits each).
+    std::array<std::array<std::uint64_t, 2>, 128> learnSeen {};
     std::atomic<float> expressionPosition { -1.0f };
     SpscQueue<MidiEvent, 16> learnedEvents;
     SpscQueue<MidiRouter::Action, 64> messageActions;

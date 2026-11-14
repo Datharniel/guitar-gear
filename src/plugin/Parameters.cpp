@@ -226,17 +226,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             if (pedal.versionHint == milestone14VersionHint && unitExists({ pedal.type, copy }))
                 addPedal({ pedal.type, copy });
 
-    for (int u = 0; u < numPedalUnits; ++u)
+    // Controls added to pedals after their release, oldest additions first (0.3.2: Old Tom's Sync, Stalk's Loop).
+    for (int hint = milestone14VersionHint; hint <= newestVersionHint; ++hint)
     {
-        const auto unit = PedalUnit::fromIndex(u);
-        const auto& pedal = describe(unit.type);
+        for (int u = 0; u < numPedalUnits; ++u)
+        {
+            const auto unit = PedalUnit::fromIndex(u);
+            const auto& pedal = describe(unit.type);
 
-        if (! unitExists(unit))
-            continue;
+            if (! unitExists(unit))
+                continue;
 
-        for (size_t k = 0; k < pedal.parameters.size(); ++k)
-            if (pedal.parameters[k].versionHint == milestone14VersionHint && pedal.versionHint < milestone14VersionHint)
-                layout.add(pedalParameter(unitInfo(unit), (int) k, milestone14VersionHint));
+            for (size_t k = 0; k < pedal.parameters.size(); ++k)
+                if (pedal.parameters[k].versionHint == hint && pedal.versionHint < hint)
+                    layout.add(pedalParameter(unitInfo(unit), (int) k, hint));
+        }
     }
 
     return layout;

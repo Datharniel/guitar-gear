@@ -65,7 +65,9 @@ public:
     void setParameters(const float* v) noexcept override
     {
         const float gain01 = std::clamp(v[0], 0.0f, 10.0f) / 10.0f;
-        sensitivity = expMap(gain01, 1.5f, 60.0f);
+        // Set on real DI recordings (peaks around -6 dBFS): at Gain 5 a firm pick opens the filter most of the
+        // way and soft playing leaves it low; more than this and it sticks at the top, thin and quiet.
+        sensitivity = expMap(gain01, 0.5f, 16.0f);
         q.setTarget(expMap(std::clamp(v[1], 0.0f, 10.0f) / 10.0f, 0.8f, character == Character::opto ? 9.0f : 12.0f));
 
         if (character == Character::quick)
@@ -78,7 +80,7 @@ public:
 
             // Boost: the pre-amp drives the filter (Gain is then a volume too, as on the Q-Tron).
             preamp = boost ? expMap(gain01, 1.5f, 6.0f) : 1.0f;
-            outputGain.setTarget(boost ? 1.0f / std::sqrt(preamp) : 1.0f);
+            outputGain.setTarget(boost ? std::pow(preamp, -0.75f) : 1.0f); // louder with Gain, as on the Q-Tron, but not by much
         }
         else
         {

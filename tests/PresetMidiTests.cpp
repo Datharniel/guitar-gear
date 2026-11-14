@@ -260,13 +260,16 @@ TEST_CASE("Presets survive a JSON round trip", "[preset]")
     REQUIRE(*parsed.preset == preset);
 }
 
-TEST_CASE("The starter rig: six scenes over the four starter amps, each with its own cab", "[preset]")
+TEST_CASE("The starter rig: eight scenes over the four starter amps, each with its own cab", "[preset]")
 {
     const auto preset = dsg::Preset::starterRig();
-    const char* names[] { "Distortion", "Clean", "Ambient Clean", "Crunch", "Chime", "Lead" };
-    const float slots[] { 0.0f, 1.0f, 1.0f, 3.0f, 2.0f, 0.0f };
+    const char* names[] { "Distortion", "Clean", "Ambient Clean", "Crunch", "Chime", "Lead", "Funk", "Swells" };
+    const float slots[] { 0.0f, 1.0f, 1.0f, 3.0f, 2.0f, 0.0f, 1.0f, 1.0f };
+    REQUIRE(preset.scenes[6].values.at("meow_on") == 1.0f);
+    REQUIRE(preset.scenes[7].values.at("stalk_on") == 1.0f);
+    REQUIRE(dsg::Preset::starterRig(2).scenes[6].name == "Scene 7"); // as 0.2 to 0.3.1 wrote it
 
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         REQUIRE(preset.scenes[(size_t) i].name == names[i]);
         REQUIRE(preset.scenes[(size_t) i].values.at(dsg::params::id::ampSlot) == slots[i]);
@@ -331,7 +334,7 @@ TEST_CASE("Preset library lists, numbers and saves presets", "[preset]")
 TEST_CASE("Factory presets: complete, numbered, portable, and installed once without overwriting", "[preset]")
 {
     const auto presets = dsg::factoryPresets();
-    REQUIRE(presets.size() == 6);
+    REQUIRE(presets.size() == 8);
     std::set<int> numbers;
 
     for (const auto& preset : presets)
@@ -363,12 +366,12 @@ TEST_CASE("Factory presets: complete, numbered, portable, and installed once wit
     const juce::TemporaryFile folder;
     dsg::PresetLibrary library(folder.getFile());
     library.installFactoryPresets();
-    REQUIRE(library.size() == 6);
+    REQUIRE(library.size() == 8);
 
     // A preset the user deleted stays deleted; one they changed is not overwritten.
     library.fileAt(1).deleteFile();
     library.installFactoryPresets();
     library.rescan();
-    REQUIRE(library.size() == 5);
+    REQUIRE(library.size() == 7);
     folder.getFile().deleteRecursively();
 }

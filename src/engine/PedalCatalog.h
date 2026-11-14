@@ -134,6 +134,9 @@ inline constexpr int looperVersionHint = 5;
 /** Version hint of the milestone 14 pedals, their copies and the controls added to older pedals then. */
 inline constexpr int milestone14VersionHint = 7;
 
+/** Version hint of the controls added in 0.3.2 (Old Tom's Sync, Stalk's Loop). The newest hint in use. */
+inline constexpr int newestVersionHint = 8;
+
 /**
     One pedal on the board: a type and which of its copies. Its index is
     copy * numPedalTypes + type, so the original (copy 0) has the type's own

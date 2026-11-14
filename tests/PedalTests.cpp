@@ -1844,3 +1844,56 @@ TEST_CASE("Stalk: notes swell in over Attack and fade over Decay; Poly swells a 
     std::cout << "  stalk: harmonics " << clean << " dB clean, " << fuzzed << " dB with the fuzz\n";
     REQUIRE(fuzzed > clean + 20.0);
 }
+
+TEST_CASE("Old Tom, Sync: the delay snaps to the note value nearest the knob at the tempo", "[pedals]")
+{
+    // The context's tempo is 120 BPM. Knob at 300 ms: the quarter-note triplet (333 ms) is nearest in ratio;
+    // at 480 ms the quarter (500 ms); at 130 ms the sixteenth (125 ms); at 260 ms the eighth (250 ms).
+    for (const auto [knob, expected] : { std::pair { 300.0f, 333.3 }, std::pair { 480.0f, 500.0 }, std::pair { 130.0f, 125.0 },
+                                         std::pair { 260.0f, 250.0 } })
+    {
+        const auto out = runPedal(PedalType::analogDelay, impulse(48000, 4800),
+                                  defaults(PedalType::analogDelay, { { "oldtom_delay", knob }, { "oldtom_sync", 1.0f }, { "oldtom_blend", 100.0f },
+                                                                     { "oldtom_depth", 0.0f }, { "oldtom_feedback", 0.0f } }));
+        const auto loudest = (size_t) std::distance(out.begin(), std::max_element(out.begin(), out.end(), [](float a, float b) { return std::abs(a) < std::abs(b); }));
+        INFO("knob " << knob);
+        REQUIRE((double) (loudest - 4800) / 48.0 == Catch::Approx(expected).margin(4.0));
+    }
+}
+
+TEST_CASE("Stalk, Loop: a held note pulses by itself; without it the note swells once", "[pedals]")
+{
+    const auto note = sawNote(3.0, 0.2, 3.0, 0.2f);
+    const auto dips = [&](float loop)
+    {
+        const auto out = runPedal(PedalType::attackDecay, note,
+                                  defaults(PedalType::attackDecay, { { "stalk_attack", 40.0f }, { "stalk_decay", 300.0f }, { "stalk_loop", loop } }));
+        // Count the times the level (10 ms windows) falls 15 dB below the loudest after the first second.
+        std::vector<double> level;
+
+        for (size_t s = 48000; s + 480 <= out.size(); s += 480)
+            level.push_back(dsg::test::rmsDb(out.data() + s, 480));
+
+        const double top = *std::max_element(level.begin(), level.end());
+        int count = 0;
+        bool low = false;
+
+        for (const double l : level)
+        {
+            const bool now = l < top - 15.0;
+            count += now && ! low ? 1 : 0;
+            low = now;
+        }
+
+        return std::pair { count, top };
+    };
+
+    const auto [looping, loopTop] = dips(1.0f);
+    const auto [once, onceTop] = dips(0.0f);
+    std::cout << "  stalk loop: " << looping << " pulses in 2 s (top " << loopTop << " dB); without: top " << onceTop << " dB\n";
+    REQUIRE(looping >= 6);   // a cycle every 190 ms or so
+    REQUIRE(looping <= 16);
+    REQUIRE(loopTop > -40.0);
+    REQUIRE(onceTop < -60.0); // the single swell has long died away
+    juce::ignoreUnused(once);
+}

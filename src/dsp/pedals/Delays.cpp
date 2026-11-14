@@ -321,6 +321,8 @@ private:
     self-oscillation at the top of its travel; Depth sets how much the repeats are modulated, Rate picks
     the speed (Chorus slow, Medium, Vibrato fast) and Square makes the modulation jump between two delay
     times instead of sweeping. Blend from all dry to all wet. Mono repeats on both sides. Trails.
+    Sync (ours, not the original's): the delay snaps to the note value nearest the Delay knob at the tempo
+    (a sixteenth to a dotted quarter, whichever fit in 550 ms).
 */
 class AnalogDelay final : public DelayPedal
 {
@@ -339,7 +341,8 @@ public:
 
     void setParameters(const float* v) noexcept override
     {
-        setTiming(std::clamp(v[0], 30.0f, maxSeconds * 1000.0f), 0.0f);
+        knobMs = std::clamp(v[0], 30.0f, maxSeconds * 1000.0f);
+        sync = v[6] > 0.5f;
 
         // The last fifth of the knob climbs from 0.8 to 1.25: the repeats grow and run away, held by the overload.
         const float knob = std::clamp(v[1] * 0.01f, 0.0f, 1.0f);
@@ -353,6 +356,7 @@ public:
 
     void process(float* const* ch, int numChannels, int numSamples, const PedalContext& context) noexcept override
     {
+        setTiming(sync ? snapped(knobMs, context.tempoBpm) : knobMs, 0.0f);
         const float target = beginBlock(context);
 
         // The chips' bandwidth falls as their clock slows for longer delays (two 4096-stage chips in a row).
@@ -404,6 +408,30 @@ private:
     static constexpr std::array<float, 3> rates { 0.7f, 2.4f, 6.0f };         // Chorus, Medium, Vibrato
     static constexpr std::array<float, 3> modulationMs { 3.0f, 1.2f, 0.9f }; // the swing at Depth 10: about 14, 20 and 37 cents
 
+    /** The note value nearest `ms` (in ratio) at the tempo, among those the delay can reach. */
+    static float snapped(float ms, double tempoBpm) noexcept
+    {
+        constexpr double beats[] { 0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75, 1.0, 1.5 };
+        const double beatMs = 60000.0 / std::max(20.0, tempoBpm);
+        double best = std::min(beats[0] * beatMs, (double) maxSeconds * 1000.0), bestDistance = 1.0e9;
+
+        for (const double b : beats)
+        {
+            const double candidate = b * beatMs;
+
+            if (candidate < 30.0 || candidate > maxSeconds * 1000.0)
+                continue;
+
+            if (const double distance = std::abs(std::log(candidate / ms)); distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+
+        return (float) best;
+    }
+
     void clearBuffers() noexcept override
     {
         line.clear();
@@ -419,9 +447,9 @@ private:
     LinearSmoother depth;
     Biquad antiAlias, reconstruction;
     OnePole lowCut, squareSmoothing;
-    float appliedBandwidth = -1.0f;
+    float appliedBandwidth = -1.0f, knobMs = 300.0f;
     int rate = 0;
-    bool square = false;
+    bool square = false, sync = false;
 };
 } // namespace
 

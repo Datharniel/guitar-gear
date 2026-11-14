@@ -8,6 +8,7 @@
 #include "engine/PedalCatalog.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace dsg
@@ -473,25 +474,18 @@ void PluginProcessor::handleMidi(const juce::MidiBuffer& midi) noexcept
         {
             if (learnContinuous.load(std::memory_order_relaxed))
             {
-                // A pedal or knob: wait for a CC that moves (three changes of value on the same number).
+                // A pedal or knob: wait for a CC that has sent three different values. A footswitch only ever
+                // sends two (down and up), however often it is pressed, so it is never taken for the pedal.
                 if (learnRestart.exchange(false, std::memory_order_relaxed))
-                {
-                    learnLastValue.fill(255);
-                    learnChanges.fill(0);
-                }
+                    learnSeen = {};
 
                 if (event.type != MidiEvent::Type::controlChange)
                     continue;
 
-                auto& last = learnLastValue[event.number];
-                auto& changes = learnChanges[event.number];
+                auto& seen = learnSeen[event.number];
+                seen[(size_t) (event.value >> 6) & 1u] |= std::uint64_t { 1 } << (event.value & 63u);
 
-                if (last != 255 && last != event.value && changes < 255)
-                    ++changes;
-
-                last = (std::uint8_t) event.value;
-
-                if (changes < 3)
+                if (std::popcount(seen[0]) + std::popcount(seen[1]) < 3)
                     continue;
             }
 

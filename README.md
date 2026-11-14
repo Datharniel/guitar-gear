@@ -64,7 +64,7 @@ The same run also has a plain zip, for copying by hand ([docs/WINDOWS.md](docs/W
 
 1. **Standalone:** open the app, then Options > Audio/MIDI Settings. Choose your audio interface, 48 kHz, and a buffer of 128 samples (64 if your computer keeps up). The audio input is never muted at launch: the guitar is the input.
 2. **Settings > Input > Guitar on:** the input your guitar is plugged into (Input 1, Input 2 or both).
-3. Play: the **Starter Rig** opens with four amps and their cabs already loaded (the [starter tones](#starter-tones)), and six scenes: Distortion, Clean, Ambient Clean, Crunch, Chime and Lead. No account and no download needed.
+3. Play: the **Starter Rig** opens with four amps and their cabs already loaded (the [starter tones](#starter-tones)), and eight scenes: Distortion, Clean, Ambient Clean, Crunch, Chime, Lead, Funk and Swells. No account and no download needed. Two more presets play on the same tones: **Funk Machine** and **Dream Machine**.
 4. Set **Input** in the header so the input meter peaks around the middle. Set **Output** for your listening level.
 5. For more amps, load your own `.nam` captures and IR `.wav` files into the slots, or find thousands on the TONE3000 page (free account). If the Starter Rig's amps were removed, a short setup asks for an amp.
 
@@ -221,7 +221,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Nine Lives | Vibrato | Rate, Depth | |
 | Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong | trails |
 | Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation | trails |
-| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix, Infinite | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring, Reverse (the reverb swells up backwards; Decay sets the length of each swell), Flerb (a hall through a slow flanger), Echo (repeats a quarter note apart at the tempo; Decay sets how long they last); trails. **Infinite** holds what is ringing for as long as it is on, and you play over it (not stored in scenes; learn it to a footswitch with *How the message is read* > *Above 0 = on* to hold it while the footswitch is down) |
+| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix, Infinite | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring, Reverse (the reverb swells up backwards; Decay sets the length of each swell), Flerb (a hall through a slow flanger), Echo (repeats a quarter note apart at the tempo; Decay sets how long they last); trails. **Infinite** holds what is ringing for as long as it is on, and you play over it (not stored in scenes; learned to a footswitch, it is on while the footswitch is held down, when the controller sends a message as it comes up: CC 127 then 0, or notes; right-click the mapping > *How the message is read* to make it toggle instead) |
 | Stripes | Graphic EQ | 100 Hz to 6.4 kHz (±12 dB), Level | |
 | Tiptoe | Volume | Volume | for the expression pedal |
 | Litter | Octaver | Oct Down, Oct Up, Dry | tracks single notes down to a low E1, no latency |
@@ -230,10 +230,10 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Alley | Space | Mix, Level | the room your guitar plays in: a room IR (stereo, up to 8 s); trails |
 | Tail Chaser | Looper | Level | up to 60 s; one per board; see below |
 | Sphinx | Transparent overdrive (after the Klon Centaur) | Gain, Treble, Output | one Gain knob turns the drive up and the clean down (some clean always stays); a clean boost at the bottom |
-| Old Tom | Analog delay (after the Deluxe Memory Man) | Delay (30 to 550 ms), Feedback, Blend, Depth, Rate, Square | repeats darker the longer the delay; Feedback runs away at the top; Rate: Chorus, Medium or Vibrato; Square jumps between two delay times; trails |
+| Old Tom | Analog delay (after the Deluxe Memory Man) | Delay (30 to 550 ms), Feedback, Blend, Depth, Rate, Square, Sync | repeats darker the longer the delay; Feedback runs away at the top; Rate: Chorus, Medium or Vibrato; Square jumps between two delay times; Sync snaps the delay to the note value nearest the Delay knob at the tempo (a sixteenth to a dotted quarter); trails |
 | Snarl | Envelope filter (after the Q-Tron and Mu-Tron III) | Gain, Peak, Mode, Hi, Down, Boost | plays harder, opens further; LP, BP, HP or Mix (band-pass with the dry guitar); Boost drives the filter for the "chewy" sound |
 | Meow | Envelope filter (after the Keeley Neutrino) | Gain, Peak, Level, Filter, Hi, Down | an optocoupler's response: smoother, follows loud notes more, and lets go slowly |
-| Stalk | Attack and decay swells (after the EHX Attack Decay) | Attack, Decay, Sensitivity, Blend, Volume, Gain, Tone, Poly, Fuzz | each note fades in over Attack and away over Decay, like tape backwards; Poly: four bands, so a new note in another register swells on its own (notes in the same band share one swell); Fuzz before the swells |
+| Stalk | Attack and decay swells (after the EHX Attack Decay) | Attack, Decay, Sensitivity, Blend, Volume, Gain, Tone, Poly, Fuzz, Loop | each note fades in over Attack and away over Decay, like tape backwards; Poly: four bands, so a new note in another register swells on its own (notes in the same band share one swell); Fuzz before the swells; Loop: the swell starts again by itself (short times: a tremolo; long ones: a slow pulse) |
 
 - **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
 - **Tail Chaser (looper):**
@@ -281,16 +281,18 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 ### Factory presets
 
-The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted. (One exception: a Starter Rig saved by version 0.1, still empty and unchanged, is replaced by the one with the starter tones.)
+The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted. (One exception: a Starter Rig you never changed moves on with the versions. 0.1's empty one got the starter tones, and 0.2's six scenes get Funk and Swells. Change anything in it, or learn a footswitch in it, and it is yours and stays as it is.)
 
 | # | Preset | Scenes | Tones (TONE3000, by their creators) |
 |---|---|---|---|
-| 0 | Starter Rig | Distortion, Clean, Ambient Clean, Crunch, Chime, Lead | the [starter tones](#starter-tones) (no TONE3000 needed) |
+| 0 | Starter Rig | Distortion, Clean, Ambient Clean, Crunch, Chime, Lead, Funk (Meow), Swells (Stalk, Old Tom) | the [starter tones](#starter-tones) (no TONE3000 needed) |
 | 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient, Crunch, Atmos Lead | EVH 5150 50W Stealth (petrc), 1971 Fender Twin Reverb (dahmanmusic), Mesa Dual Rectifier 2025 (Deathblossomaudio); Mesa Oversized 4x12 V30 (jpisoutoftune), Mesa OS 4x12 (scottcorgan), Matchless 2x12 (wendycabs) |
 | 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | the same |
 | 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | Marshall Plexi Super Lead 1959 (diogodamin), 1971 Fender Twin Reverb, Vox AC30HW (bhindman); Marshall 1960TV 4x12 Greenback (OutmodedElectronics), Matchless 2x12 |
 | 4 | Hard Rock | Rhythm, Lead, Clean, Plexi, Wah Solo (expression pedal on the wah), Big Rhythm | Marshall JCM800 2203 with an OD808 boost (scottcorgan), 1971 Fender Twin Reverb, Marshall Plexi; Marshall 1960TV Greenback, Matchless 2x12 |
 | 5 | Blues | Clean Blues, Edge, Lead, Dumble, Slapback, Trem Clean | Fender '65 Deluxe Reverb, plain and with a Klon (payday), 1976 Deluxe Reverb with the Dumble ODS mod (dahmanmusic); 1966 Deluxe Reverb 1x12 (guayabo2225), Matchless 2x12 |
+| 6 | Funk Machine | Quack (Meow), Chewy (Snarl, Boost and Down), Thump, Phase Funk, Sphinx Crunch, Dirty Funk, Wah Lead, Slap Clean (Old Tom) | the starter tones |
+| 7 | Dream Machine | Swell Pad (Stalk), Backwards (Savanna Reverse), Flerb, Old Tom, Poly Clouds (Stalk Poly, Shimmer), Violin Fuzz, Pulse (Stalk Loop, Echo), Sphinx Lead | the starter tones |
 
 Factory presets keep their tones as TONE3000 ids, not as file paths, so they work on any computer:
 - a tone already in your TONE3000 library plays at once;
@@ -322,7 +324,7 @@ Any controller works: the plugin learns what it sends (Program Change, Control C
   2. Press the footswitch.
   3. Right-click again to choose how the message is read (every message; above 0 = on; toggle on every message; toggle on press) or to remove it.
 - **Expression pedal** (for example plugged into the Chocolate):
-  1. Presets page > **Expression pedal...** > *Learn MIDI*, then rock the pedal from heel to toe a couple of times. (Also in a scene's right-click menu > *Expression pedal controls*.) Learning a pedal or a knob waits for a controller whose value changes three times, so a footswitch is not taken by mistake; do not press footswitches while learning.
+  1. Presets page > **Expression pedal...** > *Learn MIDI*, then rock the pedal from heel to toe a couple of times. (Also in a scene's right-click menu > *Expression pedal controls*.) Learning a pedal or a knob waits for a controller that has sent three different values, so a footswitch (which only ever sends two) is never taken by mistake.
   2. That is all: every scene starts on **Auto**, where the pedal moves the foot pedal that is on in that scene (Prowl Wah, Yowl or Tiptoe; the first in the chain if several are on). Switch the wah on in one scene and the whammy in another, and the pedal follows as you change scenes, or as you stomp them on and off.
   3. To choose yourself: right-click a scene > *Expression pedal controls* > any knob, or *None*. *Use this scene's choice in every scene* copies it to all eight.
   - The wah follows the pedal only with its Mode on *Expression* (on *Auto* it follows your picking).

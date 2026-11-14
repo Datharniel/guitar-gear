@@ -66,6 +66,11 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
 
         case MidiTarget::Kind::parameter:
         case MidiTarget::Kind::expression:
+            // A control that is played, not stored (Savanna's Infinite): on while the footswitch is held down,
+            // when the controller says when it comes up; otherwise it toggles like any switch.
+            if (isLiveControl(target.parameterId) && ! isProgram && ! zeroValue)
+                return SwitchMode::onOff;
+
             if (parameterIsSwitch || event.type != MidiEvent::Type::controlChange)
                 return isProgram || zeroValue ? SwitchMode::toggleEvery : SwitchMode::togglePress;
 

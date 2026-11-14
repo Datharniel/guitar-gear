@@ -180,6 +180,7 @@ constexpr Spec analogDelay[] { // milestone 14
     knob("oldtom_depth", "Depth", 3.0f),
     choice("oldtom_rate", "Rate", analogDelayRates, 0),
     toggle("oldtom_square", "Square", false),
+    addedLater(toggle("oldtom_sync", "Sync", false), newestVersionHint), // 0.3.2
 };
 
 constexpr const char* envelopeModes[] { "LP", "BP", "HP", "Mix" };
@@ -213,6 +214,7 @@ constexpr Spec attackDecay[] { // milestone 14
     knob("stalk_tone", "Tone", 5.0f),
     toggle("stalk_poly", "Poly", false),
     toggle("stalk_fuzz_on", "Fuzz", false),
+    addedLater(toggle("stalk_loop", "Loop", false), newestVersionHint), // 0.3.2
 };
 
 constexpr Spec graphicEq[] {

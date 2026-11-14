@@ -339,8 +339,8 @@ TEST_CASE("Learning the expression pedal skips Bank Select and footswitches, and
     rig.block(&bankSelect);
     rig.block(&program);
 
-    // A footswitch in CC mode: press and release.
-    for (int value : { 127, 0 })
+    // A footswitch in CC mode, pressed and released three times: only ever two values, so never the pedal.
+    for (int value : { 127, 0, 127, 0, 127, 0 })
     {
         const auto footswitch = juce::MidiMessage::controllerEvent(1, 20, value);
         rig.block(&footswitch);
@@ -559,6 +559,35 @@ TEST_CASE("MIDI Learn: a controller that only sends CC 24 = 0 selects a scene", 
 
     rig.processor.getRig().removeMappings({ dsg::MidiTarget::Kind::scene, 2, {} });
     REQUIRE(rig.processor.getRig().getMidiSettings().mappings.empty());
+}
+
+TEST_CASE("MIDI Learn on Savanna's Infinite: on while the footswitch is held, off when it comes up", "[scenes][midi]")
+{
+    Rig rig;
+    const dsg::MidiTarget infinite { dsg::MidiTarget::Kind::parameter, 0, "reverb_infinite" };
+    rig.processor.startMidiLearn(infinite);
+
+    const auto press = juce::MidiMessage::controllerEvent(1, 21, 127);
+    const auto release = juce::MidiMessage::controllerEvent(1, 21, 0);
+    rig.block(&press);
+    rig.processor.updateFromEngine();
+    rig.block(&release);
+
+    const auto mappings = rig.processor.getRig().mappingsFor(infinite);
+    REQUIRE(mappings.size() == 1);
+    REQUIRE(mappings[0].mode == dsg::SwitchMode::onOff);
+    REQUIRE_FALSE(rig.processor.getRig().isInPreset(mappings[0])); // played, not part of a preset
+
+    rig.wait(150);
+    rig.block(&press);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("reverb_infinite") == 1.0f);
+    rig.wait(150);
+    rig.block(&release);
+    rig.processor.updateFromEngine();
+    REQUIRE(rig.plain("reverb_infinite") == 0.0f);
+
+    rig.processor.getRig().removeMappings(infinite);
 }
 
 TEST_CASE("MIDI Learn on a toggle: press and release from a momentary footswitch toggles once", "[scenes][midi]")

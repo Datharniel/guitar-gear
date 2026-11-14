@@ -115,6 +115,40 @@ TEST_CASE("Starter tones: every amp and cab loads, the amps carry a loudness, an
     CHECK(*loudest - *quietest < 8.0f); // normalised by their loudness: no rig jumps out
 }
 
+TEST_CASE("Factory presets: an untouched 0.2 Starter Rig gets Funk and Swells; one the player changed is kept", "[starter][preset]")
+{
+    for (const int change : { 0, 1, 2 }) // untouched; a knob moved; a footswitch learned in it
+    {
+        INFO("change " << change);
+        const juce::TemporaryFile folder;
+        folder.getFile().createDirectory();
+        dsg::PresetLibrary library(folder.getFile());
+        auto saved = dsg::Preset::starterRig(2);
+
+        // As a 0.2 file had it: without the pedals added since.
+        for (auto& scene : saved.scenes)
+            std::erase_if(scene.values, [](const auto& entry) { return entry.first.startsWith("stalk_") || entry.first.startsWith("meow_"); });
+
+        if (change == 1)
+            saved.scenes[1].values["amp_treble"] = 7.0f;
+
+        if (change == 2)
+            saved.midiMappings.push_back({ { dsg::MidiSource::Type::controlChange, 0, 30 }, { dsg::MidiTarget::Kind::parameter, 0, "od_on" } });
+
+        juce::String error;
+        const auto file = folder.getFile().getChildFile("Starter Rig" + juce::String(dsg::Preset::fileExtension));
+        REQUIRE(library.save(saved, file, error));
+        folder.getFile().getChildFile(".factory-presets").replaceWithText("2");
+
+        library.installFactoryPresets();
+        const auto loaded = library.load(file);
+        REQUIRE(loaded.preset.has_value());
+        CHECK(loaded.preset->scenes[6].name == (change == 0 ? "Funk" : "Scene 7"));
+        CHECK(folder.getFile().getChildFile("Funk Machine" + juce::String(dsg::Preset::fileExtension)).existsAsFile()); // new presets arrive either way
+        folder.getFile().deleteRecursively();
+    }
+}
+
 TEST_CASE("Factory presets: the old empty Starter Rig gets the starter tones; one the player changed is kept", "[starter][preset]")
 {
     // The Starter Rig as versions before 0.2 saved it: empty slots, three scenes, then "Scene 4" to "Scene 8".

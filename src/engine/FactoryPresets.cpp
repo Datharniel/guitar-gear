@@ -1,6 +1,7 @@
 #include "engine/FactoryPresets.h"
 
 #include "engine/Pedalboard.h"
+#include "engine/StarterPack.h"
 #include "plugin/Parameters.h"
 
 #include <initializer_list>
@@ -244,11 +245,95 @@ Preset blues()
                    });
     return p;
 }
+
+//==============================================================================
+/** The starter tones, as the Starter Rig has them: A Peavey 5150, B Fender Twin Reverb, C Vox AC15, D Marshall JVM. */
+std::array<SlotFile, Preset::numSlots> starterSlots(bool cabs)
+{
+    std::array<SlotFile, Preset::numSlots> slots;
+
+    for (size_t i = 0; i < slots.size(); ++i)
+        slots[i] = { cabs ? starter::cabPath(starter::cabs[i]) : starter::ampPath(starter::amps[i]), {}, {}, {} };
+
+    return slots;
+}
+
+// Funk and fusion on the starter tones: the two envelope filters (Snarl, Meow), the Sphinx and Old Tom.
+Preset funkMachine()
+{
+    using T = PedalType;
+    return rig("Funk Machine", 6, starterSlots(false), starterSlots(true),
+               { T::compressor, T::envelopeFilter, T::optoFilter, T::transparentDrive }, { T::phaser, T::analogDelay, T::reverb },
+               {
+                   scene("Quack", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_treble", 5.5f }, { "comp_on", 1 }, { "comp_sustain", 5 }, { "comp_attack", 15 },
+                                    { "meow_on", 1 }, { "meow_gain", 6 }, { "meow_peak", 7 }, { "meow_filter", 1 }, { "meow_range", 1 }, { "meow_level", 4 },
+                                    { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 0.9f }, { "reverb_mix", 12 } }),
+                   scene("Chewy", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_level", 2 }, { "snarl_on", 1 }, { "snarl_gain", 6 }, { "snarl_peak", 7 }, { "snarl_mode", 1 },
+                                    { "snarl_range", 0 }, { "snarl_down", 1 }, { "snarl_boost", 1 },
+                                    { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 0.9f }, { "reverb_mix", 12 } }),
+                   scene("Thump", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_bass", 5.5f }, { "comp_on", 1 }, { "comp_sustain", 4 },
+                                    { "snarl_on", 1 }, { "snarl_gain", 5.5f }, { "snarl_peak", 5 }, { "snarl_mode", 0 }, { "snarl_range", 0 },
+                                    { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 0.8f }, { "reverb_mix", 10 } }),
+                   scene("Phase Funk", { { "amp_slot", 2 }, { "cab_slot", 2 }, { "cab_high_pass", 60 }, { "cab_low_pass", 12000 }, { "comp_on", 1 }, { "comp_sustain", 5 },
+                                         { "phaser_on", 1 }, { "phaser_rate", 0.9f }, { "phaser_depth", 6 }, { "phaser_feedback", 35 },
+                                         { "reverb_on", 1 }, { "reverb_mode", 4 }, { "reverb_decay", 1.6f }, { "reverb_mix", 14 } }),
+                   scene("Sphinx Crunch", { { "amp_slot", 2 }, { "cab_slot", 2 }, { "cab_high_pass", 60 }, { "cab_low_pass", 12000 },
+                                            { "sphinx_on", 1 }, { "sphinx_gain", 6 }, { "sphinx_treble", 5.5f }, { "sphinx_output", 0 },
+                                            { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 1.1f }, { "reverb_mix", 14 } }),
+                   scene("Dirty Funk", { { "amp_slot", 3 }, { "cab_slot", 3 }, { "cab_high_pass", 60 }, { "cab_low_pass", 11000 }, { "gate_on", 1 }, { "gate_threshold", -62 },
+                                         { "meow_on", 1 }, { "meow_gain", 5 }, { "meow_peak", 6 }, { "meow_filter", 0 }, { "meow_range", 1 },
+                                         { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 1.0f }, { "reverb_mix", 12 } }),
+                   scene("Wah Lead", { { "amp_slot", 3 }, { "cab_slot", 3 }, { "amp_middle", 6 }, { "cab_high_pass", 60 }, { "cab_low_pass", 11000 }, { "gate_on", 1 },
+                                       { "gate_threshold", -62 }, { "sphinx_on", 1 }, { "sphinx_gain", 3 }, { "sphinx_output", 3 },
+                                       { "snarl_on", 1 }, { "snarl_gain", 6 }, { "snarl_peak", 6 }, { "snarl_mode", 3 }, { "snarl_range", 1 },
+                                       { "oldtom_on", 1 }, { "oldtom_delay", 360 }, { "oldtom_feedback", 30 }, { "oldtom_blend", 22 }, { "oldtom_depth", 2 },
+                                       { "reverb_on", 1 }, { "reverb_mode", 1 }, { "reverb_decay", 2.2f }, { "reverb_mix", 16 } }),
+                   scene("Slap Clean", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_treble", 5.5f }, { "comp_on", 1 }, { "comp_sustain", 5 }, { "comp_attack", 20 },
+                                         { "oldtom_on", 1 }, { "oldtom_delay", 115 }, { "oldtom_feedback", 8 }, { "oldtom_blend", 28 }, { "oldtom_depth", 1 },
+                                         { "reverb_on", 1 }, { "reverb_mode", 4 }, { "reverb_decay", 1.5f }, { "reverb_mix", 14 } }),
+               },
+               -6.5f);
+}
+
+// Ambient on the starter tones: Stalk's swells, Savanna's Reverse, Flerb, Echo and Shimmer, Old Tom.
+Preset dreamMachine()
+{
+    using T = PedalType;
+    return rig("Dream Machine", 7, starterSlots(false), starterSlots(true),
+               { T::attackDecay, T::compressor, T::transparentDrive }, { T::chorus, T::analogDelay, T::reverb },
+               {
+                   scene("Swell Pad", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_treble", 6 }, { "stalk_on", 1 }, { "stalk_attack", 500 }, { "stalk_decay", 5000 },
+                                        { "stalk_sensitivity", 6 }, { "oldtom_on", 1 }, { "oldtom_delay", 420 }, { "oldtom_feedback", 45 }, { "oldtom_blend", 30 },
+                                        { "oldtom_depth", 4 }, { "reverb_on", 1 }, { "reverb_mode", 1 }, { "reverb_decay", 7 }, { "reverb_predelay", 20 },
+                                        { "reverb_mix", 42 } }),
+                   scene("Backwards", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_level", -3 }, { "comp_on", 1 }, { "comp_sustain", 4 }, { "reverb_on", 1 }, { "reverb_mode", 5 },
+                                        { "reverb_decay", 3 }, { "reverb_predelay", 0 }, { "reverb_mix", 48 } }),
+                   scene("Flerb", { { "amp_slot", 2 }, { "cab_slot", 2 }, { "amp_level", -1 }, { "cab_high_pass", 60 }, { "cab_low_pass", 12000 }, { "reverb_on", 1 }, { "reverb_mode", 6 },
+                                    { "reverb_decay", 5 }, { "reverb_predelay", 15 }, { "reverb_mix", 40 } }),
+                   scene("Old Tom", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "oldtom_on", 1 }, { "oldtom_delay", 380 }, { "oldtom_feedback", 45 }, { "oldtom_blend", 38 },
+                                      { "oldtom_depth", 6 }, { "oldtom_rate", 0 }, { "reverb_on", 1 }, { "reverb_mode", 0 }, { "reverb_decay", 1.4f },
+                                      { "reverb_mix", 16 } }),
+                   scene("Poly Clouds", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "amp_treble", 6 }, { "stalk_on", 1 }, { "stalk_poly", 1 }, { "stalk_attack", 700 },
+                                          { "stalk_decay", 6000 }, { "stalk_sensitivity", 6 }, { "chorus_on", 1 }, { "chorus_rate", 0.4f }, { "chorus_mix", 35 },
+                                          { "reverb_on", 1 }, { "reverb_mode", 3 }, { "reverb_decay", 6 }, { "reverb_mix", 40 } }),
+                   scene("Violin Fuzz", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "cab_low_pass", 9000 }, { "stalk_on", 1 }, { "stalk_fuzz_on", 1 }, { "stalk_fuzz", 6 },
+                                          { "stalk_tone", 4 }, { "stalk_attack", 250 }, { "stalk_decay", 3500 }, { "stalk_volume", -5 },
+                                          { "oldtom_on", 1 }, { "oldtom_delay", 450 }, { "oldtom_feedback", 40 }, { "oldtom_blend", 28 }, { "oldtom_depth", 3 },
+                                          { "reverb_on", 1 }, { "reverb_mode", 1 }, { "reverb_decay", 4 }, { "reverb_mix", 30 } }),
+                   scene("Pulse", { { "amp_slot", 1 }, { "cab_slot", 1 }, { "stalk_on", 1 }, { "stalk_loop", 1 }, { "stalk_attack", 60 }, { "stalk_decay", 260 },
+                                    { "reverb_on", 1 }, { "reverb_mode", 7 }, { "reverb_decay", 2.5f }, { "reverb_damping", 6 }, { "reverb_mix", 28 } }),
+                   scene("Sphinx Lead", { { "amp_slot", 3 }, { "cab_slot", 3 }, { "amp_middle", 6 }, { "cab_high_pass", 60 }, { "cab_low_pass", 11000 }, { "gate_on", 1 },
+                                          { "gate_threshold", -62 }, { "sphinx_on", 1 }, { "sphinx_gain", 3 }, { "sphinx_treble", 5.5f }, { "sphinx_output", 4 },
+                                          { "oldtom_on", 1 }, { "oldtom_delay", 400 }, { "oldtom_feedback", 35 }, { "oldtom_blend", 25 }, { "oldtom_depth", 3 },
+                                          { "reverb_on", 1 }, { "reverb_mode", 1 }, { "reverb_decay", 3 }, { "reverb_mix", 22 } }),
+               },
+               -6.5f);
+}
 } // namespace
 
 std::vector<Preset> factoryPresets()
 {
-    return { Preset::starterRig(), modernMetal(true), modernMetal(false), classicRock(), hardRock(), blues() };
+    return { Preset::starterRig(), modernMetal(true), modernMetal(false), classicRock(), hardRock(), blues(), funkMachine(), dreamMachine() };
 }
 
 } // namespace dsg

@@ -44,8 +44,14 @@ public:
 
     void trigger() noexcept { stage = level > 0.0005f ? Stage::dip : Stage::attack, progress = 0.0f; }
 
+    /** Looping: the swell starts again by itself once it has faded 30 dB (a tremolo, or a slow pulse). */
+    void setLooping(bool shouldLoop) noexcept { looping = shouldLoop; }
+
     float next() noexcept
     {
+        if (looping && (stage == Stage::idle || (stage == Stage::decay && level < 0.03f)))
+            trigger();
+
         switch (stage)
         {
             case Stage::idle:
@@ -96,6 +102,7 @@ private:
     Stage stage = Stage::idle;
     float level = 0.0f, progress = 0.0f;
     float attackStep = 0.001f, decayCoefficient = 0.9999f, dipStep = 0.007f;
+    bool looping = false;
 };
 
 /**
@@ -170,7 +177,9 @@ private:
     - Mono: one swell for everything (each new pick starts it again). Poly: the guitar is split into four
       bands (below 300 Hz, to 700 Hz, to 1.6 kHz, above), each with its own detector and swell, so a new
       note in another register swells on its own while the others ring on. Notes in the same band share one.
-    - Fuzz (on its switch): a fuzz before the swells, Fuzz its gain, Tone its brightness, levelled.
+    - Loop: the swells start again by themselves when they have faded (the original's continuous mode):
+      short times make a tremolo, long ones a slow pulse; a picked note still starts the cycle afresh.
+    - Fuzz (on its switch): a fuzz before the swells, Gain and Tone its own, levelled.
     - Blend: the dry guitar against the swells; Volume: the output.
 */
 class AttackDecay final : public Pedal
@@ -252,6 +261,12 @@ public:
         tone = std::clamp(v[6], 0.0f, 10.0f) / 10.0f;
         polyMix.setTarget(v[7] > 0.5f ? 1.0f : 0.0f);
         fuzzMix.setTarget(v[8] > 0.5f ? 1.0f : 0.0f);
+
+        const bool loop = v[9] > 0.5f;
+        mono.setLooping(loop);
+
+        for (auto& s : swells)
+            s.setLooping(loop);
     }
 
     void process(float* const* ch, int numChannels, int numSamples, const PedalContext&) noexcept override

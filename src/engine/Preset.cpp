@@ -102,6 +102,38 @@ bool isFirstStarterRig(const PresetParseResult& loaded)
 
     return true;
 }
+
+/**
+    True for a Starter Rig still exactly as an earlier version wrote it (`reference`): same files, board and
+    values, no footswitch mappings of its own. Values the file does not have (pedals added since) do not count.
+*/
+bool isUntouchedStarterRig(const PresetParseResult& loaded, const Preset& reference)
+{
+    if (! loaded.preset || loaded.preset->name != reference.name)
+        return false;
+
+    const auto& p = *loaded.preset;
+    const auto sameValues = [](const std::map<juce::String, float>& saved, const std::map<juce::String, float>& expected)
+    {
+        for (const auto& [id, value] : saved)
+            if (const auto it = expected.find(id); it == expected.end() || std::abs(it->second - value) > 1.0e-3f)
+                return false;
+
+        return true;
+    };
+
+    if (! p.midiMappings.empty() || p.amps != reference.amps || p.cabs != reference.cabs || p.capture != reference.capture
+        || p.space != reference.space || ! (BoardLayout::fromVar(p.pedalboard) == BoardLayout::fromVar(reference.pedalboard))
+        || ! sameValues(p.values, reference.values))
+        return false;
+
+    for (size_t i = 0; i < p.scenes.size(); ++i)
+        if (p.scenes[i].name != reference.scenes[i].name || p.scenes[i].expressionTarget != reference.scenes[i].expressionTarget
+            || ! sameValues(p.scenes[i].values, reference.scenes[i].values))
+            return false;
+
+    return true;
+}
 } // namespace
 
 //==============================================================================
@@ -237,7 +269,7 @@ PresetParseResult Preset::fromJson(const juce::String& json)
 
 static_assert(Preset::numPedalCopies == maxPedalCopies);
 
-Preset Preset::starterRig()
+Preset Preset::starterRig(int version)
 {
     Preset preset;
     preset.name = "Starter Rig";
@@ -310,10 +342,42 @@ Preset Preset::starterRig()
 
     // Only the pedals the scenes use; the others are one "Add pedal" away.
     BoardLayout layout;
+
+    if (version >= 3)
+    {
+        // Two more styles, with the milestone 14 pedals.
+        // Funk: the Twin, squeezed, through the Meow envelope filter, in a small room.
+        preset.scenes[6] = { "Funk",
+                             with(on(sceneValues(0.0f, -60.0f, 1.0f, 5.0f, 5.0f, 5.5f, 20.0f, 20000.0f), 1.0f),
+                                  { { "comp_on", 1.0f }, { "comp_sustain", 5.0f }, { "comp_attack", 15.0f }, { "comp_blend", 80.0f },
+                                    { "meow_on", 1.0f }, { "meow_gain", 6.0f }, { "meow_peak", 6.5f }, { "meow_filter", 1.0f }, { "meow_range", 1.0f },
+                                    { "meow_level", 4.0f },
+                                    { "reverb_on", 1.0f }, { "reverb_mode", 0.0f }, { "reverb_decay", 0.9f }, { "reverb_mix", 14.0f } }),
+                             {} };
+        // Swells: the Twin, every note fading in (Stalk), into Old Tom's dark repeats and a long hall.
+        preset.scenes[7] = { "Swells",
+                             with(on(sceneValues(0.0f, -60.0f, 1.0f, 4.5f, 5.0f, 6.0f, 20.0f, 20000.0f), 1.0f),
+                                  { { "stalk_on", 1.0f }, { "stalk_attack", 350.0f }, { "stalk_decay", 4000.0f }, { "stalk_sensitivity", 6.0f },
+                                    { "oldtom_on", 1.0f }, { "oldtom_delay", 380.0f }, { "oldtom_feedback", 40.0f }, { "oldtom_blend", 35.0f },
+                                    { "oldtom_depth", 3.0f },
+                                    { "reverb_on", 1.0f }, { "reverb_mode", 1.0f }, { "reverb_decay", 5.0f }, { "reverb_predelay", 20.0f },
+                                    { "reverb_mix", 35.0f } }),
+                             {} };
+        layout.place(PedalType::attackDecay, PedalZone::pre, numPedalUnits);
+    }
+
     layout.place(PedalType::compressor, PedalZone::pre, numPedalUnits);
+
+    if (version >= 3)
+        layout.place(PedalType::optoFilter, PedalZone::pre, numPedalUnits);
+
     layout.place(PedalType::overdrive, PedalZone::pre, numPedalUnits);
     layout.place(PedalType::chorus, PedalZone::post, numPedalUnits);
     layout.place(PedalType::digitalDelay, PedalZone::post, numPedalUnits);
+
+    if (version >= 3)
+        layout.place(PedalType::analogDelay, PedalZone::post, numPedalUnits);
+
     layout.place(PedalType::reverb, PedalZone::post, numPedalUnits);
     preset.pedalboard = layout.toVar();
     return preset;
@@ -455,7 +519,18 @@ void PresetLibrary::installFactoryPresets()
     {
         const auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
 
-        if (! file.exists() || isFirstStarterRig(load(file)))
+        // A Starter Rig nobody changed moves on with the versions: 0.1's empty one got the starter tones, and
+        // 0.2's six scenes get Funk and Swells. One the player changed is theirs and stays.
+        const auto untouchedStarter = [this, &file, &preset]
+        {
+            if (preset.name != "Starter Rig")
+                return false;
+
+            const auto loaded = load(file);
+            return isFirstStarterRig(loaded) || isUntouchedStarterRig(loaded, Preset::starterRig(2));
+        };
+
+        if (! file.exists() || untouchedStarter())
         {
             juce::String error;
             save(preset, file, error);
