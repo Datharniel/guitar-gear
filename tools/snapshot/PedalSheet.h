@@ -14,7 +14,7 @@ public:
     explicit PedalSheet(dsg::ui::Theme themeToUse)
         : theme(std::move(themeToUse))
     {
-        setSize(1640, 1680);
+        setSize(1640, 2040); // five rows of pedals, then the close-ups
     }
 
     void paint(juce::Graphics& g) override

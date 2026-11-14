@@ -48,5 +48,13 @@ run 22-graphic-eq --pedal graphicEq --set geq_800=6 --set geq_3200=-4
 run 23-ambient --pedal chorus --set chorus_rate=0.5 --set chorus_mix=40 \
     --pedal digitalDelay --set delay_time=450 --set delay_feedback=35 --set delay_mix=25 \
     --pedal reverb --set reverb_decay=6 --set reverb_predelay=30 --set reverb_mix=35
+run 24-reverb-reverse --pedal reverb --set reverb_mode=5 --set reverb_decay=2.5 --set reverb_mix=45
+run 25-reverb-flerb --pedal reverb --set reverb_mode=6 --set reverb_decay=4 --set reverb_mix=40
+run 26-reverb-echo --pedal reverb --set reverb_mode=7 --set reverb_decay=3 --set reverb_mix=35
+run 27-sphinx --pedal transparentDrive --set sphinx_gain=5
+run 28-old-tom --pedal analogDelay --set oldtom_depth=5
+run 29-snarl --pedal envelopeFilter
+run 30-meow --pedal optoFilter
+run 31-stalk --pedal attackDecay --set stalk_attack=400
 
 echo "Renders in $out"

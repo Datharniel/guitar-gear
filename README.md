@@ -208,7 +208,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Nine Lives | Vibrato | Rate, Depth | |
 | Echo Den | Digital Delay | Time, Sync, Feedback, Mix, Filter, Ping-Pong | trails |
 | Scratch Tape | Tape Delay | Time, Sync, Feedback, Mix, Wow, Saturation | trails |
-| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring; trails |
+| Savanna | Reverb | Mode, Decay, Pre-Delay, Damping, Mix, Infinite | Room, Hall, Plate, Shimmer (the tail climbs an octave at a time), Spring, Reverse (the reverb swells up backwards; Decay sets the length of each swell), Flerb (a hall through a slow flanger), Echo (repeats a quarter note apart at the tempo; Decay sets how long they last); trails. **Infinite** holds what is ringing for as long as it is on, and you play over it (not stored in scenes; learn it to a footswitch with *How the message is read* > *Above 0 = on* to hold it while the footswitch is down) |
 | Stripes | Graphic EQ | 100 Hz to 6.4 kHz (±12 dB), Level | |
 | Tiptoe | Volume | Volume | for the expression pedal |
 | Litter | Octaver | Oct Down, Oct Up, Dry | tracks single notes down to a low E1, no latency |
@@ -216,6 +216,11 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Copycat | NAM capture | Gain, Level | runs a NAM capture of a pedal; its screen shows the capture |
 | Alley | Space | Mix, Level | the room your guitar plays in: a room IR (stereo, up to 8 s); trails |
 | Tail Chaser | Looper | Level | up to 60 s; one per board; see below |
+| Sphinx | Transparent overdrive (after the Klon Centaur) | Gain, Treble, Output | one Gain knob turns the drive up and the clean down (some clean always stays); a clean boost at the bottom |
+| Old Tom | Analog delay (after the Deluxe Memory Man) | Delay (30 to 550 ms), Feedback, Blend, Depth, Rate, Square | repeats darker the longer the delay; Feedback runs away at the top; Rate: Chorus, Medium or Vibrato; Square jumps between two delay times; trails |
+| Snarl | Envelope filter (after the Q-Tron and Mu-Tron III) | Gain, Peak, Mode, Hi, Down, Boost | plays harder, opens further; LP, BP, HP or Mix (band-pass with the dry guitar); Boost drives the filter for the "chewy" sound |
+| Meow | Envelope filter (after the Keeley Neutrino) | Gain, Peak, Level, Filter, Hi, Down | an optocoupler's response: smoother, follows loud notes more, and lets go slowly |
+| Stalk | Attack and decay swells (after the EHX Attack Decay) | Attack, Decay, Sensitivity, Blend, Volume, Gain, Tone, Poly, Fuzz | each note fades in over Attack and away over Decay, like tape backwards; Poly: four bands, so a new note in another register swells on its own (notes in the same band share one swell); Fuzz before the swells |
 
 - **Trails:** delays, reverb and Alley keep ringing when switched off or when the scene changes.
 - **Tail Chaser (looper):**
