@@ -414,6 +414,8 @@ scripts/check.sh --quick    # build and unit tests only
 scripts/make-installer.sh   # build, then build/installer/DarkProwler-<version>-macOS.pkg
 ```
 
+On GitHub, every push and pull request runs the unit tests on Linux (`.github/workflows/tests.yml`). It needs the repository secret `DARK_COMMON_TOKEN` (see Windows below) to fetch `external/dark-common`.
+
 ### Windows
 
 On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, makes the installer with Inno Setup 6 (`installer/windows/DarkProwler.iss`), and attaches the installer and a zip to the run.
