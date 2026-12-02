@@ -59,10 +59,10 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
         case MidiTarget::Kind::drumsStartStop:
         case MidiTarget::Kind::drumsFill:
             // Fire once per press: on press only, unless the controller only ever sends value 0.
-            return isProgram || zeroValue ? SwitchMode::anyMessage : SwitchMode::onOff;
+            return dark::learnedSwitchMode(false, event);
 
         case MidiTarget::Kind::tuner:
-            return isProgram || zeroValue ? SwitchMode::toggleEvery : SwitchMode::togglePress;
+            return dark::learnedSwitchMode(true, event);
 
         case MidiTarget::Kind::parameter:
         case MidiTarget::Kind::expression:
@@ -72,7 +72,7 @@ SwitchMode defaultModeFor(const MidiTarget& target, const MidiEvent& event, bool
                 return SwitchMode::onOff;
 
             if (parameterIsSwitch || event.type != MidiEvent::Type::controlChange)
-                return isProgram || zeroValue ? SwitchMode::toggleEvery : SwitchMode::togglePress;
+                return dark::learnedSwitchMode(true, event);
 
             return SwitchMode::anyMessage; // continuous
     }

@@ -166,7 +166,6 @@ target_sources(dsg_shared INTERFACE
     src/engine/GearLook.cpp
     src/engine/ImportedFiles.cpp
     src/engine/MidiMapping.cpp
-    src/engine/MidiMonitor.cpp
     src/engine/PedalCatalog.cpp
     src/engine/Pedalboard.cpp
     src/engine/Preset.cpp
@@ -368,7 +367,6 @@ if(DSG_BUILD_TESTS)
         tests/GearLookTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
-        tests/OutputGuardTests.cpp
         tests/ParameterOrderTests.cpp
         tests/PedalTests.cpp
         tests/PresetMidiTests.cpp

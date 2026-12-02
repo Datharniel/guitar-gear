@@ -2,7 +2,6 @@
 
 #include "dsp/Biquad.h"
 #include "engine/Pedalboard.h"
-#include "engine/TapTempo.h"
 #include "ui/PedalLooks.h"
 
 #include <catch2/catch_approx.hpp>
@@ -515,17 +514,6 @@ TEST_CASE("Delay time follows the tempo in sync, and ping-pong alternates sides"
     REQUIRE(peak(std::vector<float>(right.begin() + 12900, right.begin() + 13100)) < 0.01f);
     REQUIRE(peak(std::vector<float>(right.begin() + 24900, right.begin() + 25100)) > 0.05f); // second on the right
     REQUIRE(peak(std::vector<float>(out.begin() + 24900, out.begin() + 25100)) < 0.01f);
-}
-
-TEST_CASE("Tap tempo averages the last taps and restarts after a pause", "[pedals][midi]")
-{
-    dsg::TapTempo tap;
-    REQUIRE_FALSE(tap.tap(10.0).has_value());
-    REQUIRE(*tap.tap(10.5) == Catch::Approx(120.0));
-    REQUIRE(*tap.tap(11.0) == Catch::Approx(120.0));
-    REQUIRE(*tap.tap(11.6) == Catch::Approx(60.0 * 3 / 1.6));
-    REQUIRE_FALSE(tap.tap(20.0).has_value()); // more than 2 s later: a new count
-    REQUIRE(*tap.tap(20.25) == Catch::Approx(240.0));
 }
 
 TEST_CASE("Reverb decay time matches the Decay control in every mode", "[pedals]")

@@ -432,7 +432,7 @@ cmake --build build --config Release --target DarkProwler_VST3 DarkProwler_Stand
 ### Documentation for developers
 
 - The code layout, conventions and the real-time rules are described in the source files themselves; start with `src/plugin/PluginProcessor.h` and `CMakeLists.txt`.
-- `external/dark-common` is code shared with Dark Pride and Dark Growl (for now the tuner and `Biquad`), so a fix in one app is a fix in all. Fix it there, with a test in its `tests/` (they run in `dsg_tests`), push it, then here `git -C external/dark-common pull origin main` and commit the submodule.
+- `external/dark-common` is code shared with Dark Pride and Dark Growl (the tuner, `Biquad`, the MIDI footswitch handling (MidiEvent, MidiSource, the switch modes, the expression pedal's calibration), OutputGuard, TapTempo and SpscQueue), so a fix in one app is a fix in all. Fix it there, with a test in its `tests/` (they run in `dsg_tests`), push it, then here `git -C external/dark-common pull origin main` and commit the submodule.
 
 ## Credits and licences
 
