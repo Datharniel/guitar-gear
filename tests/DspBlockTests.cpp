@@ -5,7 +5,6 @@
 #include "dsp/NoiseGate.h"
 #include "dsp/SmallBlocks.h"
 #include "dsp/ToneStack.h"
-#include "dsp/Tuner.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -24,24 +23,6 @@ std::vector<float> sine(double frequency, double sampleRate, int numSamples, flo
         s[(size_t) i] = amplitude * (float) std::sin(2.0 * std::numbers::pi * frequency * i / sampleRate);
 
     return s;
-}
-
-/** Guitar-like tone: weak fundamental, strong harmonics (a low string through a pickup). */
-std::vector<float> harmonicTone(double fundamental, double sampleRate, int numSamples)
-{
-    std::vector<float> s((size_t) numSamples, 0.0f);
-    const float amplitudes[] = { 0.15f, 0.5f, 0.35f, 0.25f, 0.15f, 0.1f };
-
-    for (int h = 0; h < 6; ++h)
-        for (int i = 0; i < numSamples; ++i)
-            s[(size_t) i] += amplitudes[h] * (float) std::sin(2.0 * std::numbers::pi * fundamental * (h + 1) * i / sampleRate + h);
-
-    return s;
-}
-
-float centsBetween(float measured, float expected)
-{
-    return 1200.0f * std::log2(measured / expected);
 }
 
 } // namespace
@@ -247,86 +228,9 @@ TEST_CASE("Safety limiter keeps peaks under -1 dBFS and leaves normal levels alo
     REQUIRE(limiter.getGainReductionDb() == 0.0f);
 }
 
+// The tuner's tests are in dark-common (external/dark-common/tests): they run with these.
+
 //==============================================================================
-TEST_CASE("Tuner detects pure tones from 30 Hz to 1 kHz within 1 cent", "[dsp][tuner]")
-{
-    const double fs = GENERATE(44100.0, 48000.0, 96000.0);
-    const double frequency = GENERATE(30.0, 41.2034, 55.0, 82.4069, 110.0, 196.0, 329.628, 440.0, 987.767);
-    INFO("rate " << fs << ", frequency " << frequency);
-
-    dsg::TunerInput input;
-    input.prepare(fs);
-    const auto tone = sine(frequency, fs, (int) (0.3 * fs));
-    input.push(tone.data(), (int) tone.size());
-
-    dsg::PitchDetector detector;
-    detector.prepare(input.getDecimatedRate());
-    std::vector<float> window((size_t) detector.getRequiredSamples());
-    REQUIRE(input.readLatest(window.data(), (int) window.size()));
-
-    const auto result = detector.detect(window.data());
-    REQUIRE(result.valid);
-    REQUIRE(std::abs(centsBetween(result.frequency, (float) frequency)) < 1.0f);
-}
-
-TEST_CASE("Tuner finds the fundamental of a harmonic-rich low string", "[dsp][tuner]")
-{
-    const double fs = GENERATE(44100.0, 48000.0);
-    const double frequency = GENERATE(41.2034, 61.7354, 82.4069); // E1 (8-string), B1 (7-string), E2
-
-    dsg::TunerInput input;
-    input.prepare(fs);
-    const auto tone = harmonicTone(frequency, fs, (int) (0.3 * fs));
-    input.push(tone.data(), (int) tone.size());
-
-    dsg::PitchDetector detector;
-    detector.prepare(input.getDecimatedRate());
-    std::vector<float> window((size_t) detector.getRequiredSamples());
-    REQUIRE(input.readLatest(window.data(), (int) window.size()));
-
-    const auto result = detector.detect(window.data());
-    REQUIRE(result.valid);
-    REQUIRE(std::abs(centsBetween(result.frequency, (float) frequency)) < 2.0f); // no octave error
-}
-
-TEST_CASE("Tuner ignores silence and needs enough audio", "[dsp][tuner]")
-{
-    dsg::TunerInput input;
-    input.prepare(48000.0);
-
-    dsg::PitchDetector detector;
-    detector.prepare(input.getDecimatedRate());
-    std::vector<float> window((size_t) detector.getRequiredSamples());
-    REQUIRE_FALSE(input.readLatest(window.data(), (int) window.size())); // nothing written yet
-
-    std::vector<float> silence(48000, 0.0f);
-    input.push(silence.data(), (int) silence.size());
-    REQUIRE(input.readLatest(window.data(), (int) window.size()));
-    REQUIRE_FALSE(detector.detect(window.data()).valid);
-}
-
-TEST_CASE("Tuner names notes and cents against the reference", "[dsp][tuner]")
-{
-    auto a4 = dsg::TunerReading::fromFrequency(440.0f, 440.0f);
-    REQUIRE(a4.noteName == "A");
-    REQUIRE(a4.octave == 4);
-    REQUIRE(a4.cents == Catch::Approx(0.0f).margin(0.01));
-
-    auto lowE = dsg::TunerReading::fromFrequency(41.2034f, 440.0f);
-    REQUIRE(lowE.noteName == "E");
-    REQUIRE(lowE.octave == 1);
-    REQUIRE(lowE.cents == Catch::Approx(0.0f).margin(0.05));
-
-    // A 440 Hz tone is about +31.8 cents sharp of A4 when the reference is 432 Hz.
-    auto sharp = dsg::TunerReading::fromFrequency(440.0f, 432.0f);
-    REQUIRE(sharp.noteName == "A");
-    REQUIRE(sharp.cents == Catch::Approx(31.77f).margin(0.05));
-
-    auto flatF = dsg::TunerReading::fromFrequency(87.0f, 440.0f); // F2 is 87.31 Hz
-    REQUIRE(flatF.noteName == "F");
-    REQUIRE(flatF.cents < 0.0f);
-}
-
 TEST_CASE("Metronome follows the host's beats: no click mid-beat, accents on the bar", "[metronome]")
 {
     dsg::Metronome metronome;
