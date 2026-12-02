@@ -15,3 +15,6 @@
 [submodule "external/signalsmith-linear"]
 	path = external/signalsmith-linear
 	url = https://github.com/Signalsmith-Audio/linear.git
+[submodule "external/dark-common"]
+	path = external/dark-common
+	url = https://github.com/Datharniel/dark-common.git

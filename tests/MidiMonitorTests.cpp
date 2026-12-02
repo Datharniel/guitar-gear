@@ -6,51 +6,7 @@
 
 using dsg::MidiEvent;
 
-TEST_CASE("MidiEvent decodes channel messages", "[midi]")
-{
-    SECTION("Program Change keeps the 0-based number")
-    {
-        const auto e = MidiEvent::fromMessage(juce::MidiMessage::programChange(1, 0), 10);
-        REQUIRE(e.type == MidiEvent::Type::programChange);
-        REQUIRE(e.channel == 1);
-        REQUIRE(e.number == 0);
-        REQUIRE(e.sampleTime == 10);
-        REQUIRE(e.describe(false).contains("Program   0"));
-        REQUIRE(e.describe(true).contains("Program   1"));
-    }
-
-    SECTION("Control Change with value 0 is kept as a CC")
-    {
-        const auto e = MidiEvent::fromMessage(juce::MidiMessage::controllerEvent(16, 24, 0), 0);
-        REQUIRE(e.type == MidiEvent::Type::controlChange);
-        REQUIRE(e.channel == 16);
-        REQUIRE(e.number == 24);
-        REQUIRE(e.value == 0);
-    }
-
-    SECTION("Note On and Note Off")
-    {
-        const auto on = MidiEvent::fromMessage(juce::MidiMessage::noteOn(3, 28, (juce::uint8) 100), 0);
-        REQUIRE(on.type == MidiEvent::Type::noteOn);
-        REQUIRE(on.channel == 3);
-        REQUIRE(on.number == 28);
-        REQUIRE(on.value == 100);
-
-        const auto off = MidiEvent::fromMessage(juce::MidiMessage::noteOff(3, 28), 0);
-        REQUIRE(off.type == MidiEvent::Type::noteOff);
-
-        // Note On with velocity 0 means Note Off.
-        const auto zero = MidiEvent::fromMessage(juce::MidiMessage::noteOn(3, 28, (juce::uint8) 0), 0);
-        REQUIRE(zero.type == MidiEvent::Type::noteOff);
-    }
-
-    SECTION("Pitch bend keeps the 14-bit value")
-    {
-        const auto e = MidiEvent::fromMessage(juce::MidiMessage::pitchWheel(1, 16383), 0);
-        REQUIRE(e.type == MidiEvent::Type::pitchBend);
-        REQUIRE(e.value == 16383);
-    }
-}
+// MidiEvent's decoding is tested in dark-common (tests/MidiTests.cpp).
 
 TEST_CASE("MidiMonitorQueue keeps order and counts drops when full", "[midi]")
 {

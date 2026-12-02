@@ -27,19 +27,13 @@ public:
     /** Message thread, about 30 times a second. */
     void update(float referenceA4);
 
-    bool hasReading() const noexcept { return reading.has_value(); }
-    const TunerReading& getReading() const noexcept { return *reading; }
-    float getFrequency() const noexcept { return frequency; }
+    bool hasReading() const noexcept { return reader.hasReading(); }
+    const TunerReading& getReading() const noexcept { return reader.getReading(); }
+    float getFrequency() const noexcept { return reader.getFrequency(); }
 
 private:
     PluginProcessor& processor;
-    PitchDetector detector;
-    double detectorRate = 0.0;
-    std::vector<float> window;
-    std::deque<float> recent; // the last few readings, for a steady display
-    std::optional<TunerReading> reading;
-    float frequency = 0.0f;
-    int framesWithoutPitch = 0;
+    dark::TunerReader reader; // shared with Dark Pride: the median of the last readings, the hold as a string fades
 };
 
 /** The small screen next to the Tuner button: the note you are playing and how far off it is. Click to open the tuner. */

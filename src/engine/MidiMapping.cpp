@@ -5,18 +5,6 @@ namespace dsg
 
 namespace
 {
-const char* typeName(MidiSource::Type type)
-{
-    switch (type)
-    {
-        case MidiSource::Type::programChange: return "pc";
-        case MidiSource::Type::controlChange: return "cc";
-        case MidiSource::Type::note: return "note";
-    }
-
-    return "pc";
-}
-
 const char* kindName(MidiTarget::Kind kind)
 {
     switch (kind)
@@ -41,18 +29,7 @@ const char* kindName(MidiTarget::Kind kind)
     return "scene";
 }
 
-const char* modeName(SwitchMode mode)
-{
-    switch (mode)
-    {
-        case SwitchMode::anyMessage: return "any";
-        case SwitchMode::onOff: return "onOff";
-        case SwitchMode::toggleEvery: return "toggleEvery";
-        case SwitchMode::togglePress: return "togglePress";
-    }
-
-    return "any";
-}
+const char* modeName(SwitchMode mode) { return dark::switchModeId(mode); }
 
 template <typename Enum, size_t N>
 Enum parseName(const juce::String& text, const std::array<Enum, N>& values, const char* (*nameOf)(Enum), Enum fallback)
@@ -66,59 +43,6 @@ Enum parseName(const juce::String& text, const std::array<Enum, N>& values, cons
 } // namespace
 
 //==============================================================================
-bool MidiSource::matches(const MidiEvent& event) const noexcept
-{
-    if (channel != 0 && event.channel != channel)
-        return false;
-
-    switch (type)
-    {
-        case Type::programChange:
-            return event.type == MidiEvent::Type::programChange && event.number == number;
-        case Type::controlChange:
-            return event.type == MidiEvent::Type::controlChange && event.number == number;
-        case Type::note:
-            return (event.type == MidiEvent::Type::noteOn || event.type == MidiEvent::Type::noteOff) && event.number == number;
-    }
-
-    return false;
-}
-
-std::optional<MidiSource> MidiSource::fromEvent(const MidiEvent& event, bool anyChannel)
-{
-    MidiSource source;
-    source.channel = anyChannel ? 0 : event.channel;
-    source.number = event.number;
-
-    switch (event.type)
-    {
-        case MidiEvent::Type::programChange: source.type = Type::programChange; return source;
-        case MidiEvent::Type::controlChange: source.type = Type::controlChange; return source;
-        case MidiEvent::Type::noteOn:
-        case MidiEvent::Type::noteOff: source.type = Type::note; return source;
-        case MidiEvent::Type::pitchBend:
-        case MidiEvent::Type::channelPressure:
-        case MidiEvent::Type::polyPressure:
-        case MidiEvent::Type::other: break;
-    }
-
-    return std::nullopt;
-}
-
-juce::String MidiSource::describe(bool programNumbersStartAtOne) const
-{
-    juce::String text;
-
-    switch (type)
-    {
-        case Type::programChange: text = "PC " + juce::String(number + (programNumbersStartAtOne ? 1 : 0)); break;
-        case Type::controlChange: text = "CC " + juce::String(number); break;
-        case Type::note: text = "Note " + juce::MidiMessage::getMidiNoteName(number, true, true, 4); break;
-    }
-
-    return text + (channel == 0 ? ", any channel" : ", channel " + juce::String(channel));
-}
-
 juce::String MidiTarget::describe() const
 {
     switch (kind)
@@ -151,9 +75,7 @@ juce::var mappingsToVar(const std::vector<MidiMapping>& mappings)
     for (const auto& m : mappings)
     {
         auto o = std::make_unique<juce::DynamicObject>();
-        o->setProperty("type", typeName(m.source.type));
-        o->setProperty("channel", (int) m.source.channel);
-        o->setProperty("number", (int) m.source.number);
+        m.source.writeTo(*o);
         o->setProperty("target", kindName(m.target.kind));
         o->setProperty("index", m.target.index);
 
@@ -181,7 +103,6 @@ std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
 {
     std::vector<MidiMapping> result;
 
-    static constexpr std::array types { MidiSource::Type::programChange, MidiSource::Type::controlChange, MidiSource::Type::note };
     static constexpr std::array kinds { MidiTarget::Kind::scene, MidiTarget::Kind::nextScene, MidiTarget::Kind::previousScene,
                                         MidiTarget::Kind::nextPreset, MidiTarget::Kind::previousPreset, MidiTarget::Kind::parameter,
                                         MidiTarget::Kind::expression, MidiTarget::Kind::tuner, MidiTarget::Kind::tapTempo,
@@ -194,9 +115,7 @@ std::vector<MidiMapping> mappingsFromVar(const juce::var& list)
         for (const auto& item : *items)
         {
             MidiMapping m;
-            m.source.type = parseName(item.getProperty("type", {}).toString(), types, typeName, MidiSource::Type::programChange);
-            m.source.channel = (std::uint8_t) juce::jlimit(0, 16, (int) item.getProperty("channel", 0));
-            m.source.number = (std::uint8_t) juce::jlimit(0, 127, (int) item.getProperty("number", 0));
+            m.source = MidiSource::readFrom(item, MidiSource::Type::programChange);
             m.target.kind = parseName(item.getProperty("target", {}).toString(), kinds, kindName, MidiTarget::Kind::scene);
             m.target.index = juce::jlimit(0, 7, (int) item.getProperty("index", 0));
             m.target.parameterId = item.getProperty("parameter", {}).toString();
@@ -234,22 +153,6 @@ MidiSettings MidiSettings::fromVar(const juce::var& v)
 
     settings.mappings = mappingsFromVar(v.getProperty("mappings", {}));
     return settings;
-}
-
-//==============================================================================
-bool MidiRouter::isDuplicate(const MidiEvent& event, double timeMs) noexcept
-{
-    // Same message, same value, within 100 ms: some controller modes send it twice per press.
-    for (const auto& r : recent)
-    {
-        if (timeMs - r.timeMs < duplicateWindowMs && r.event.type == event.type && r.event.channel == event.channel
-            && r.event.number == event.number && r.event.value == event.value)
-            return true;
-    }
-
-    recent[(size_t) recentWrite] = { event, timeMs };
-    recentWrite = (recentWrite + 1) % (int) recent.size();
-    return false;
 }
 
 } // namespace dsg

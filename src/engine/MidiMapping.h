@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/pedals/Pedal.h"
+#include "dark/midi/Footswitch.h"
 #include "engine/MidiMonitor.h"
 
 #include <juce_core/juce_core.h>
@@ -20,28 +21,11 @@ enum class DrumCommand : std::uint8_t
     fill
 };
 
-/** Which incoming messages a mapping listens to. */
-struct MidiSource
-{
-    enum class Type : std::uint8_t
-    {
-        programChange,
-        controlChange,
-        note
-    };
-
-    Type type = Type::programChange;
-    std::uint8_t channel = 0; // 1..16, or 0 = any channel
-    std::uint8_t number = 0;  // program, CC number or note number
-
-    bool matches(const MidiEvent& event) const noexcept;
-
-    /** The source a received message would create when learning (any channel by default). */
-    static std::optional<MidiSource> fromEvent(const MidiEvent& event, bool anyChannel = true);
-
-    juce::String describe(bool programNumbersStartAtOne) const;
-    bool operator==(const MidiSource&) const = default;
-};
+// Which messages a mapping listens to (MidiSource), the four switch modes (SwitchMode) and what they do, the
+// expression pedal's calibration and the duplicate filter live in dark-common (dark/midi/Footswitch.h), shared
+// with Dark Pride: fix them there.
+using MidiSource = dark::MidiSource;
+using SwitchMode = dark::SwitchMode;
 
 /** What a mapping controls. */
 struct MidiTarget
@@ -71,15 +55,6 @@ struct MidiTarget
 
     juce::String describe() const;
     bool operator==(const MidiTarget&) const = default;
-};
-
-/** How a message drives an on/off or one-shot target. */
-enum class SwitchMode : std::uint8_t
-{
-    anyMessage,  // every message triggers (scenes, presets)
-    onOff,       // value above 0 = on, 0 = off
-    toggleEvery, // every message toggles
-    togglePress  // toggles only on values above 0 (for pedals that send 127 on press and 0 on release)
 };
 
 struct MidiMapping
@@ -205,17 +180,8 @@ public:
     void process(const MidiEvent& event, double timeMs, Act&& act) noexcept;
 
 private:
-    bool isDuplicate(const MidiEvent& event, double timeMs) noexcept;
-
-    struct Recent
-    {
-        MidiEvent event;
-        double timeMs = -1.0e9;
-    };
-
     Table table;
-    std::array<Recent, 16> recent {};
-    int recentWrite = 0;
+    dark::DuplicateFilter<16> duplicates;
 };
 
 //==============================================================================
@@ -262,12 +228,12 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
 {
     // The duplicate filter is for footswitches. A continuous controller (an expression pedal) can
     // send the same value again within 100 ms when it is rocked back and forth: never drop those.
-    const bool duplicate = isDuplicate(event, timeMs);
+    const bool duplicate = duplicates.isDuplicate(event, timeMs, duplicateWindowMs);
 
     const bool isNoteOrCc = event.type == MidiEvent::Type::controlChange || event.type == MidiEvent::Type::noteOn
                          || event.type == MidiEvent::Type::noteOff;
     // Notes: on = its velocity (> 0), off = 0. CC: its value. Program Change: no value (treated as a press).
-    const int value = event.type == MidiEvent::Type::noteOff ? 0 : event.type == MidiEvent::Type::programChange ? 127 : event.value;
+    const int value = event.switchValue();
     const bool pressed = value > 0;
     bool learnedProgramChange = false;
 
@@ -289,7 +255,7 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
             learnedProgramChange = true;
 
         // One-shot targets: anyMessage fires on everything; other modes fire on presses only.
-        const bool fire = entry.mode == SwitchMode::anyMessage || pressed;
+        const bool fire = dark::firesOneShot(entry.mode, pressed);
 
         switch (entry.kind)
         {
@@ -336,10 +302,9 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
                 break;
 
             case MidiTarget::Kind::tuner:
-                if (entry.mode == SwitchMode::onOff)
-                    act(Action { Action::Type::setTuner, 0, pressed ? 1.0f : 0.0f });
-                else if (entry.mode == SwitchMode::toggleEvery || (entry.mode == SwitchMode::togglePress && pressed)
-                         || entry.mode == SwitchMode::anyMessage)
+                if (const auto change = dark::switchChange(entry.mode, pressed); change.state >= 0)
+                    act(Action { Action::Type::setTuner, 0, (float) change.state });
+                else if (change.fire)
                     act(Action { Action::Type::toggleTuner, 0, 0.0f });
                 break;
 
@@ -351,14 +316,7 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
                 if (continuous || entry.kind == MidiTarget::Kind::expression)
                 {
                     // The calibrated travel, heel to toe (either way round), stretched to 0..1.
-                    float position = entry.heelValue == entry.toeValue
-                                         ? (float) value / 127.0f
-                                         : juce::jlimit(0.0f, 1.0f, ((float) value - (float) entry.heelValue)
-                                                                        / ((float) entry.toeValue - (float) entry.heelValue));
-
-                    if (entry.invert)
-                        position = 1.0f - position;
-
+                    const float position = dark::pedalPosition(value, entry.heelValue, entry.toeValue, entry.invert);
                     const float mapped = entry.minimum + position * (entry.maximum - entry.minimum);
 
                     if (entry.kind == MidiTarget::Kind::expression)
@@ -366,12 +324,11 @@ void MidiRouter::process(const MidiEvent& event, double timeMs, Act&& act) noexc
                     else
                         act(Action { Action::Type::setParameter, entry.index, mapped });
                 }
-                else if (entry.mode == SwitchMode::onOff)
+                else if (const auto change = dark::switchChange(entry.mode, pressed); change.state >= 0)
                 {
-                    act(Action { Action::Type::setParameter, entry.index, pressed ? entry.maximum : entry.minimum });
+                    act(Action { Action::Type::setParameter, entry.index, change.state > 0 ? entry.maximum : entry.minimum });
                 }
-                else if (entry.mode == SwitchMode::toggleEvery || entry.mode == SwitchMode::anyMessage
-                         || (entry.mode == SwitchMode::togglePress && pressed))
+                else if (change.fire)
                 {
                     act(Action { Action::Type::toggleParameter, entry.index, 0.0f });
                 }

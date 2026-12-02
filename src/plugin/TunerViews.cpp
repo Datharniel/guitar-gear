@@ -103,48 +103,13 @@ void drawArrow(juce::Graphics& g, juce::Point<float> centre, float size, bool po
 
 //==============================================================================
 TunerReader::TunerReader(PluginProcessor& processorToUse)
-    : processor(processorToUse)
+    : processor(processorToUse), reader(refreshHz)
 {
 }
 
 void TunerReader::update(float referenceA4)
 {
-    auto& input = processor.getEngine().getTunerInput();
-    const double rate = input.getDecimatedRate();
-
-    if (std::abs(rate - detectorRate) > 0.5)
-    {
-        detector.prepare(rate);
-        detectorRate = rate;
-        window.assign((size_t) detector.getRequiredSamples(), 0.0f);
-    }
-
-    if (input.readLatest(window.data(), (int) window.size()))
-    {
-        const auto result = detector.detect(window.data());
-
-        if (result.valid && result.clarity > 0.8f)
-        {
-            recent.push_back(result.frequency);
-
-            while (recent.size() > 5)
-                recent.pop_front();
-
-            auto sorted = std::vector<float>(recent.begin(), recent.end());
-            std::sort(sorted.begin(), sorted.end());
-            frequency = sorted[sorted.size() / 2];
-            reading = TunerReading::fromFrequency(frequency, referenceA4);
-            framesWithoutPitch = 0;
-            return;
-        }
-    }
-
-    // Hold the last note for half a second after the string fades.
-    if (++framesWithoutPitch > refreshHz / 2)
-    {
-        reading.reset();
-        recent.clear();
-    }
+    reader.update(processor.getEngine().getTunerInput(), referenceA4);
 }
 
 //==============================================================================

@@ -123,13 +123,16 @@ juce_add_binary_data(dsg_starter
         assets/starter/CREDITS.md
         assets/starter/GPL-3.0.txt)
 
+# Code shared with Dark Pride and Dark Growl (the tuner, Biquad): external/dark-common, a submodule.
+include(external/dark-common/dark-common.cmake)
+
 add_library(dsg_shared INTERFACE)
 
 target_sources(dsg_shared INTERFACE
+    ${DARK_COMMON_SOURCES}
     src/dsp/CabImpulse.cpp
     src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
-    src/dsp/Tuner.cpp
     src/dsp/drums/DrumKit.cpp
     src/dsp/drums/DrumMachine.cpp
     src/dsp/drums/DrumSampler.cpp
@@ -163,7 +166,6 @@ target_sources(dsg_shared INTERFACE
     src/engine/GearLook.cpp
     src/engine/ImportedFiles.cpp
     src/engine/MidiMapping.cpp
-    src/engine/MidiMonitor.cpp
     src/engine/PedalCatalog.cpp
     src/engine/Pedalboard.cpp
     src/engine/Preset.cpp
@@ -202,6 +204,7 @@ target_sources(dsg_shared INTERFACE
 
 target_include_directories(dsg_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${DARK_COMMON_DIR}/src"
     "${CMAKE_BINARY_DIR}/generated")
 
 target_link_libraries(dsg_shared INTERFACE
@@ -364,7 +367,6 @@ if(DSG_BUILD_TESTS)
         tests/GearLookTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
-        tests/OutputGuardTests.cpp
         tests/ParameterOrderTests.cpp
         tests/PedalTests.cpp
         tests/PresetMidiTests.cpp
@@ -372,7 +374,8 @@ if(DSG_BUILD_TESTS)
         tests/StarterTests.cpp
         tests/T3kTests.cpp
         tests/TestEnvironment.cpp
-        tests/ProcessorTests.cpp)
+        tests/ProcessorTests.cpp
+        ${DARK_COMMON_TESTS})                # the shared code's tests (the tuner's live there now)
 
     target_link_libraries(dsg_tests PRIVATE
         dsg_shared

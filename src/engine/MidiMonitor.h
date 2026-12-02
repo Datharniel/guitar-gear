@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dark/midi/MidiEvent.h"
+
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <array>
@@ -9,36 +11,8 @@
 namespace dsg
 {
 
-/**
-    One MIDI message as seen by the plugin. Plain data, so it can be copied
-    between threads by value without allocating.
-*/
-struct MidiEvent
-{
-    enum class Type : std::uint8_t
-    {
-        noteOn,
-        noteOff,
-        controlChange,
-        programChange,
-        pitchBend,
-        channelPressure,
-        polyPressure,
-        other
-    };
-
-    Type type = Type::other;
-    std::uint8_t channel = 0;    // 1..16, or 0 when the message has no channel
-    std::uint8_t number = 0;     // note number, CC number or program number
-    std::uint16_t value = 0;     // velocity, CC value, pressure or 14-bit pitch bend
-    std::int64_t sampleTime = 0; // sample position since prepareToPlay
-
-    /** Real-time safe. */
-    static MidiEvent fromMessage(const juce::MidiMessage& message, std::int64_t sampleTime) noexcept;
-
-    /** Human-readable text for the monitor. Allocates: message thread only. */
-    juce::String describe(bool programNumbersStartAtOne) const;
-};
+// MidiEvent lives in dark-common (dark/midi/MidiEvent.h), shared with Dark Pride: fix it there.
+using MidiEvent = dark::MidiEvent;
 
 /**
     Lock-free queue from the audio thread (single producer) to the message

@@ -3,6 +3,11 @@
 # so it never spends GitHub minutes on every push. The results to download from the run: the installer
 # (DarkProwler-<version>-Windows-setup.exe, made with Inno Setup 6) and the same files as a zip.
 #
+# dark-common: the code shared with Dark Pride and Dark Growl is a private submodule. Add a repository secret
+# DARK_COMMON_TOKEN (a fine-grained personal access token, read-only "Contents" on Datharniel/dark-common and on
+# this repository: checkout uses it for both),
+# or the checkout can't fetch it.
+#
 # TONE3000: add the publishable key (t3k_pub_...) as a repository secret named
 # T3K_PUBLISHABLE_KEY to enable the TONE3000 page in this build. Without it the page says how to add one.
 
@@ -22,6 +27,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          # external/dark-common (shared with Dark Pride and Dark Growl) is another private repository: the
+          # default token can't read it. DARK_COMMON_TOKEN: a fine-grained token, read-only Contents on both repositories.
+          token: ${{ secrets.DARK_COMMON_TOKEN || github.token }}
 
       - name: TONE3000 key (only if the secret exists)
         shell: bash
