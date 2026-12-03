@@ -1,7 +1,9 @@
 #pragma once
 
 #include "dsp/pedals/PedalDsp.h"
+#include "engine/CapturePedal.h"
 #include "engine/PedalCatalog.h"
+#include "engine/SpacePedal.h"
 #include "engine/SpscQueue.h"
 
 #include <juce_core/juce_core.h>
@@ -137,10 +139,13 @@ public:
     /** For tests: one pedal instance. */
     Pedal& pedal(PedalUnit unit) noexcept { return *pedals[(size_t) unit.index()]; }
 
-    /** A Copycat's model (see Pedal::installCapture and the related calls). `copy` is 0 to maxPedalCopies - 1. */
+    /** A Copycat's model (see CapturePedalBase). `copy` is 0 to maxPedalCopies - 1. */
     NamModel* installCapture(int copy, NamModel* model) noexcept { return capturePedal(copy).installCapture(model); }
     NamModel* popCaptureDisposal(int copy) noexcept { return capturePedal(copy).popCaptureDisposal(); }
-    NamModel* getCapture(int copy) const noexcept { return pedals[(size_t) PedalUnit(PedalType::capture, copy).index()]->getCapture(); }
+    NamModel* getCapture(int copy) const noexcept
+    {
+        return static_cast<const CapturePedalBase&>(*pedals[(size_t) PedalUnit(PedalType::capture, copy).index()]).getCapture();
+    }
     bool takeCaptureFailed(int copy) noexcept { return capturePedal(copy).takeCaptureFailed(); }
 
     /** Audio thread: the looper's transport. */
@@ -149,9 +154,9 @@ public:
     /** Any thread: what the looper is doing. */
     LooperStatus getLooperStatus() const noexcept { return pedals[(size_t) PedalType::looper]->getLooperStatus(); }
 
-    /** A Space pedal's room IR (see Pedal::installSpace). */
-    void installSpace(int copy, CabImpulse& impulse) noexcept { pedal({ PedalType::space, copy }).installSpace(impulse); }
-    void clearSpace(int copy) noexcept { pedal({ PedalType::space, copy }).clearSpace(); }
+    /** A Space pedal's room IR (see SpacePedalBase). */
+    void installSpace(int copy, CabImpulse& impulse) noexcept { spacePedal(copy).installSpace(impulse); }
+    void clearSpace(int copy) noexcept { spacePedal(copy).clearSpace(); }
 
 private:
     struct State
@@ -173,7 +178,9 @@ private:
                   const PedalContext& context) noexcept;
     void applyState(const State& state) noexcept;
     bool isCompensated(int unit) const noexcept { return active.compensated[(size_t) unit]; }
-    Pedal& capturePedal(int copy) noexcept { return pedal({ PedalType::capture, copy }); }
+    // The capture and space units always hold a Copycat and an Alley (createPedal).
+    CapturePedalBase& capturePedal(int copy) noexcept { return static_cast<CapturePedalBase&>(pedal({ PedalType::capture, copy })); }
+    SpacePedalBase& spacePedal(int copy) noexcept { return static_cast<SpacePedalBase&>(pedal({ PedalType::space, copy })); }
 
     std::array<std::unique_ptr<Pedal>, numPedalUnits> pedals; // by unit index; null for copies a type does not have
     std::array<Slot, numPedalUnits> slots;

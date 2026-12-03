@@ -1,52 +1,11 @@
 #pragma once
 
-#include "dsp/pedals/Pedal.h"
+// The pedals (every one but Copycat and Alley, which are in src/engine) live in dark-common (external/dark-common/src/dark), shared with the other Dark apps: fix them there
+// (with a test in its tests/), and check the sound before and after with dsg_render. This keeps the dsg:: names for
+// the code here.
+#include "dark/pedals/Pedals.h"
 
-#include <memory>
-
-/** Factories for every pedal. The parameter order of each is in engine/PedalCatalog.cpp. */
-namespace dsg::pedals
+namespace dsg
 {
-
-// Dynamics.cpp
-std::unique_ptr<Pedal> makeCompressor();
-std::unique_ptr<Pedal> makeBoost();
-std::unique_ptr<Pedal> makeGate();
-std::unique_ptr<Pedal> makeVolume();
-std::unique_ptr<Pedal> makeGraphicEq();
-
-// Drive.cpp
-std::unique_ptr<Pedal> makeOverdrive();
-std::unique_ptr<Pedal> makeDistortion();
-std::unique_ptr<Pedal> makeFuzz();
-std::unique_ptr<Pedal> makeWah();
-
-// Modulation.cpp
-std::unique_ptr<Pedal> makeChorus();
-std::unique_ptr<Pedal> makePhaser();
-std::unique_ptr<Pedal> makeFlanger();
-std::unique_ptr<Pedal> makeTremolo();
-std::unique_ptr<Pedal> makeVibrato();
-
-// Delays.cpp
-std::unique_ptr<Pedal> makeDigitalDelay();
-std::unique_ptr<Pedal> makeTapeDelay();
-
-// Reverb.cpp
-std::unique_ptr<Pedal> makeReverb();
-
-// Pitch.cpp (milestone 7)
-std::unique_ptr<Pedal> makeOctaver();
-std::unique_ptr<Pedal> makePitchShifter();
-
-// Looper.cpp (milestone 10)
-std::unique_ptr<Pedal> makeLooper();
-
-// Milestone 14
-std::unique_ptr<Pedal> makeTransparentDrive(); // Drive.cpp
-std::unique_ptr<Pedal> makeAnalogDelay();      // Delays.cpp
-std::unique_ptr<Pedal> makeEnvelopeFilter();   // EnvelopeFilters.cpp
-std::unique_ptr<Pedal> makeOptoFilter();       // EnvelopeFilters.cpp
-std::unique_ptr<Pedal> makeAttackDecay();      // AttackDecay.cpp
-
-} // namespace dsg::pedals
+namespace pedals = dark::pedals;
+} // namespace dsg
