@@ -521,19 +521,25 @@ void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corne
         g.reduceClipRegion(area.reduced(1.5f).toNearestInt());
         const float lean = area.getHeight() * 0.55f;
 
-        for (const auto& [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.03f }, std::tuple { 0.9f, 0.035f, 0.022f } })
+        // Faint and feathered (three narrowing layers), so they read as light on the glass, not as marks on it.
+        for (const auto& [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.016f }, std::tuple { 0.9f, 0.035f, 0.01f } })
         {
-            const float x = area.getX() + area.getWidth() * at;
-            const float w = std::min(area.getWidth() * width, 90.0f);
-            juce::Path streak;
-            streak.startNewSubPath(x, area.getY());
-            streak.lineTo(x + w, area.getY());
-            streak.lineTo(x + w - lean, area.getBottom());
-            streak.lineTo(x - lean, area.getBottom());
-            streak.closeSubPath();
-            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(alpha), x, area.getY(), juce::Colours::white.withAlpha(0.0f), x - lean,
-                                                   area.getBottom(), false));
-            g.fillPath(streak);
+            const float centre = area.getX() + area.getWidth() * at + std::min(area.getWidth() * width, 90.0f) * 0.5f;
+
+            for (const float part : { 1.0f, 0.66f, 0.33f })
+            {
+                const float w = std::min(area.getWidth() * width, 90.0f) * part;
+                const float x = centre - w * 0.5f;
+                juce::Path streak;
+                streak.startNewSubPath(x, area.getY());
+                streak.lineTo(x + w, area.getY());
+                streak.lineTo(x + w - lean, area.getBottom());
+                streak.lineTo(x - lean, area.getBottom());
+                streak.closeSubPath();
+                g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(alpha / 3.0f), x, area.getY(), juce::Colours::white.withAlpha(0.0f),
+                                                       x - lean, area.getBottom(), false));
+                g.fillPath(streak);
+            }
         }
     }
 
