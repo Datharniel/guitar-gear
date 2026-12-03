@@ -1,0 +1,65 @@
+# The unit tests (dsg_tests: DSP, engine, presets, MIDI, drums, tones, and dark-common's tests) on every push and
+# pull request, on Linux: the cheapest GitHub runner. The Windows build (windows.yml) runs them again, by hand.
+#
+# dark-common (shared with Dark Pride and Dark Growl) is a private submodule. Add a repository secret
+# DARK_COMMON_TOKEN (a fine-grained personal access token, read-only "Contents" on Datharniel/dark-common),
+# or the checkout can't fetch it.
+
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The submodules: dark-common is private, so it is fetched with DARK_COMMON_TOKEN (read-only Contents on
+      # Datharniel/dark-common is all it needs); the others are public.
+      - name: Submodules
+        working-directory: .
+        env:
+          DARK_COMMON_TOKEN: ${{ secrets.DARK_COMMON_TOKEN }}
+        run: |
+          if [ -z "$DARK_COMMON_TOKEN" ]; then echo "::error::Add the repository secret DARK_COMMON_TOKEN (see the top of this file)."; exit 1; fi
+          git config --global url."https://x-access-token:${DARK_COMMON_TOKEN}@github.com/Datharniel/dark-common".insteadOf https://github.com/Datharniel/dark-common
+          git submodule update --init --recursive
+
+      - name: Linux packages for JUCE
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ninja-build unzip libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libgl1-mesa-dev libcurl4-openssl-dev
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDSG_BUILD_TESTS=ON -DDSG_INSTALL_STANDALONE=OFF
+
+      - name: Build the tests
+        run: cmake --build build --target dsg_tests
+
+      - name: Test
+        working-directory: build
+        run: ./dsg_tests --reporter console --reporter JUnit::out=test-results.xml
+
+      - name: Test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: build/test-results.xml
+          if-no-files-found: ignore

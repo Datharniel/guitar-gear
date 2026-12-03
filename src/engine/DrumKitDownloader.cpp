@@ -262,8 +262,10 @@ bool DrumKitDownloader::unpack(const juce::File& zip, const juce::File& into)
    #if JUCE_WINDOWS
     const juce::StringArray command { juce::File::getSpecialLocation(juce::File::windowsSystemDirectory).getChildFile("tar.exe").getFullPathName(),
                                       "-xf", zip.getFullPathName(), "-C", into.getFullPathName() };
-   #else
+   #elif JUCE_MAC
     const juce::StringArray command { "/usr/bin/ditto", "-x", "-k", zip.getFullPathName(), into.getFullPathName() };
+   #else
+    const juce::StringArray command { "unzip", "-q", "-o", zip.getFullPathName(), "-d", into.getFullPathName() };
    #endif
 
     juce::ChildProcess process;
