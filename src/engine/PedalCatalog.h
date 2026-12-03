@@ -2,6 +2,8 @@
 
 #include "dsp/pedals/Pedal.h"
 
+#include "dark/pedals/PedalCatalog.h"
+
 #include <juce_core/juce_core.h>
 
 #include <array>
@@ -53,44 +55,8 @@ enum class PedalZone
     post // after the cab, stereo
 };
 
-/** One control of a pedal. Becomes a plugin parameter. */
-struct PedalParameterSpec
-{
-    enum class Kind
-    {
-        number,
-        choice,
-        toggle
-    };
-
-    enum class Unit
-    {
-        knob,      // 0..10
-        decibels,
-        percent,
-        hertz,
-        milliseconds,
-        seconds,
-        bpm,
-        none
-    };
-
-    const char* id;   // full parameter ID, saved in projects and presets: never rename
-    const char* name; // short name shown on the pedal ("Drive")
-    Kind kind = Kind::number;
-    Unit unit = Unit::knob;
-    float minimum = 0.0f, maximum = 10.0f, defaultValue = 5.0f;
-    float interval = 0.01f;
-    float centre = -1.0f; // value at the middle of the knob travel (skewed range), or -1 for linear
-    std::span<const char* const> choices {};
-
-    // A control added to a pedal after its release: this version hint, and its host parameter goes after every
-    // older one (so hosts' parameter order never shifts). 0 = the pedal's own.
-    int versionHint = 0;
-
-    // Played live, not stored (Savanna's Infinite): kept out of scenes, like a footswitch held down.
-    bool live = false;
-};
+/** One control of a pedal. Becomes a plugin parameter. The type lives in dark-common, with the shared pedals' lists. */
+using PedalParameterSpec = dark::PedalParameterSpec;
 
 struct PedalDescriptor
 {
@@ -136,6 +102,10 @@ inline constexpr int milestone14VersionHint = 7;
 
 /** Version hint of the controls added in 0.3.2 (Old Tom's Sync, Stalk's Loop). The newest hint in use. */
 inline constexpr int newestVersionHint = 8;
+
+// dark-common's copies of the pedals' controls carry these hints (Savanna's Infinite, Old Tom's Sync, Stalk's Loop).
+static_assert(milestone14VersionHint == dark::pedals::prowlerMilestone14Hint, "dark-common's pedal hints must match");
+static_assert(newestVersionHint == dark::pedals::prowlerNewestHint, "dark-common's pedal hints must match");
 
 /**
     One pedal on the board: a type and which of its copies. Its index is

@@ -123,7 +123,7 @@ juce_add_binary_data(dsg_starter
         assets/starter/CREDITS.md
         assets/starter/GPL-3.0.txt)
 
-# Code shared with Dark Pride and Dark Growl (the tuner, Biquad): external/dark-common, a submodule.
+# Code shared with the other Dark apps (the pedals, the tuner, Biquad...): external/dark-common, a submodule.
 include(external/dark-common/dark-common.cmake)
 
 add_library(dsg_shared INTERFACE)
@@ -136,15 +136,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/drums/DrumKit.cpp
     src/dsp/drums/DrumMachine.cpp
     src/dsp/drums/DrumSampler.cpp
-    src/dsp/pedals/AttackDecay.cpp
-    src/dsp/pedals/Delays.cpp
-    src/dsp/pedals/Drive.cpp
-    src/dsp/pedals/Dynamics.cpp
-    src/dsp/pedals/EnvelopeFilters.cpp
-    src/dsp/pedals/Modulation.cpp
-    src/dsp/pedals/Pitch.cpp
-    src/dsp/pedals/Looper.cpp
-    src/dsp/pedals/Reverb.cpp
+    ${DARK_COMMON_PEDAL_SOURCES}   # the pedals (dark-common's optional module: they need Signalsmith Stretch)
     src/t3k/AuthFlow.cpp
     src/t3k/Client.cpp
     src/t3k/Http.cpp
@@ -375,7 +367,8 @@ if(DSG_BUILD_TESTS)
         tests/T3kTests.cpp
         tests/TestEnvironment.cpp
         tests/ProcessorTests.cpp
-        ${DARK_COMMON_TESTS})                # the shared code's tests (the tuner's live there now)
+        ${DARK_COMMON_TESTS}                 # the shared code's tests (the tuner's live there now)
+        ${DARK_COMMON_PEDAL_TESTS})          # and the shared pedals'
 
     target_link_libraries(dsg_tests PRIVATE
         dsg_shared

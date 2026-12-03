@@ -562,7 +562,10 @@ TEST_CASE("Recorded kits in the plugin: chosen, loaded in the background, kept w
         dsg::PluginProcessor processor;
         processor.prepareToPlay(rate, 128);
         processor.setDrumKit("TestKit");
-        REQUIRE(processor.getDrumKitStatus().loading);
+
+        // Loading in the background, or already done: setDrumKit() checks once at the end, and a fast machine (CI)
+        // or a kit the library still holds can finish before it returns.
+        REQUIRE((processor.getDrumKitStatus().loading || processor.getDrumKitStatus().kit != nullptr));
 
         for (int i = 0; i < 500 && processor.getDrumKitStatus().loading; ++i)
         {

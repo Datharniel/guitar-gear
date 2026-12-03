@@ -26,7 +26,7 @@ namespace
     few samples that are not reported (they vary with the capture loaded,
     and a pedal's latency is fixed after prepare()).
 */
-class CapturePedal final : public Pedal
+class CapturePedal final : public CapturePedalBase
 {
 public:
     void prepare(double sampleRate, int maxBlockSize) override

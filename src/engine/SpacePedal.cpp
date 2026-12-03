@@ -24,7 +24,7 @@ namespace
     loadImpulseResponse is wait-free there; it builds the new engine on its
     own background thread and crossfades to it).
 */
-class SpacePedal final : public Pedal
+class SpacePedal final : public SpacePedalBase
 {
 public:
     SpacePedal()
