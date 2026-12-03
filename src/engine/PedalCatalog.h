@@ -3,6 +3,7 @@
 #include "dsp/pedals/Pedal.h"
 
 #include "dark/pedals/PedalCatalog.h"
+#include "dark/pedals/Pedalboard.h"
 
 #include <juce_core/juce_core.h>
 
@@ -49,11 +50,8 @@ enum class PedalType : int
 
 inline constexpr int numPedalTypes = 27;
 
-enum class PedalZone
-{
-    pre, // before the amp, mono
-    post // after the cab, stereo
-};
+/** Before the amp (mono) or after the cab (stereo): dark-common's two board zones. */
+using PedalZone = dark::BoardZone;
 
 /** One control of a pedal. Becomes a plugin parameter. The type lives in dark-common, with the shared pedals' lists. */
 using PedalParameterSpec = dark::PedalParameterSpec;
