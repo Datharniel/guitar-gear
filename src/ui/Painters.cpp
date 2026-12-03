@@ -1,6 +1,7 @@
 #include "ui/Painters.h"
 
 #include "ui/Fonts.h"
+#include "ui/MusicText.h"
 #include "ui/Rendered.h"
 
 #include <array>
@@ -558,11 +559,11 @@ void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle
         g.setColour(colour.withAlpha(0.14f));
 
         for (const auto offset : { juce::Point<float>(1.2f, 0.0f), juce::Point<float>(-1.2f, 0.0f), juce::Point<float>(0.0f, 1.0f) })
-            g.drawText(text, area.translated(offset.x, offset.y), justification, true);
+            drawMusicText(g, text, area.translated(offset.x, offset.y), justification, true);
     }
 
     g.setColour(colour);
-    g.drawText(text, area, justification, true);
+    drawMusicText(g, text, area, justification, true); // the FretMap's note names carry flat and sharp signs
 }
 
 void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, juce::uint32 seed)

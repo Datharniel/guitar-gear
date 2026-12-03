@@ -188,6 +188,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/FretMapArt.cpp
     src/ui/Fonts.cpp
     src/ui/LookAndFeel.cpp
+    src/ui/MusicText.cpp
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp

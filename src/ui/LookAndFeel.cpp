@@ -3,6 +3,7 @@
 #include "ui/PedalArt.h"
 
 #include "ui/Fonts.h"
+#include "ui/MusicText.h"
 #include "ui/Painters.h"
 
 namespace dsg::ui
@@ -228,6 +229,49 @@ void LookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int heig
     g.fillRect(1, 1, width - 2, 1);
     g.setColour(juce::Colours::black.withAlpha(dark ? 0.8f : 0.25f));
     g.drawRect(0, 0, width, height);
+}
+
+void LookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
+                                    bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
+                                    const juce::Drawable* icon, const juce::Colour* textColour)
+{
+    if (isSeparator || ! hasAccidentals(text))
+    {
+        LookAndFeel_V4::drawPopupMenuItem(g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, shortcutKeyText, icon, textColour);
+        return;
+    }
+
+    // A name with flat or sharp signs (the FretMap's tunings and strings): JUCE draws the rest of the item,
+    // the text goes where JUCE would put it, with the signs drawn as shapes.
+    LookAndFeel_V4::drawPopupMenuItem(g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, {}, shortcutKeyText, icon, textColour);
+
+    auto r = area.reduced(1);
+    r.reduce(std::min(5, area.getWidth() / 20), 0);
+    auto menuFont = getPopupMenuFont();
+    const float maxFontHeight = (float) r.getHeight() / 1.3f;
+
+    if (menuFont.getHeight() > maxFontHeight)
+        menuFont.setHeight(maxFontHeight);
+
+    r.removeFromLeft(juce::roundToInt(maxFontHeight));
+
+    if (icon != nullptr)
+        r.removeFromLeft(juce::roundToInt(maxFontHeight * 0.5f));
+
+    if (hasSubMenu)
+        r.removeFromRight((int) (0.6f * getPopupMenuFont().getAscent()));
+
+    r.removeFromRight(3);
+
+    if (shortcutKeyText.isNotEmpty())
+        r.removeFromRight(juce::roundToInt(juce::GlyphArrangement::getStringWidth(menuFont.withHeight(menuFont.getHeight() * 0.75f), shortcutKeyText)) + 8);
+
+    const auto colour = isHighlighted && isActive ? findColour(juce::PopupMenu::highlightedTextColourId)
+                                                  : (textColour == nullptr ? findColour(juce::PopupMenu::textColourId) : *textColour)
+                                                        .withMultipliedAlpha(isActive ? 1.0f : 0.5f);
+    g.setColour(colour);
+    g.setFont(menuFont);
+    drawMusicText(g, text, r, juce::Justification::centredLeft);
 }
 
 juce::Font LookAndFeel::getPopupMenuFont()

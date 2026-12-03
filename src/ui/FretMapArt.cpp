@@ -1,6 +1,7 @@
 #include "ui/FretMapArt.h"
 
 #include "ui/Fonts.h"
+#include "ui/MusicText.h"
 
 #include <cmath>
 
@@ -319,18 +320,18 @@ void drawNeck(juce::Graphics& g, const NeckGeometry& n, const fret::Tuning& tuni
         juce::GlyphArrangement glyphs;
         const auto nameFont = font(n.gap < 22.0f ? 11.5f : 13.0f, Weight::bold);
         const auto octaveFont = font(9.0f, Weight::semibold);
-        const float nameWidth = juce::GlyphArrangement::getStringWidth(nameFont, name);
-        const float total = nameWidth + juce::GlyphArrangement::getStringWidth(octaveFont, octave) + 1.0f;
+        const float nameWidth = musicTextWidth(nameFont, name);
+        const float total = nameWidth + musicTextWidth(octaveFont, octave) + 1.0f;
         const float x = mirrored ? cell.getX() + 4.0f : cell.getRight() - total - 2.0f;
 
         g.setFont(nameFont);
         g.setColour(juce::Colours::black.withAlpha(0.8f));
-        g.drawText(name, juce::Rectangle<float>(x, cell.getY() + 1.0f, nameWidth + 2.0f, cell.getHeight()), juce::Justification::centredLeft);
+        drawMusicText(g, name, juce::Rectangle<float>(x, cell.getY() + 1.0f, nameWidth + 2.0f, cell.getHeight()), juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xffe6e2ea));
-        g.drawText(name, juce::Rectangle<float>(x, cell.getY(), nameWidth + 2.0f, cell.getHeight()), juce::Justification::centredLeft);
+        drawMusicText(g, name, juce::Rectangle<float>(x, cell.getY(), nameWidth + 2.0f, cell.getHeight()), juce::Justification::centredLeft);
         g.setFont(octaveFont);
         g.setColour(juce::Colour(0xff8e8a96));
-        g.drawText(octave, juce::Rectangle<float>(x + nameWidth + 1.0f, cell.getY() + 3.0f, 14.0f, cell.getHeight()), juce::Justification::centredLeft);
+        drawMusicText(g, octave, juce::Rectangle<float>(x + nameWidth + 1.0f, cell.getY() + 3.0f, 14.0f, cell.getHeight()), juce::Justification::centredLeft);
     }
 
     // Fret numbers under the board: the inlaid frets bright.
@@ -340,9 +341,9 @@ void drawNeck(juce::Graphics& g, const NeckGeometry& n, const fret::Tuning& tuni
         const auto cell = juce::Rectangle<float>(n.noteCentre(0, f).x - 14.0f, n.boardBottom + 4.0f, 28.0f, 14.0f);
         g.setFont(font(strong ? 11.0f : 10.0f, strong ? Weight::bold : Weight::semibold, 0.04f));
         g.setColour(juce::Colours::black.withAlpha(0.8f));
-        g.drawText(juce::String(f), cell.translated(0.0f, 1.0f), juce::Justification::centred);
+        drawMusicText(g, juce::String(f), cell.translated(0.0f, 1.0f), juce::Justification::centred);
         g.setColour(strong ? juce::Colour(0xffe6e2ea) : juce::Colour(0xff77737f));
-        g.drawText(juce::String(f), cell, juce::Justification::centred);
+        drawMusicText(g, juce::String(f), cell, juce::Justification::centred);
     }
 }
 
@@ -365,7 +366,7 @@ void drawNoteLed(juce::Graphics& g, juce::Point<float> c, float radius, juce::Co
         {
             g.setFont(font(label.length() > 2 ? r * 0.85f : r * 1.05f, Weight::bold));
             g.setColour(colour.withAlpha(0.85f));
-            g.drawText(label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r, r * 2.8f, r * 2.0f), juce::Justification::centred);
+            drawMusicText(g, label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r, r * 2.8f, r * 2.0f), juce::Justification::centred);
         }
 
         return;
@@ -404,11 +405,11 @@ void drawNoteLed(juce::Graphics& g, juce::Point<float> c, float radius, juce::Co
         if (! darkInk)
         {
             g.setColour(juce::Colours::black.withAlpha(0.45f));
-            g.drawText(label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r + 0.8f, r * 2.8f, r * 2.0f), juce::Justification::centred);
+            drawMusicText(g, label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r + 0.8f, r * 2.8f, r * 2.0f), juce::Justification::centred);
         }
 
         g.setColour(darkInk ? juce::Colour(0xff1d0d16) : juce::Colours::white);
-        g.drawText(label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r, r * 2.8f, r * 2.0f), juce::Justification::centred);
+        drawMusicText(g, label, juce::Rectangle<float>(c.x - r * 1.4f, c.y - r, r * 2.8f, r * 2.0f), juce::Justification::centred);
     }
 }
 
@@ -507,7 +508,7 @@ void drawChordChart(juce::Graphics& g, juce::Rectangle<float> area, const std::v
     {
         g.setFont(font(9.5f, Weight::bold));
         g.setColour(ink.withAlpha(0.85f));
-        g.drawText(juce::String(start), juce::Rectangle<float>(area.getX() - 2.0f, grid.getY(), 12.0f, row), juce::Justification::centred);
+        drawMusicText(g, juce::String(start), juce::Rectangle<float>(area.getX() - 2.0f, grid.getY(), 12.0f, row), juce::Justification::centred);
     }
 
     const float dot = std::min(column, row) * 0.42f;
@@ -552,7 +553,7 @@ void drawChordChart(juce::Graphics& g, juce::Rectangle<float> area, const std::v
             {
                 g.setFont(font(dot * 1.35f, Weight::bold));
                 g.setColour(colour.getPerceivedBrightness() > 0.62f ? juce::Colour(0xff1d0d16) : juce::Colours::white);
-                g.drawText(juce::String(finger), juce::Rectangle<float>(x - dot, y - dot, 2.0f * dot, 2.0f * dot), juce::Justification::centred);
+                drawMusicText(g, juce::String(finger), juce::Rectangle<float>(x - dot, y - dot, 2.0f * dot, 2.0f * dot), juce::Justification::centred);
             }
         }
     }
