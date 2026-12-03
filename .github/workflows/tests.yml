@@ -2,8 +2,8 @@
 # pull request, on Linux: the cheapest GitHub runner. The Windows build (windows.yml) runs them again, by hand.
 #
 # dark-common (shared with Dark Pride and Dark Growl) is a private submodule. Add a repository secret
-# DARK_COMMON_TOKEN (a fine-grained personal access token, read-only "Contents" on Datharniel/dark-common and on
-# this repository), or the checkout can't fetch it.
+# DARK_COMMON_TOKEN (a fine-grained personal access token, read-only "Contents" on Datharniel/dark-common),
+# or the checkout can't fetch it.
 
 name: Tests
 
@@ -23,11 +23,21 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - name: Check out (with the pinned submodules)
+      - name: Check out
         uses: actions/checkout@v4
         with:
-          submodules: recursive
-          token: ${{ secrets.DARK_COMMON_TOKEN || github.token }}
+          persist-credentials: false
+
+      # The submodules: dark-common is private, so it is fetched with DARK_COMMON_TOKEN (read-only Contents on
+      # Datharniel/dark-common is all it needs); the others are public.
+      - name: Submodules
+        working-directory: .
+        env:
+          DARK_COMMON_TOKEN: ${{ secrets.DARK_COMMON_TOKEN }}
+        run: |
+          if [ -z "$DARK_COMMON_TOKEN" ]; then echo "::error::Add the repository secret DARK_COMMON_TOKEN (see the top of this file)."; exit 1; fi
+          git config --global url."https://x-access-token:${DARK_COMMON_TOKEN}@github.com/Datharniel/dark-common".insteadOf https://github.com/Datharniel/dark-common
+          git submodule update --init --recursive
 
       - name: Linux packages for JUCE
         run: |
