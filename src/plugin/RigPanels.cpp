@@ -401,34 +401,34 @@ void PresetDisplay::paintButton(juce::Graphics& g, bool highlighted, bool down)
     const juce::Colour screenPink(0xffff4fa6), amber(0xffffc23d);
     const auto screen = getLocalBounds().toFloat().reduced(3.0f, 3.0f);
     ui::drawGlassScreen(g, screen, 5.0f, false);
-    auto text = screen.reduced(9.0f, 0.0f);
+    auto textArea = screen.reduced(9.0f, 0.0f);
     const float brightness = down ? 0.8f : highlighted ? 1.0f : 0.92f;
 
     if (number.isNotEmpty())
     {
         g.setFont(ui::font(11.0f, ui::Weight::bold, 0.1f));
-        ui::drawScreenText(g, number.paddedLeft('0', 2), text.removeFromLeft(24.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.55f), false);
+        ui::drawScreenText(g, number.paddedLeft('0', 2), textArea.removeFromLeft(24.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.55f), false);
     }
 
-    text.removeFromRight(number.isNotEmpty() ? 24.0f : 0.0f); // keeps the name centred on the screen
+    textArea.removeFromRight(number.isNotEmpty() ? 24.0f : 0.0f); // keeps the name centred on the screen
     auto nameFont = ui::font(14.5f, ui::Weight::bold, 0.02f);
     const float starWidth = modified ? 14.0f : 0.0f;
     float width = juce::GlyphArrangement::getStringWidth(nameFont, title);
 
-    if (width > text.getWidth() - starWidth)
+    if (width > textArea.getWidth() - starWidth)
     {
-        nameFont = nameFont.withHeight(std::max(10.0f, nameFont.getHeight() * (text.getWidth() - starWidth) / width));
-        width = std::min(text.getWidth() - starWidth, juce::GlyphArrangement::getStringWidth(nameFont, title));
+        nameFont = nameFont.withHeight(std::max(10.0f, nameFont.getHeight() * (textArea.getWidth() - starWidth) / width));
+        width = std::min(textArea.getWidth() - starWidth, juce::GlyphArrangement::getStringWidth(nameFont, title));
     }
 
-    const auto nameArea = text.withSizeKeepingCentre(width + 2.0f, text.getHeight()).translated(-starWidth * 0.5f, 0.0f);
+    const auto nameArea = textArea.withSizeKeepingCentre(width + 2.0f, textArea.getHeight()).translated(-starWidth * 0.5f, 0.0f);
     g.setFont(nameFont);
     ui::drawScreenText(g, title, nameArea, juce::Justification::centred, screenPink.withMultipliedBrightness(brightness));
 
     if (modified)
     {
         g.setFont(ui::font(15.0f, ui::Weight::bold));
-        ui::drawScreenText(g, "*", { nameArea.getRight() + 2.0f, text.getY() + 2.0f, 12.0f, text.getHeight() }, juce::Justification::centred, amber);
+        ui::drawScreenText(g, "*", { nameArea.getRight() + 2.0f, textArea.getY() + 2.0f, 12.0f, textArea.getHeight() }, juce::Justification::centred, amber);
     }
 }
 
@@ -598,19 +598,19 @@ public:
         // The scribble strip.
         const auto strip = r.withTrimmedLeft(switchRadius * 2.0f + 26.0f).reduced(0.0f, r.getHeight() * 0.16f).withTrimmedRight(6.0f);
         ui::drawGlassScreen(g, strip, 4.0f, false);
-        auto text = strip.reduced(6.0f, 0.0f);
+        auto textArea = strip.reduced(6.0f, 0.0f);
         g.setFont(ui::font(10.0f, ui::Weight::bold, 0.1f));
-        ui::drawScreenText(g, juce::String(scene + 1), text.removeFromLeft(12.0f), juce::Justification::centredLeft,
+        ui::drawScreenText(g, juce::String(scene + 1), textArea.removeFromLeft(12.0f), juce::Justification::centredLeft,
                            active ? screenPink : screenPink.withAlpha(0.4f), false);
         // The name at 13.5 pt, smaller if it would not fit the strip.
         auto nameFont = ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold);
         const float width = juce::GlyphArrangement::getStringWidth(nameFont, getButtonText());
 
-        if (width > text.getWidth() - 4.0f)
-            nameFont = nameFont.withHeight(std::max(9.5f, nameFont.getHeight() * (text.getWidth() - 4.0f) / width));
+        if (width > textArea.getWidth() - 4.0f)
+            nameFont = nameFont.withHeight(std::max(9.5f, nameFont.getHeight() * (textArea.getWidth() - 4.0f) / width));
 
         g.setFont(nameFont);
-        ui::drawScreenText(g, getButtonText(), text, juce::Justification::centred, active ? screenPink : juce::Colour(0xffd9d6de).withAlpha(0.75f), active);
+        ui::drawScreenText(g, getButtonText(), textArea, juce::Justification::centred, active ? screenPink : juce::Colour(0xffd9d6de).withAlpha(0.75f), active);
     }
 
 private:

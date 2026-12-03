@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dark/util/SupportFolder.h"
+
 #include <juce_core/juce_core.h>
 
 #include <mutex>
@@ -7,29 +9,16 @@
 namespace dsg
 {
 
-namespace detail
-{
-inline juce::File supportFolderNamed(const char* name)
-{
-    const auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-#if JUCE_MAC
-    return base.getChildFile("Application Support").getChildFile(name);
-#else
-    return base.getChildFile(name);
-#endif
-}
-} // namespace detail
-
 /** ~/Library/Application Support/DarkProwler on macOS, %APPDATA%\\DarkProwler on Windows (a path without an apostrophe or a space). */
 inline juce::File platformSupportFolder()
 {
-    return detail::supportFolderNamed("DarkProwler");
+    return dark::supportFolder("DarkProwler");
 }
 
 /** Where the support folder was before the plugin was renamed (D's Guitar Gear, until 13 Nov 2026). */
 inline juce::File legacySupportFolder()
 {
-    return detail::supportFolderNamed("DsGuitarGear");
+    return dark::supportFolder("DsGuitarGear");
 }
 
 /**

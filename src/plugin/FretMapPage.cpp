@@ -1377,15 +1377,15 @@ void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
     look.glow = lit ? pink.withAlpha(0.35f) : juce::Colour();
     const auto r = ui::drawKeycap(g, getLocalBounds().toFloat(), look);
 
-    const auto text = getButtonText();
-    const bool arrow = text == "Prev" || text == "Next";
+    const auto label = getButtonText();
+    const bool arrow = label == "Prev" || label == "Next";
 
     if (arrow)
     {
         // A small triangle, as on a hardware unit.
         juce::Path p;
         const auto c = r.getCentre();
-        const float d = text == "Next" ? 1.0f : -1.0f;
+        const float d = label == "Next" ? 1.0f : -1.0f;
         p.addTriangle(c.x - d * 3.5f, c.y - 5.0f, c.x - d * 3.5f, c.y + 5.0f, c.x + d * 4.5f, c.y);
         g.setColour(isEnabled() ? juce::Colour(0xffd9d6de) : juce::Colour(0xff5a5760));
         g.fillPath(p);
@@ -1398,9 +1398,9 @@ void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 
     // A note with a flat or a sharp: the sign comes from a fallback font with wide side bearings, so the
     // letter and the sign are set closer together by hand, and the pair centred on the key.
-    if (text.length() == 2 && (text.endsWith(fret::flatSign()) || text.endsWith(fret::sharpSign())))
+    if (label.length() == 2 && (label.endsWith(fret::flatSign()) || label.endsWith(fret::sharpSign())))
     {
-        const auto letter = text.substring(0, 1), sign = text.substring(1);
+        const auto letter = label.substring(0, 1), sign = label.substring(1);
         const float lw = juce::GlyphArrangement::getStringWidth(f, letter), sw = juce::GlyphArrangement::getStringWidth(f, sign);
         const float overlap = sw * 0.12f;
         const float x = r.getCentreX() - (lw + sw - overlap) * 0.5f;
@@ -1416,9 +1416,9 @@ void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
     }
 
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawText(text, r.translated(0.0f, 1.0f), juce::Justification::centred);
+    g.drawText(label, r.translated(0.0f, 1.0f), juce::Justification::centred);
     g.setColour(colour);
-    g.drawText(text, r, juce::Justification::centred);
+    g.drawText(label, r, juce::Justification::centred);
 }
 
 //==============================================================================

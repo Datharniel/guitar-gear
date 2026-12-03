@@ -102,7 +102,7 @@ void fill(juce::Graphics& g, juce::Path path, const juce::AffineTransform& trans
 
 void glow(juce::Graphics& g, const juce::Path& path, juce::Colour colour, float thickness)
 {
-    for (const auto [widen, alpha] : { std::pair { 4.0f, 0.05f }, std::pair { 2.6f, 0.09f }, std::pair { 1.7f, 0.16f } })
+    for (const auto& [widen, alpha] : { std::pair { 4.0f, 0.05f }, std::pair { 2.6f, 0.09f }, std::pair { 1.7f, 0.16f } })
     {
         g.setColour(colour.withAlpha(alpha));
         g.strokePath(path, juce::PathStrokeType(thickness * widen, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -452,7 +452,7 @@ void drawLed(juce::Graphics& g, juce::Rectangle<float> bounds, bool on, const Th
 
     if (on)
     {
-        for (const auto [scale, alpha] : { std::pair { 1.6f, 0.07f }, std::pair { 1.3f, 0.12f }, std::pair { 1.05f, 0.2f } })
+        for (const auto& [scale, alpha] : { std::pair { 1.6f, 0.07f }, std::pair { 1.3f, 0.12f }, std::pair { 1.05f, 0.2f } })
         {
             g.setColour(theme.accent.withAlpha(alpha));
             g.fillEllipse(circle(centre, r * scale * 0.95f));
@@ -521,7 +521,7 @@ void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corne
         g.reduceClipRegion(area.reduced(1.5f).toNearestInt());
         const float lean = area.getHeight() * 0.55f;
 
-        for (const auto [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.03f }, std::tuple { 0.9f, 0.035f, 0.022f } })
+        for (const auto& [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.03f }, std::tuple { 0.9f, 0.035f, 0.022f } })
         {
             const float x = area.getX() + area.getWidth() * at;
             const float w = std::min(area.getWidth() * width, 90.0f);
@@ -593,7 +593,7 @@ void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, juce::uint32 se
 void drawCastShadow(juce::Graphics& g, juce::Rectangle<float> part, float corner, float height, float strength)
 {
     // Three layers: wide and faint further out, tight and dark where the part meets the surface.
-    for (const auto [t, alpha] : { std::pair { 1.0f, 0.10f }, std::pair { 0.55f, 0.18f }, std::pair { 0.2f, 0.34f } })
+    for (const auto& [t, alpha] : { std::pair { 1.0f, 0.10f }, std::pair { 0.55f, 0.18f }, std::pair { 0.2f, 0.34f } })
     {
         g.setColour(juce::Colours::black.withAlpha(juce::jlimit(0.0f, 1.0f, alpha * strength)));
         g.fillRoundedRectangle(part.translated(height * 0.45f * t, height * t).expanded(height * 0.35f * t), corner + height * 0.35f * t);

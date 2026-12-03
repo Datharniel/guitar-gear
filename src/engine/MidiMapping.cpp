@@ -1,10 +1,13 @@
 #include "engine/MidiMapping.h"
 
+#include "dark/midi/ProwlerFootswitches.h"
+
 namespace dsg
 {
 
 namespace
 {
+// The shared footswitches' names come from dark-common: Dark Pride reads them from Settings.json.
 const char* kindName(MidiTarget::Kind kind)
 {
     switch (kind)
@@ -17,13 +20,13 @@ const char* kindName(MidiTarget::Kind kind)
         case MidiTarget::Kind::parameter: return "parameter";
         case MidiTarget::Kind::expression: return "expression";
         case MidiTarget::Kind::tuner: return "tuner";
-        case MidiTarget::Kind::tapTempo: return "tapTempo";
-        case MidiTarget::Kind::looperRecord: return "looperRecord";
-        case MidiTarget::Kind::looperStop: return "looperStop";
-        case MidiTarget::Kind::looperUndo: return "looperUndo";
-        case MidiTarget::Kind::looperClear: return "looperClear";
-        case MidiTarget::Kind::drumsStartStop: return "drumsStartStop";
-        case MidiTarget::Kind::drumsFill: return "drumsFill";
+        case MidiTarget::Kind::tapTempo: return dark::prowler::targetId(dark::prowler::Target::tapTempo);
+        case MidiTarget::Kind::looperRecord: return dark::prowler::targetId(dark::prowler::Target::looperRecord);
+        case MidiTarget::Kind::looperStop: return dark::prowler::targetId(dark::prowler::Target::looperStop);
+        case MidiTarget::Kind::looperUndo: return dark::prowler::targetId(dark::prowler::Target::looperUndo);
+        case MidiTarget::Kind::looperClear: return dark::prowler::targetId(dark::prowler::Target::looperClear);
+        case MidiTarget::Kind::drumsStartStop: return dark::prowler::targetId(dark::prowler::Target::drumsStartStop);
+        case MidiTarget::Kind::drumsFill: return dark::prowler::targetId(dark::prowler::Target::drumsFill);
     }
 
     return "scene";
