@@ -15,7 +15,7 @@ public:
     explicit FoldedStrip(const juce::String& title);
 
     /** Repaints only when the text changes. */
-    void setSummary(const juce::String& text);
+    void setSummary(const juce::String& newSummary);
 
     /** A green light blinking at the strip's right end (the folded page keys, away from the rig). */
     void setBeacon(bool lit);

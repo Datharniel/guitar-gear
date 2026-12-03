@@ -187,7 +187,7 @@ TEST_CASE("An expression pedal rocked quickly keeps every value; footswitch repe
 
 TEST_CASE("A calibrated expression pedal sweeps the whole range, either way round", "[midi][router]")
 {
-    for (const auto [heel, toe] : { std::pair { 0, 53 }, std::pair { 9, 4 } })
+    for (const auto& [heel, toe] : { std::pair { 0, 53 }, std::pair { 9, 4 } })
     {
         INFO("heel " << heel << ", toe " << toe);
         dsg::MidiSettings settings;

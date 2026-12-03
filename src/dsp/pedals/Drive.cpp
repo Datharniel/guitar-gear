@@ -347,8 +347,8 @@ protected:
 
         for (int i = 0; i < n; ++i)
         {
-            const float drive = bw.lowPass(gain * hp.highPass(x[i]));
-            const float clipped = adaa(state, drive / germanium, [&table](double v) { return table.curve(v); }, table);
+            const float driven = bw.lowPass(gain * hp.highPass(x[i]));
+            const float clipped = adaa(state, driven / germanium, [&table](double v) { return table.curve(v); }, table);
 
             // The clean path gets the same half-sample delay as the anti-aliased clipper.
             const float dry = lp.lowPass(0.5f * (x[i] + clean));
@@ -438,11 +438,11 @@ protected:
 
     void postFilter(int c, float* x, int n) noexcept override
     {
-        auto& tone = toneLowPass[(size_t) c];
+        auto& toneFilter = toneLowPass[(size_t) c];
         auto& hp = rumble[(size_t) c];
 
         for (int i = 0; i < n; ++i)
-            x[i] = hp.highPass(tone.lowPass(x[i]));
+            x[i] = hp.highPass(toneFilter.lowPass(x[i]));
 
         fizz[(size_t) c].process(x, n);
     }

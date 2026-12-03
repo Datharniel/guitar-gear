@@ -117,12 +117,12 @@ void HardwareKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 
     // The name in the room right of the jewel, with the same gap on both sides; a long name gets a smaller
     // font (then tighter letters) rather than running into the jewel.
-    const auto text = getButtonText();
+    const auto label = getButtonText();
     const auto room = r.withTrimmedLeft(22.0f).withTrimmedRight(6.0f);
     float size = 12.5f, tracking = 0.08f;
     auto f = ui::font(size, ui::Weight::semibold, tracking);
 
-    while (juce::GlyphArrangement::getStringWidth(f, text) > room.getWidth() && size > 9.5f)
+    while (juce::GlyphArrangement::getStringWidth(f, label) > room.getWidth() && size > 9.5f)
     {
         if (tracking > 0.0f)
             tracking = std::max(0.0f, tracking - 0.04f);
@@ -134,9 +134,9 @@ void HardwareKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
 
     g.setFont(f);
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawText(text, room.translated(0.0f, 1.0f), juce::Justification::centred, false);
+    g.drawText(label, room.translated(0.0f, 1.0f), juce::Justification::centred, false);
     g.setColour(lit ? juce::Colours::white : juce::Colour(0xffd9d6de));
-    g.drawText(text, room, juce::Justification::centred, false);
+    g.drawText(label, room, juce::Justification::centred, false);
 }
 
 MetronomePanel::MetronomePanel(PluginProcessor& processorToUse)

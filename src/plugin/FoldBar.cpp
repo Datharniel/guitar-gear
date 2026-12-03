@@ -32,11 +32,11 @@ FoldedStrip::FoldedStrip(const juce::String& title)
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
 
-void FoldedStrip::setSummary(const juce::String& text)
+void FoldedStrip::setSummary(const juce::String& newSummary)
 {
-    if (text != summary)
+    if (newSummary != summary)
     {
-        summary = text;
+        summary = newSummary;
         repaint();
     }
 }

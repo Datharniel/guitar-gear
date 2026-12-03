@@ -68,11 +68,11 @@ public:
         ui::drawJewelLed(g, { r.getX() + 14.0f, r.getCentreY() }, 4.0f, active || beaconLit, active ? pink : isBeacon ? green : pink);
 
         g.setFont(ui::font(13.5f, active ? ui::Weight::bold : ui::Weight::semibold, 0.04f));
-        const auto text = r.withTrimmedLeft(22.0f);
+        const auto textArea = r.withTrimmedLeft(22.0f);
         g.setColour(juce::Colours::black.withAlpha(dark ? 0.6f : 0.0f));
-        g.drawText(getButtonText(), text.translated(0.0f, 1.0f), juce::Justification::centred);
+        g.drawText(getButtonText(), textArea.translated(0.0f, 1.0f), juce::Justification::centred);
         g.setColour(active ? (dark ? juce::Colours::white : theme.accentText) : theme.text.withAlpha(0.8f));
-        g.drawText(getButtonText(), text, juce::Justification::centred);
+        g.drawText(getButtonText(), textArea, juce::Justification::centred);
     }
 
 private:

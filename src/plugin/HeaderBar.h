@@ -29,7 +29,7 @@ private:
 class HardwareKey final : public juce::Button
 {
 public:
-    explicit HardwareKey(const juce::String& text) : juce::Button(text) {}
+    explicit HardwareKey(const juce::String& name) : juce::Button(name) {}
     bool lit = false;
     juce::Colour ledColour { 0xffff2e93 };
     std::function<void()> onRightClick;

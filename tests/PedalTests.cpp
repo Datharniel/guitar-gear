@@ -1837,7 +1837,7 @@ TEST_CASE("Old Tom, Sync: the delay snaps to the note value nearest the knob at 
 {
     // The context's tempo is 120 BPM. Knob at 300 ms: the quarter-note triplet (333 ms) is nearest in ratio;
     // at 480 ms the quarter (500 ms); at 130 ms the sixteenth (125 ms); at 260 ms the eighth (250 ms).
-    for (const auto [knob, expected] : { std::pair { 300.0f, 333.3 }, std::pair { 480.0f, 500.0 }, std::pair { 130.0f, 125.0 },
+    for (const auto& [knob, expected] : { std::pair { 300.0f, 333.3 }, std::pair { 480.0f, 500.0 }, std::pair { 130.0f, 125.0 },
                                          std::pair { 260.0f, 250.0 } })
     {
         const auto out = runPedal(PedalType::analogDelay, impulse(48000, 4800),

@@ -19,7 +19,7 @@ class PluginProcessor;
 class FretKey final : public juce::Button
 {
 public:
-    explicit FretKey(const juce::String& text) : juce::Button(text) {}
+    explicit FretKey(const juce::String& name) : juce::Button(name) {}
     bool lit = false;
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override;
 };
