@@ -375,3 +375,63 @@ TEST_CASE("Factory presets: complete, numbered, portable, and installed once wit
     REQUIRE(library.size() == 7);
     folder.getFile().deleteRecursively();
 }
+
+//==============================================================================
+// Dark Pride imports Dark Prowler's looper and Tap footswitches from Settings.json (dark::prowler in dark-common).
+
+#include "dark/midi/ProwlerFootswitches.h"
+#include "plugin/PluginProcessor.h"
+#include "plugin/Rig.h"
+
+TEST_CASE("Settings.json: the footswitches other apps read are the ones Dark Prowler saved", "[midi]")
+{
+    using dsg::MidiTarget;
+    using Shared = dark::prowler::Target;
+
+    dsg::PluginProcessor processor;
+    auto& rig = processor.getRig();
+    const auto before = rig.getMidiSettings();
+
+    const std::vector<std::pair<MidiTarget::Kind, Shared>> shared {
+        { MidiTarget::Kind::tapTempo, Shared::tapTempo },           { MidiTarget::Kind::looperRecord, Shared::looperRecord },
+        { MidiTarget::Kind::looperStop, Shared::looperStop },       { MidiTarget::Kind::looperUndo, Shared::looperUndo },
+        { MidiTarget::Kind::looperClear, Shared::looperClear },     { MidiTarget::Kind::drumsStartStop, Shared::drumsStartStop },
+        { MidiTarget::Kind::drumsFill, Shared::drumsFill } };
+
+    auto settings = before;
+    settings.mappings.clear();
+    int number = 40;
+
+    for (const auto& [kind, target] : shared)
+    {
+        dsg::MidiMapping m;
+        m.source = { dsg::MidiSource::Type::controlChange, 2, (std::uint8_t) number++ };
+        m.target.kind = kind;
+        m.mode = dsg::SwitchMode::togglePress;
+        m.invert = kind == MidiTarget::Kind::looperUndo;
+        settings.mappings.push_back(m);
+    }
+
+    dsg::MidiMapping scene; // not shared: left out
+    scene.source = { dsg::MidiSource::Type::programChange, 0, 3 };
+    scene.target.index = 3;
+    settings.mappings.push_back(scene);
+
+    rig.setMidiSettings(settings); // writes Settings.json in the support folder
+
+    const auto file = dsg::Rig::supportFolder().getChildFile(dark::prowler::settingsFile().getFileName());
+    REQUIRE(file.existsAsFile());
+    const auto read = dark::prowler::readFootswitches(juce::JSON::parse(file.loadFileAsString()));
+
+    REQUIRE(read.size() == shared.size());
+
+    for (size_t i = 0; i < shared.size(); ++i)
+    {
+        CHECK(read[i].target == shared[i].second);
+        CHECK(read[i].source == settings.mappings[i].source);
+        CHECK(read[i].mode == dsg::SwitchMode::togglePress);
+        CHECK(read[i].invert == settings.mappings[i].invert);
+    }
+
+    rig.setMidiSettings(before);
+}
