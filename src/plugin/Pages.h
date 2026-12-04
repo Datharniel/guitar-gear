@@ -38,8 +38,10 @@ private:
     juce::ListBox list;
 #if JUCE_MAC
     static constexpr const char* folderLabel = "Show in Finder";
-#else
+#elif JUCE_WINDOWS
     static constexpr const char* folderLabel = "Show in Explorer";
+#else
+    static constexpr const char* folderLabel = "Show folder";
 #endif
     juce::TextButton load { "Load" }, saveAs { "Save as new..." }, folder { folderLabel };
     MidiPanel midi;

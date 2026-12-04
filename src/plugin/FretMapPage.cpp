@@ -6,6 +6,7 @@
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/FretMapArt.h"
+#include "ui/MusicText.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 
@@ -48,15 +49,47 @@ void engrave(juce::Graphics& g, const juce::String& text, juce::Rectangle<float>
 {
     g.setFont(ui::font(size, ui::Weight::bold, 0.16f));
     g.setColour(juce::Colours::black.withAlpha(0.8f));
-    g.drawText(text, area.translated(0.0f, 1.0f), justification);
+    ui::drawMusicText(g, text, area.translated(0.0f, 1.0f), justification);
     g.setColour(colour);
-    g.drawText(text, area, justification);
+    ui::drawMusicText(g, text, area, justification);
 }
 
 /** A paragraph in the theme's text colour, wrapped to the width; returns its height. */
 float paragraph(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, float size, juce::Colour colour,
                 ui::Weight weight = ui::Weight::regular)
 {
+    if (ui::hasAccidentals(text)) // wrapped by hand, so the flat and sharp signs can be drawn as shapes
+    {
+        const auto f = ui::font(size, weight);
+        const float lineHeight = f.getHeight() + 2.0f;
+        juce::StringArray lines;
+        juce::String line;
+
+        for (const auto& word : juce::StringArray::fromTokens(text, " ", ""))
+        {
+            const auto longer = line.isEmpty() ? word : line + " " + word;
+
+            if (line.isNotEmpty() && ui::musicTextWidth(f, longer) > area.getWidth())
+            {
+                lines.add(line);
+                line = word;
+            }
+            else
+            {
+                line = longer;
+            }
+        }
+
+        lines.add(line);
+        g.setFont(f);
+        g.setColour(colour);
+
+        for (int i = 0; i < lines.size(); ++i)
+            ui::drawMusicText(g, lines[i], area.withY(area.getY() + (float) i * lineHeight).withHeight(lineHeight), juce::Justification::topLeft, false);
+
+        return (float) lines.size() * lineHeight;
+    }
+
     juce::AttributedString s;
     s.setWordWrap(juce::AttributedString::byWord);
     s.setLineSpacing(2.0f);
@@ -97,16 +130,16 @@ void drawPanelKey(juce::Graphics& g, juce::Rectangle<float> r, const juce::Strin
     {
         g.setFont(ui::font(12.0f, ui::Weight::semibold, 0.02f));
         g.setColour(ink);
-        g.drawText(text, inner, juce::Justification::centred);
+        ui::drawMusicText(g, text, inner, juce::Justification::centred);
         return;
     }
 
     g.setFont(ui::font(9.5f, ui::Weight::bold, 0.08f));
     g.setColour(lit ? ink.withAlpha(0.8f) : theme.dimText);
-    g.drawText(sub, inner.removeFromTop(inner.getHeight() * 0.42f), juce::Justification::centredBottom);
+    ui::drawMusicText(g, sub, inner.removeFromTop(inner.getHeight() * 0.42f), juce::Justification::centredBottom);
     g.setFont(ui::font(12.5f, ui::Weight::bold));
     g.setColour(ink);
-    g.drawText(text, inner, juce::Justification::centredTop);
+    ui::drawMusicText(g, text, inner, juce::Justification::centredTop);
 }
 
 /** The colour and label of a note, from the interval map (or silver, unnamed). */
@@ -559,7 +592,7 @@ public:
             text << "  " << utf8("\xc2\xb7") << "  string " << juce::String((int) d.s.tuning.size() - hover->string) << ", "
                  << (hover->fret == 0 ? juce::String("open") : "fret " + juce::String(hover->fret));
             g.setFont(ui::font(11.5f, ui::Weight::semibold));
-            const float w = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), text) + 18.0f;
+            const float w = ui::musicTextWidth(g.getCurrentFont(), text) + 18.0f;
             const float above = c.y - radius - 26.0f;
             auto tag = juce::Rectangle<float>(c.x - w * 0.5f, above >= 0.0f ? above : c.y + radius + 6.0f, w, 20.0f);
             tag = tag.withX(juce::jlimit(0.0f, (float) getWidth() - w, tag.getX()));
@@ -570,7 +603,7 @@ public:
             g.setColour(pink.withAlpha(0.7f));
             g.drawRoundedRectangle(tag, 6.0f, 1.0f);
             g.setColour(juce::Colours::white);
-            g.drawText(text, tag, juce::Justification::centred);
+            ui::drawMusicText(g, text, tag, juce::Justification::centred);
         }
     }
 
@@ -666,7 +699,7 @@ public:
             const auto inversion = v.bassPc != d.root.pc && bassInterval >= 0 ? "/" + fret::spellInterval(d.root, bassInterval, d.s.accidentals) : juce::String();
             g.setFont(ui::font(10.5f, selected ? ui::Weight::bold : ui::Weight::semibold));
             g.setColour(selected ? theme.accentText : theme.dimText);
-            g.drawText(fretLabel(v.position) + (inversion.isNotEmpty() ? "  " + inversion : juce::String()), r.withTop(r.getBottom() - 20.0f),
+            ui::drawMusicText(g, fretLabel(v.position) + (inversion.isNotEmpty() ? "  " + inversion : juce::String()), r.withTop(r.getBottom() - 20.0f),
                        juce::Justification::centred);
         }
     }
@@ -877,8 +910,8 @@ private:
         for (const auto& item : items)
         {
             const auto labelFont = ui::font(item.sub.isEmpty() ? 12.0f : 12.5f, item.sub.isEmpty() ? ui::Weight::semibold : ui::Weight::bold);
-            const float w = std::max(juce::GlyphArrangement::getStringWidth(labelFont, item.label),
-                                     juce::GlyphArrangement::getStringWidth(ui::font(9.5f, ui::Weight::bold, 0.08f), item.sub))
+            const float w = std::max(ui::musicTextWidth(labelFont, item.label),
+                                     ui::musicTextWidth(ui::font(9.5f, ui::Weight::bold, 0.08f), item.sub))
                           + (item.lit ? 34.0f : 24.0f) + 6.0f * (float) (item.label.length() - item.label.removeCharacters(fret::flatSign() + fret::sharpSign()).length());
 
             if (x + w > area.getRight() && x > area.getX())
@@ -903,7 +936,7 @@ private:
         g.setFont(ui::font(10.0f, ui::Weight::bold, 0.14f));
         g.setColour(ui::currentTheme().accentText);
         const float left = x >= 0.0f ? x : content.getX();
-        g.drawText(label.toUpperCase(), juce::Rectangle<float>(left, y, content.getRight() - left, 14.0f), juce::Justification::centredLeft);
+        ui::drawMusicText(g, label.toUpperCase(), juce::Rectangle<float>(left, y, content.getRight() - left, 14.0f), juce::Justification::centredLeft);
     }
 
     /** One tile per interval: its colour, name, the note, how many frets up. */
@@ -931,15 +964,15 @@ private:
             auto top = inner.removeFromTop(18.0f);
             g.setFont(ui::font(14.0f, ui::Weight::bold));
             g.setColour(text);
-            g.drawText(fret::intervalLabel(interval), top, juce::Justification::centredLeft);
+            ui::drawMusicText(g, fret::intervalLabel(interval), top, juce::Justification::centredLeft);
             g.setFont(ui::font(13.0f, ui::Weight::bold));
             g.setColour(dark ? colour : colour.darker(0.5f));
-            g.drawText(fret::spellInterval(root, interval, acc), top, juce::Justification::centredRight);
+            ui::drawMusicText(g, fret::spellInterval(root, interval, acc), top, juce::Justification::centredRight);
             g.setFont(ui::font(9.5f, ui::Weight::semibold));
             g.setColour(dim);
             g.drawFittedText(fret::intervals()[(size_t) interval].name, inner.removeFromTop(14.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
             const int up = fret::fretsUp(interval);
-            g.drawText(juce::String(up) + (up == 1 ? " fret up" : " frets up"), inner, juce::Justification::centredLeft);
+            ui::drawMusicText(g, juce::String(up) + (up == 1 ? " fret up" : " frets up"), inner, juce::Justification::centredLeft);
             x += w + gap;
         }
 
@@ -984,7 +1017,7 @@ private:
         const int count = (int) d.voicings.size();
         g.setFont(ui::font(11.5f, ui::Weight::semibold));
         g.setColour(dim);
-        g.drawText(juce::String(count) + (count == 1 ? " shape in this tuning" : " shapes in this tuning"), juce::Rectangle<float>(160.0f, 14.0f, 220.0f, 18.0f),
+        ui::drawMusicText(g, juce::String(count) + (count == 1 ? " shape in this tuning" : " shapes in this tuning"), juce::Rectangle<float>(160.0f, 14.0f, 220.0f, 18.0f),
                    juce::Justification::centredLeft);
 
         // The options, in the title row.
@@ -1002,7 +1035,7 @@ private:
 
         g.setFont(ui::font(11.0f));
         g.setColour(dim);
-        g.drawText("Click a shape to see it on the neck and hear it. Fingers: 1 index, 2 middle, 3 ring, 4 little; a pink bar is a barre.",
+        ui::drawMusicText(g, "Click a shape to see it on the neck and hear it. Fingers: 1 index, 2 middle, 3 ring, 4 little; a pink bar is a barre.",
                    juce::Rectangle<float>(content.getX(), area.getBottom() - 24.0f, content.getWidth(), 14.0f), juce::Justification::centredLeft);
     }
 
@@ -1017,23 +1050,23 @@ private:
         auto steps = c.removeFromTop(18.0f);
         g.setFont(ui::font(10.5f, ui::Weight::bold, 0.1f));
         g.setColour(dim);
-        g.drawText("STEPS", steps.removeFromLeft(44.0f), juce::Justification::centredLeft);
+        ui::drawMusicText(g, "STEPS", steps.removeFromLeft(44.0f), juce::Justification::centredLeft);
 
         for (const int step : fret::scaleSteps(*d.scale))
         {
             const auto name = fret::stepName(step);
-            const float w = juce::GlyphArrangement::getStringWidth(ui::font(11.5f, ui::Weight::bold), name) + 12.0f;
+            const float w = ui::musicTextWidth(ui::font(11.5f, ui::Weight::bold), name) + 12.0f;
             const auto r = steps.removeFromLeft(w);
             steps.removeFromLeft(4.0f);
             ui::drawRecess(g, r, 4.0f);
             g.setFont(ui::font(11.5f, ui::Weight::bold));
             g.setColour(text);
-            g.drawText(name, r, juce::Justification::centred);
+            ui::drawMusicText(g, name, r, juce::Justification::centred);
         }
 
         g.setFont(ui::font(10.5f));
         g.setColour(dim);
-        g.drawText("W: whole step (2 frets)   H: half step (1 fret)", steps.withTrimmedLeft(8.0f), juce::Justification::centredLeft);
+        ui::drawMusicText(g, "W: whole step (2 frets)   H: half step (1 fret)", steps.withTrimmedLeft(8.0f), juce::Justification::centredLeft);
         c.removeFromTop(8.0f);
         tiles(g, c, d.scale->intervals, d.root);
     }
@@ -1165,7 +1198,7 @@ private:
         c.removeFromTop(flow(g, c, items, 36.0f, 2.0f) + 8.0f);
         g.setFont(ui::font(11.0f));
         g.setColour(dim);
-        g.drawText("The first is the most likely: its root is the lowest note. Click a name to see all the ways to play it.", c.removeFromTop(14.0f),
+        ui::drawMusicText(g, "The first is the most likely: its root is the lowest note. Click a name to see all the ways to play it.", c.removeFromTop(14.0f),
                    juce::Justification::centredLeft);
     }
 
@@ -1242,8 +1275,8 @@ private:
     {
         g.setFont(ui::font(12.0f, ui::Weight::semibold));
         g.setColour(text);
-        const float bw = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), before) + 6.0f;
-        g.drawText(before, r.removeFromLeft(bw), juce::Justification::centredLeft);
+        const float bw = ui::musicTextWidth(g.getCurrentFont(), before) + 6.0f;
+        ui::drawMusicText(g, before, r.removeFromLeft(bw), juce::Justification::centredLeft);
         const auto bump = [this, field, step, low, high](int sign)
         {
             return [this, field, step, low, high, sign] { owner.change([=](FretMapState& s) { s.*field = juce::jlimit(low, high, s.*field + sign * step); }); };
@@ -1256,7 +1289,7 @@ private:
         key(g, r.removeFromLeft(22.0f), "+", bump(1));
         g.setFont(ui::font(12.0f, ui::Weight::semibold));
         g.setColour(text);
-        g.drawText(after, r.withTrimmedLeft(6.0f), juce::Justification::centredLeft);
+        ui::drawMusicText(g, after, r.withTrimmedLeft(6.0f), juce::Justification::centredLeft);
     }
 
     void paintTrainer(juce::Graphics& g, juce::Rectangle<float> area)
@@ -1332,7 +1365,7 @@ private:
             auto col = juce::Rectangle<float>(c.getX() + (float) i * (w + 6.0f), c.getY(), w, c.getHeight());
             g.setFont(ui::font(10.0f, ui::Weight::bold, 0.1f));
             g.setColour(dim);
-            g.drawText("STRING " + juce::String(n - i), col.removeFromTop(14.0f), juce::Justification::centred);
+            ui::drawMusicText(g, "STRING " + juce::String(n - i), col.removeFromTop(14.0f), juce::Justification::centred);
             const auto screen = col.removeFromTop(34.0f).reduced(2.0f, 2.0f);
             ui::drawGlassScreen(g, screen, 5.0f, false);
             g.setFont(ui::font(17.0f, ui::Weight::bold));
@@ -1348,7 +1381,7 @@ private:
 
         g.setFont(ui::font(11.0f));
         g.setColour(dim);
-        g.drawText(o.message.isNotEmpty() && juce::Time::getMillisecondCounter() < o.messageUntil
+        ui::drawMusicText(g, o.message.isNotEmpty() && juce::Time::getMillisecondCounter() < o.messageUntil
                        ? o.message
                        : juce::String("Click a note to hear it. Changes apply at once; Save as keeps the tuning for later, in every instance."),
                    juce::Rectangle<float>(content.getX(), (float) getHeight() - 26.0f, content.getWidth(), 14.0f), juce::Justification::centredLeft);
@@ -1396,29 +1429,10 @@ void FretKey::paintButton(juce::Graphics& g, bool highlighted, bool down)
     g.setFont(f);
     const auto colour = lit ? juce::Colours::white : juce::Colour(0xffd9d6de);
 
-    // A note with a flat or a sharp: the sign comes from a fallback font with wide side bearings, so the
-    // letter and the sign are set closer together by hand, and the pair centred on the key.
-    if (label.length() == 2 && (label.endsWith(fret::flatSign()) || label.endsWith(fret::sharpSign())))
-    {
-        const auto letter = label.substring(0, 1), sign = label.substring(1);
-        const float lw = juce::GlyphArrangement::getStringWidth(f, letter), sw = juce::GlyphArrangement::getStringWidth(f, sign);
-        const float overlap = sw * 0.12f;
-        const float x = r.getCentreX() - (lw + sw - overlap) * 0.5f;
-
-        for (const auto& [c, dy] : { std::pair { juce::Colours::black.withAlpha(0.6f), 1.0f }, std::pair { colour, 0.0f } })
-        {
-            g.setColour(c);
-            g.drawText(letter, juce::Rectangle<float>(x, r.getY() + dy, lw + 1.0f, r.getHeight()), juce::Justification::centredLeft, false);
-            g.drawText(sign, juce::Rectangle<float>(x + lw - overlap, r.getY() + dy, sw + 1.0f, r.getHeight()), juce::Justification::centredLeft, false);
-        }
-
-        return;
-    }
-
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawText(label, r.translated(0.0f, 1.0f), juce::Justification::centred);
+    ui::drawMusicText(g, label, r.translated(0.0f, 1.0f), juce::Justification::centred);
     g.setColour(colour);
-    g.drawText(label, r, juce::Justification::centred);
+    ui::drawMusicText(g, label, r, juce::Justification::centred);
 }
 
 //==============================================================================
@@ -1495,7 +1509,7 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse)
         ui::drawScreenText(g, d.kicker, r.removeFromTop(16.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.65f), false);
         auto titleRow = r.removeFromTop(30.0f);
         g.setFont(ui::font(d.title.length() > 22 ? 21.0f : 26.0f, ui::Weight::bold, 0.01f));
-        const float tw = std::min(titleRow.getWidth(), juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), d.title) + 4.0f);
+        const float tw = std::min(titleRow.getWidth(), ui::musicTextWidth(g.getCurrentFont(), d.title) + 4.0f);
         ui::drawScreenText(g, d.title, titleRow.removeFromLeft(tw), juce::Justification::centredLeft, screenPink);
         g.setFont(ui::font(11.5f, ui::Weight::semibold));
         ui::drawScreenText(g, d.subtitle, titleRow.withTrimmedLeft(12.0f).withTrimmedTop(6.0f), juce::Justification::centredLeft, screenPink.withAlpha(0.6f), false);
@@ -1512,8 +1526,8 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse)
             const auto note = fret::spellInterval(d.root, interval, d.s.accidentals);
             const auto label = fret::intervalLabel(interval);
             g.setFont(ui::font(12.5f, ui::Weight::bold));
-            const float nw = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), note);
-            const float lw = juce::GlyphArrangement::getStringWidth(ui::font(10.0f, ui::Weight::semibold), label);
+            const float nw = ui::musicTextWidth(g.getCurrentFont(), note);
+            const float lw = ui::musicTextWidth(ui::font(10.0f, ui::Weight::semibold), label);
 
             if (x + 14.0f + nw + lw + 8.0f > r.getRight())
                 break;
@@ -1572,12 +1586,12 @@ FretMapPage::FretMapPage(PluginProcessor& processorToUse)
         const auto key = scales ? s.scale : s.chord;
         const auto name = scales ? capitalise(fret::scaleType(key).name) : capitalise(fret::chordType(key).name) + "  (" + fret::rootName(s.root, s.accidentals) + fret::chordType(key).symbol + ")";
         g.setFont(ui::font(14.0f, ui::Weight::bold));
-        const float nameWidth = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), name) + 16.0f; // a little extra: the sharp and flat signs come from another font
+        const float nameWidth = ui::musicTextWidth(g.getCurrentFont(), name) + 16.0f; // a little extra: the sharp and flat signs come from another font
         ui::drawScreenText(g, name, r.removeFromLeft(std::min(r.getWidth(), nameWidth)), juce::Justification::centredLeft, screenPink);
         g.setFont(ui::font(8.5f, ui::Weight::bold, 0.06f));
         const auto group = groupOf(key, scales).toUpperCase();
 
-        if (juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), group) + 4.0f < r.getWidth())
+        if (ui::musicTextWidth(g.getCurrentFont(), group) + 4.0f < r.getWidth())
             ui::drawScreenText(g, group, r, juce::Justification::centredRight, screenPink.withAlpha(0.5f), false);
     };
 
@@ -2362,12 +2376,12 @@ void FretMapPage::paintBody(juce::Graphics& g)
     const auto nameArea = plate.withTrimmedLeft(58.0f).withTrimmedRight(6.0f);
     g.setFont(ui::font(20.0f, ui::Weight::bold, 0.02f));
     g.setColour(juce::Colours::white.withAlpha(0.35f));
-    g.drawText("FretMap", nameArea.withTrimmedBottom(31.0f).translated(0.0f, 1.0f), juce::Justification::bottomLeft);
+    ui::drawMusicText(g, "FretMap", nameArea.withTrimmedBottom(31.0f).translated(0.0f, 1.0f), juce::Justification::bottomLeft);
     g.setColour(ui::plateInk());
-    g.drawText("FretMap", nameArea.withTrimmedBottom(31.0f), juce::Justification::bottomLeft);
+    ui::drawMusicText(g, "FretMap", nameArea.withTrimmedBottom(31.0f), juce::Justification::bottomLeft);
     g.setFont(ui::font(8.5f, ui::Weight::bold, 0.2f));
     g.setColour(ui::plateInk().withAlpha(0.8f));
-    g.drawText("FRETBOARD STUDY", nameArea.withTrimmedTop(42.0f).withHeight(12.0f).translated(1.0f, 0.0f), juce::Justification::centredLeft);
+    ui::drawMusicText(g, "FRETBOARD STUDY", nameArea.withTrimmedTop(42.0f).withHeight(12.0f).translated(1.0f, 0.0f), juce::Justification::centredLeft);
 
     engrave(g, "MODE", { 210.0f, 18.0f, 120.0f, 14.0f }, juce::Justification::centredLeft);
 }
@@ -2466,7 +2480,7 @@ void FretMapPage::resized()
 
     for (auto& k : rowBKeys)
     {
-        const int w = juce::jlimit(56, 110, juce::roundToInt(juce::GlyphArrangement::getStringWidth(ui::font(12.5f, ui::Weight::semibold, 0.08f), k->getButtonText())) + 40);
+        const int w = juce::jlimit(56, 110, juce::roundToInt(ui::musicTextWidth(ui::font(12.5f, ui::Weight::semibold, 0.08f), k->getButtonText())) + 40);
         k->setBounds(x, 124, w, keyH);
         x += w + 6;
     }
@@ -2475,7 +2489,7 @@ void FretMapPage::resized()
 
     for (auto& k : rowDKeys)
     {
-        const int w = juce::jlimit(56, 110, juce::roundToInt(juce::GlyphArrangement::getStringWidth(ui::font(12.5f, ui::Weight::semibold, 0.08f), k->getButtonText())) + 34);
+        const int w = juce::jlimit(56, 110, juce::roundToInt(ui::musicTextWidth(ui::font(12.5f, ui::Weight::semibold, 0.08f), k->getButtonText())) + 34);
         k->setBounds(x, 374, w, 28);
         x += w + 5;
     }

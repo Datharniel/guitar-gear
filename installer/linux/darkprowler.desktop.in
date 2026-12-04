@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dark Prowler
+GenericName=Guitar amp simulator
+Comment=NAM amps, cabs, pedals and scenes
+Exec=@APP@
+Icon=@ICON@
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=guitar;amp;NAM;pedal;

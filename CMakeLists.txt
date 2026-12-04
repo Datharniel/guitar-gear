@@ -21,7 +21,7 @@ set(DSG_COMPANY_NAME      "Datharniel")
 set(DSG_BUNDLE_ID         "com.datharniel.darkprowler")
 set(DSG_MANUFACTURER_CODE "Snad")   # 4 chars, at least one upper-case letter
 set(DSG_PLUGIN_CODE       "Dsgg")   # 4 chars, exactly one upper-case letter
-set(DSG_VERSION           "0.3.3")
+set(DSG_VERSION           "1.0.0")
 
 project(DarkProwler VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
 
@@ -188,6 +188,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/FretMapArt.cpp
     src/ui/Fonts.cpp
     src/ui/LookAndFeel.cpp
+    src/ui/MusicText.cpp
     src/ui/Painters.cpp
     src/ui/PedalArt.cpp
     src/ui/PedalLooks.cpp
@@ -213,9 +214,21 @@ if(APPLE)
     target_link_libraries(dsg_shared INTERFACE "-framework Security")  # the system random generator
 endif()
 
+# Linux: JUCE's own HTTP client has no HTTPS, so TONE3000 and the drum kit downloads go through libcurl
+# (libcurl4 at run time). macOS and Windows use the system's networking.
+if(UNIX AND NOT APPLE)
+    find_package(CURL REQUIRED)
+    target_link_libraries(dsg_shared INTERFACE CURL::libcurl)
+    set(DSG_USE_CURL 1)
+    set(DSG_NEEDS_CURL TRUE)
+else()
+    set(DSG_USE_CURL 0)
+    set(DSG_NEEDS_CURL FALSE)
+endif()
+
 target_compile_definitions(dsg_shared INTERFACE
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
+    JUCE_USE_CURL=${DSG_USE_CURL})
 
 # ------------------------------------------------------------------------------
 # The plugin: VST3, AU and Standalone from the same code
@@ -242,6 +255,7 @@ juce_add_plugin(DarkProwler
     IS_MIDI_EFFECT                FALSE
     NEEDS_MIDI_INPUT              TRUE          # AU type becomes 'aumf' automatically
     NEEDS_MIDI_OUTPUT             FALSE
+    NEEDS_CURL                    ${DSG_NEEDS_CURL}   # Linux only: HTTPS (see dsg_shared above)
     EDITOR_WANTS_KEYBOARD_FOCUS   FALSE
     VST3_CATEGORIES               Fx Distortion
     ICON_BIG                      "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/DarkProwler-1024.png"   # dsg_snapshot appicon

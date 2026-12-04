@@ -7,6 +7,7 @@
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/PedalLooks.h"
+#include "ui/Rendered.h"
 #include "ui/Theme.h"
 
 namespace dsg
@@ -224,7 +225,10 @@ void ChainStrip::paint(juce::Graphics& g)
                     body.addRoundedRectangle(chip, 6.0f);
                     g.reduceClipRegion(body);
                     g.setOpacity(1.0f); // images take the current colour's opacity (the shadow's)
-                    g.drawImage(ui::paintedSurface((int) chip.getWidth(), (int) chip.getHeight(), finish.paint, finish.wear, finish.seed), chip);
+                    const float scale = ui::pixelScale(g); // device pixels: sharp on Retina and at 200%
+                    g.drawImage(ui::paintedSurface((int) std::ceil(chip.getWidth() * scale), (int) std::ceil(chip.getHeight() * scale), finish.paint, finish.wear,
+                                                   finish.seed),
+                                chip, juce::RectanglePlacement::stretchToFit);
                     g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.14f), chip.getX(), chip.getY(), juce::Colours::black.withAlpha(0.18f),
                                                            chip.getX(), chip.getBottom(), false));
                     g.fillRect(chip);
@@ -269,7 +273,9 @@ void ChainStrip::paint(juce::Graphics& g)
                     body.addRoundedRectangle(block, 8.0f);
                     g.reduceClipRegion(body);
                     g.setOpacity(1.0f);
-                    g.drawImage(ui::tolexSurface((int) block.getWidth(), (int) block.getHeight(), amp ? 5u : 21u), block);
+                    const float scale = ui::pixelScale(g);
+                    g.drawImage(ui::tolexSurface((int) std::ceil(block.getWidth() * scale), (int) std::ceil(block.getHeight() * scale), amp ? 5u : 21u), block,
+                                juce::RectanglePlacement::stretchToFit);
 
                     if (amp)
                     {

@@ -391,7 +391,7 @@ private:
     }
 
     // The page keys in order (the enum keeps its values: Drums came last).
-    static constexpr std::array<Page, 6> tabPages { Page::rig, Page::presets, Page::drums, Page::fretMap, Page::tone3000, Page::settings };
+    static constexpr std::array<Page, 6> tabPages { Page::rig, Page::drums, Page::fretMap, Page::presets, Page::tone3000, Page::settings };
 
     static const char* tabName(Page page)
     {

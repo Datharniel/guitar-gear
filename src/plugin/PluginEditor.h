@@ -37,8 +37,8 @@ public:
         presets,
         tone3000,
         settings,
-        drums,  // milestone 11; its tab sits between Presets and TONE3000
-        fretMap // milestone 13; its tab sits after Drums
+        drums,  // milestone 11; the tab order is tabPages (PluginEditor.cpp), not this
+        fretMap // milestone 13
     };
 
     explicit PluginEditor(PluginProcessor& processor);

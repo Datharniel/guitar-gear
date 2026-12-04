@@ -934,8 +934,10 @@ void DrumsPage::showKitMenu()
     menu.addSeparator();
 #if JUCE_MAC
     const char* showFolder = "Show the drum kits folder in Finder";
-#else
+#elif JUCE_WINDOWS
     const char* showFolder = "Show the drum kits folder in Explorer";
+#else
+    const char* showFolder = "Show the drum kits folder";
 #endif
     menu.addItem(showFolder, []
     {

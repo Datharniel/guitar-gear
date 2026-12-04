@@ -1,6 +1,6 @@
 # Dark Prowler
 
-A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 27 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows.
+A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 27 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows and Linux.
 
 ![The Rig page: the Starter Rig's Peavey 5150 capture on stage, the signal chain above it](docs/screenshots/01-rig-amp.jpg)
 
@@ -32,7 +32,7 @@ A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000]
 
 ## Install
 
-Download the installers from the repository's **Releases** page (right side of the GitHub page): `DarkProwler-<version>-macOS.pkg` and `DarkProwler-<version>-Windows-setup.exe`. A release is built on GitHub when a version tag is pushed (`git tag v0.1.0 && git push origin v0.1.0`, matching `DSG_VERSION` in `CMakeLists.txt`; `.github/workflows/release.yml`).
+Download the installers from the repository's **Releases** page (right side of the GitHub page): `DarkProwler-<version>-macOS.pkg`, `DarkProwler-<version>-Windows-setup.exe` and `DarkProwler-<version>-Linux-x86_64.tar.gz`. A release is built on GitHub when a version tag is pushed (`git tag v0.1.0 && git push origin v0.1.0`, matching `DSG_VERSION` in `CMakeLists.txt`; `.github/workflows/release.yml`).
 
 ### macOS (Apple Silicon)
 
@@ -59,6 +59,16 @@ Run `DarkProwler-<version>-Windows-setup.exe` from a release (or from the **Dark
 3. Uninstall from Settings > Apps. Your files in `%APPDATA%\DarkProwler` stay.
 
 The same run also has a plain zip, for copying by hand ([docs/WINDOWS.md](docs/WINDOWS.md)).
+
+### Linux (x86_64)
+
+Unpack `DarkProwler-<version>-Linux-x86_64.tar.gz` from a release (or from the **DarkProwler-Linux** download of a **Linux build** run in the Actions tab), go into its folder and run `./install.sh`. It needs Ubuntu 24.04, Debian 13, Fedora 40 or newer.
+
+1. Everything goes into your home folder, no root: the VST3 into `~/.vst3`, the app into `~/.local/share/DarkProwler`, with a menu entry and a `DarkProwler` command in `~/.local/bin`.
+2. If a system library is missing (ALSA, libcurl, FreeType, Fontconfig), the script says which one and how to install it.
+3. `./uninstall.sh` removes it. Your files in `~/.config/DarkProwler` stay.
+
+More in [docs/LINUX.md](docs/LINUX.md).
 
 ## First run
 
@@ -275,6 +285,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 - **Files:** presets are readable JSON files (`.dsgpreset`):
   - macOS: `~/Library/Application Support/DarkProwler/Presets`
   - Windows: `%APPDATA%\DarkProwler\Presets`
+  - Linux: `~/.config/DarkProwler/Presets`
 - **Numbers:** each preset has a number, used by Program Change when MIDI selects presets.
 - **Missing files:** a preset whose files are missing still loads; those slots show *Missing*. Files that came from TONE3000 download again by themselves when you are signed in.
 - **MIDI mappings:** footswitches on knobs and pedal switches belong to the preset you learn them in; scene buttons, preset steps, the tuner, Tap and the expression pedal work in every preset (`Settings.json` in the support folder, one level above `Presets`). See [MIDI foot controllers](#midi-foot-controllers).
@@ -389,7 +400,8 @@ The project saves the whole rig: the preset, the scene, every knob and the files
 
 Everything you made or downloaded lives in one folder, the **support folder**:
 - macOS: `~/Library/Application Support/DarkProwler` (in Finder: Go > Go to Folder..., then paste that path);
-- Windows: `%APPDATA%\DarkProwler`.
+- Windows: `%APPDATA%\DarkProwler`;
+- Linux: `~/.config/DarkProwler`.
 
 It holds your presets (`Presets`), MIDI mappings and settings (`Settings.json`), the interface size, theme and folded bars (`Interface.json`), the app's audio settings (`DarkProwler.settings`), your drum patterns (`DrumPatterns.json`), your FretMap tunings and choices (`FretMap.json`), the recorded drum kits (`DrumKits`) and the models downloaded from TONE3000 (`TONE3000`).
 
@@ -429,6 +441,18 @@ On a Windows PC:
 ```sh
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target DarkProwler_VST3 DarkProwler_Standalone
+```
+
+### Linux
+
+On GitHub: **Actions > Linux build > Run workflow** (`.github/workflows/linux.yml`, Ubuntu 24.04). It builds the VST3 and the Standalone app, runs the unit tests and pluginval, and attaches `DarkProwler-<version>-Linux-x86_64.tar.gz` (`scripts/make-linux-package.sh`, with `installer/linux/install.sh`) to the run. The same secrets as the Windows build.
+
+On a Linux PC (the packages are listed in `linux.yml`; libcurl gives JUCE HTTPS for TONE3000 and the drum kits):
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target DarkProwler_VST3 DarkProwler_Standalone
+scripts/make-linux-package.sh
 ```
 
 ### Documentation for developers

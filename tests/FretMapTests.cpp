@@ -4,6 +4,8 @@
 #include "engine/FretMapSession.h"
 #include "engine/FretTheory.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/Fonts.h"
+#include "ui/MusicText.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -512,4 +514,39 @@ TEST_CASE("FretMap: the page's state is saved with the plugin's state", "[fretma
     }
 
     CHECK(peak > 0.01f);
+}
+
+TEST_CASE("FretMap: flat and sharp signs are drawn as shapes, in the space they take", "[fretmap]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    const auto font = dsg::ui::font(20.0f);
+
+    CHECK(dsg::ui::hasAccidentals(flatSign()));
+    CHECK(dsg::ui::hasAccidentals("F" + sharpSign() + "m"));
+    CHECK_FALSE(dsg::ui::hasAccidentals("Fm"));
+
+    // Plain text measures as JUCE measures it; a sign adds a little less than a capital's height.
+    CHECK(dsg::ui::musicTextWidth(font, "Am7") == Catch::Approx(juce::GlyphArrangement::getStringWidth(font, "Am7")));
+    const float e = dsg::ui::musicTextWidth(font, "E"), eFlat = dsg::ui::musicTextWidth(font, "E" + flatSign());
+    CHECK(eFlat > e + font.getAscent() * 0.3f);
+    CHECK(eFlat < e + font.getAscent() * 0.6f);
+
+    // Drawn, the sign leaves ink right of the letter and inside the measured width.
+    juce::Image image(juce::Image::ARGB, 80, 40, true);
+    {
+        juce::Graphics g(image);
+        g.setFont(font);
+        g.setColour(juce::Colours::white);
+        dsg::ui::drawMusicText(g, "E" + sharpSign(), juce::Rectangle<float>(0.0f, 0.0f, 80.0f, 40.0f), juce::Justification::centredLeft);
+    }
+
+    int inkRight = -1;
+
+    for (int x = 0; x < image.getWidth(); ++x)
+        for (int y = 0; y < image.getHeight(); ++y)
+            if (image.getPixelAt(x, y).getAlpha() > 64)
+                inkRight = x;
+
+    CHECK(inkRight > (int) e + 2);
+    CHECK(inkRight <= (int) std::ceil(dsg::ui::musicTextWidth(font, "E" + sharpSign())) + 1);
 }

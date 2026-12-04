@@ -1,4 +1,4 @@
-# A release: the macOS installer (.pkg) and the Windows installer (setup.exe) built on GitHub and attached
+# A release: the macOS installer (.pkg), the Windows installer (setup.exe) and the Linux package (.tar.gz) built on GitHub and attached
 # to a GitHub Release, so anyone with access to the repository can download and install.
 #
 # Start it by pushing a version tag that matches DSG_VERSION in CMakeLists.txt:
@@ -66,8 +66,12 @@ jobs:
     uses: ./.github/workflows/windows.yml
     secrets: inherit
 
+  linux:
+    uses: ./.github/workflows/linux.yml
+    secrets: inherit
+
   release:
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,8 +93,9 @@ jobs:
             echo
             echo "- **macOS** (Apple silicon, macOS 12+): \`DarkProwler-$version-macOS.pkg\`. Not signed by Apple: right-click > Open the first time (or System Settings > Privacy & Security > Open Anyway). Installs into your home folder, no password."
             echo "- **Windows** 10/11 (64-bit): \`DarkProwler-$version-Windows-setup.exe\`. Not signed: SmartScreen > More info > Run anyway."
+            echo "- **Linux** (x86_64; Ubuntu 24.04, Debian 13, Fedora 40 or newer): \`DarkProwler-$version-Linux-x86_64.tar.gz\`. Unpack it and run \`./install.sh\` (into your home folder, no root)."
             echo
             echo "Recorded drum kits download from the Drums page. Amps and cabs come from TONE3000 (your own account) or your own files."
           } > notes.md
           gh release create "$tag" --title "Dark Prowler $version" --notes-file notes.md \
-            artefacts/macos-installer/*.pkg artefacts/DarkProwler-Windows-setup/*.exe
+            artefacts/macos-installer/*.pkg artefacts/DarkProwler-Windows-setup/*.exe artefacts/DarkProwler-Linux/*.tar.gz

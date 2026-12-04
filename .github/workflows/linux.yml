@@ -1,0 +1,69 @@
+# Linux build: the VST3 and the Standalone app (x86_64), with the unit tests and pluginval.
+# Run by hand (Actions tab > Linux build > Run workflow, or: gh workflow run linux.yml), and by release.yml.
+# The result to download from the run: DarkProwler-<version>-Linux-x86_64.tar.gz (scripts/make-linux-package.sh),
+# with install.sh / uninstall.sh (installer/linux) and docs/LINUX.md.
+#
+# Built on Ubuntu 24.04, so the package needs glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer).
+# libcurl gives JUCE HTTPS on Linux (TONE3000, drum kit downloads): CMakeLists.txt links it on Linux only.
+#
+# dark-common is a private submodule: the repository secret DARK_COMMON_TOKEN (read-only Contents on
+# Datharniel/dark-common and on this repository) lets the checkout fetch it. The TONE3000 publishable key
+# (secret T3K_PUBLISHABLE_KEY) enables the TONE3000 page, as in the other builds.
+
+name: Linux build
+
+on:
+  workflow_dispatch:
+  workflow_call: # from release.yml
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out (with the pinned submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.DARK_COMMON_TOKEN || github.token }}
+
+      - name: TONE3000 key (only if the secret exists)
+        shell: bash
+        env:
+          T3K_KEY: ${{ secrets.T3K_PUBLISHABLE_KEY }}
+        run: |
+          if [ -n "$T3K_KEY" ]; then echo "T3K_PUBLISHABLE_KEY=$T3K_KEY" > .env; echo "Key set."; else echo "No key: TONE3000 disabled in this build."; fi
+
+      - name: Linux packages for JUCE
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ninja-build unzip xvfb libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libgl1-mesa-dev libcurl4-openssl-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDSG_BUILD_TESTS=ON -DDSG_INSTALL_STANDALONE=OFF
+
+      - name: Build the VST3, the Standalone app and the tests
+        run: cmake --build build --target DarkProwler_VST3 DarkProwler_Standalone dsg_tests
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: pluginval 1.0.4 (strictness 10) on the VST3
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
+          unzip -q -o pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --output-dir pluginval-logs \
+            --validate build/DarkProwler_artefacts/Release/VST3/DarkProwler.vst3
+
+      - name: Package
+        run: scripts/make-linux-package.sh
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DarkProwler-Linux
+          path: build/installer/*.tar.gz
+          retention-days: 30

@@ -1,6 +1,7 @@
 #include "ui/Painters.h"
 
 #include "ui/Fonts.h"
+#include "ui/MusicText.h"
 #include "ui/Rendered.h"
 
 #include <array>
@@ -521,19 +522,25 @@ void drawGlassScreen(juce::Graphics& g, juce::Rectangle<float> area, float corne
         g.reduceClipRegion(area.reduced(1.5f).toNearestInt());
         const float lean = area.getHeight() * 0.55f;
 
-        for (const auto& [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.03f }, std::tuple { 0.9f, 0.035f, 0.022f } })
+        // Faint and feathered (three narrowing layers), so they read as light on the glass, not as marks on it.
+        for (const auto& [at, width, alpha] : { std::tuple { 0.74f, 0.12f, 0.016f }, std::tuple { 0.9f, 0.035f, 0.01f } })
         {
-            const float x = area.getX() + area.getWidth() * at;
-            const float w = std::min(area.getWidth() * width, 90.0f);
-            juce::Path streak;
-            streak.startNewSubPath(x, area.getY());
-            streak.lineTo(x + w, area.getY());
-            streak.lineTo(x + w - lean, area.getBottom());
-            streak.lineTo(x - lean, area.getBottom());
-            streak.closeSubPath();
-            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(alpha), x, area.getY(), juce::Colours::white.withAlpha(0.0f), x - lean,
-                                                   area.getBottom(), false));
-            g.fillPath(streak);
+            const float centre = area.getX() + area.getWidth() * at + std::min(area.getWidth() * width, 90.0f) * 0.5f;
+
+            for (const float part : { 1.0f, 0.66f, 0.33f })
+            {
+                const float w = std::min(area.getWidth() * width, 90.0f) * part;
+                const float x = centre - w * 0.5f;
+                juce::Path streak;
+                streak.startNewSubPath(x, area.getY());
+                streak.lineTo(x + w, area.getY());
+                streak.lineTo(x + w - lean, area.getBottom());
+                streak.lineTo(x - lean, area.getBottom());
+                streak.closeSubPath();
+                g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(alpha / 3.0f), x, area.getY(), juce::Colours::white.withAlpha(0.0f),
+                                                       x - lean, area.getBottom(), false));
+                g.fillPath(streak);
+            }
         }
     }
 
@@ -552,11 +559,11 @@ void drawScreenText(juce::Graphics& g, const juce::String& text, juce::Rectangle
         g.setColour(colour.withAlpha(0.14f));
 
         for (const auto offset : { juce::Point<float>(1.2f, 0.0f), juce::Point<float>(-1.2f, 0.0f), juce::Point<float>(0.0f, 1.0f) })
-            g.drawText(text, area.translated(offset.x, offset.y), justification, true);
+            drawMusicText(g, text, area.translated(offset.x, offset.y), justification, true);
     }
 
     g.setColour(colour);
-    g.drawText(text, area, justification, true);
+    drawMusicText(g, text, area, justification, true); // the FretMap's note names carry flat and sharp signs
 }
 
 void drawScrew(juce::Graphics& g, juce::Point<float> c, float r, juce::uint32 seed)
@@ -686,7 +693,7 @@ void drawJackSocket(juce::Graphics& g, juce::Point<float> c, float r)
 
 namespace
 {
-/** Fine horizontal brushing for the panels, cached per size and theme. */
+/** Fine horizontal brushing for the panels, in device pixels (one streak is one device pixel high), cached per size and theme. */
 juce::Image brushedGrain(int width, int height, bool dark)
 {
     static std::map<std::tuple<int, int, bool>, juce::Image> cache;
@@ -695,7 +702,7 @@ juce::Image brushedGrain(int width, int height, bool dark)
     if (const auto it = cache.find(key); it != cache.end())
         return it->second;
 
-    if (cache.size() > 48)
+    if (cache.size() > 24) // device-sized: a Retina panel is four times the pixels
         cache.clear();
 
     juce::Image image(juce::Image::ARGB, std::max(1, width), std::max(1, height), true);
@@ -722,16 +729,16 @@ juce::Image brushedGrain(int width, int height, bool dark)
     return image;
 }
 
-/** A tile of powder coat: fine light and dark speckles. */
-juce::Image powderTile(bool dark)
+/** A tile of powder coat: fine light and dark speckles, one device pixel each, for a pixel scale (in quarters). */
+juce::Image powderTile(bool dark, int quarterScale)
 {
-    static juce::Image tiles[2];
-    auto& tile = tiles[dark ? 0 : 1];
+    static std::map<std::pair<bool, int>, juce::Image> tiles;
+    auto& tile = tiles[{ dark, quarterScale }];
 
     if (tile.isValid())
         return tile;
 
-    constexpr int size = 128;
+    const int size = 128 * std::max(1, quarterScale) / 4; // the same 128-unit tile, in device pixels
     tile = juce::Image(juce::Image::ARGB, size, size, true);
     juce::Image::BitmapData pixels(tile, juce::Image::BitmapData::writeOnly);
     juce::Random random(dark ? 0x0c0a7 : 0x0c0a8);
@@ -758,7 +765,10 @@ juce::Image powderTile(bool dark)
 
 void drawPowderCoat(juce::Graphics& g, juce::Rectangle<float> area, const Theme& theme)
 {
-    g.setTiledImageFill(powderTile(theme.name == "Dark"), 0, 0, 1.0f);
+    // Drawn at the device's pixel scale, so the speckles stay sharp on Retina and at 200%.
+    const int quarterScale = std::max(4, (int) std::round(pixelScale(g) * 4.0f));
+    const auto tile = powderTile(theme.name == "Dark", quarterScale);
+    g.setFillType(juce::FillType(tile, juce::AffineTransform::scale(128.0f / (float) tile.getWidth())));
     g.fillRect(area);
 }
 
@@ -783,7 +793,10 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> area, const juce::Strin
         clip.addRoundedRectangle(area, corner);
         g.reduceClipRegion(clip);
         g.setOpacity(1.0f);
-        g.drawImageAt(brushedGrain((int) area.getWidth(), (int) area.getHeight(), dark), (int) area.getX(), (int) area.getY());
+        const float scale = pixelScale(g);
+        g.drawImage(brushedGrain((int) std::ceil(area.getWidth() * scale), (int) std::ceil(area.getHeight() * scale), dark),
+                    area.withSize(std::ceil(area.getWidth() * scale) / scale, std::ceil(area.getHeight() * scale) / scale),
+                    juce::RectanglePlacement::stretchToFit);
     }
 
     // A soft light from above, fading into the panel; and the sheen of brushed metal: the light

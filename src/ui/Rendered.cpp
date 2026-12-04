@@ -576,14 +576,16 @@ struct ToggleSolid
 
     explicit ToggleSolid(int lean)
     {
-        const float angle = (float) lean * 0.58f; // from upright, towards us when positive
+        // From upright, towards us when positive. Down leans further than up: seen from a little above, a lever
+        // leaning towards us at the same angle hardly moves on screen and reads as pointing at the eye.
+        const float angle = lean > 0 ? 1.0f : (float) lean * 0.58f;
         tipY = std::sin(angle) * leverLength;
         tipZ = pivot + std::cos(angle) * leverLength;
         squash = std::cos(angle);
     }
 
     float top() const { return tipZ + ball; }
-    float bound() const { return 1.5f; }
+    float bound() const { return std::max(1.5f, tipY + ball + 0.05f); }
     int marchSteps() const { return 56; }
     int shadowSteps() const { return 40; }
 
