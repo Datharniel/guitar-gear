@@ -1,4 +1,4 @@
-Dark Prowler is a personal project, built with JUCE under the GNU Affero General Public License v3 (AGPLv3). Whoever receives this build may ask for its complete source code, and may share and change it under the AGPLv3.
+Dark Prowler by Daniel Andrade (Datharniel), https://github.com/Datharniel/guitar-gear. Copyright (c) 2026 Daniel Andrade. It is free software under the GNU Affero General Public License v3 (AGPLv3), built with JUCE: you may use, share and change it, and whoever receives this build may ask for its complete source code (it is at the link above). Copies and modified versions must keep this credit, and modified versions must say that they are modified (NOTICE.md in the source). To use it in a closed-source or commercial product, ask for a commercial licence.
 
 It also contains NeuralAmpModelerCore (MIT), Eigen (MPL-2.0; source at gitlab.com/libeigen/eigen), nlohmann/json (MIT), AudioDSPTools (MIT), WDL (zlib), the VST3 SDK (MIT), Signalsmith Stretch and Linear (MIT), code adapted from the TONE3000 API integration guide (MIT) and the Inter and Metal Mania fonts (SIL Open Font License 1.1). The full notices are in THIRD_PARTY.md in the source.
 

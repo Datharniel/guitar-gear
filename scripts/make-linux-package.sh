@@ -22,7 +22,7 @@ strip --strip-unneeded "$stage/DarkProwler" "$stage/DarkProwler.vst3/Contents/x8
 cp "$root/assets/icon/DarkProwler-1024.png" "$stage/DarkProwler.png"
 cp "$root/installer/linux/install.sh" "$root/installer/linux/uninstall.sh" "$root/installer/linux/darkprowler.desktop.in" "$stage/"
 cp "$root/docs/LINUX.md" "$stage/README-Linux.md"
-cp "$root/LICENSE.md" "$root/THIRD_PARTY.md" "$stage/"
+cp "$root/LICENSE.md" "$root/NOTICE.md" "$root/THIRD_PARTY.md" "$stage/"
 chmod 755 "$stage/install.sh" "$stage/uninstall.sh" "$stage/DarkProwler"
 
 tar -C "$root/build/installer" -czf "$root/build/installer/$name.tar.gz" "$name"

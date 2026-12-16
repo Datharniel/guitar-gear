@@ -91,6 +91,8 @@ jobs:
           {
             echo "Dark Prowler $version"
             echo
+            echo "By Daniel Andrade ([Datharniel](https://github.com/Datharniel)). Free and open source under the AGPLv3, with a credit requirement: see [NOTICE.md](https://github.com/Datharniel/guitar-gear/blob/main/NOTICE.md)."
+            echo
             echo "- **macOS** (Apple silicon, macOS 12+): \`DarkProwler-$version-macOS.pkg\`. Not signed by Apple: right-click > Open the first time (or System Settings > Privacy & Security > Open Anyway). Installs into your home folder, no password."
             echo "- **Windows** 10/11 (64-bit): \`DarkProwler-$version-Windows-setup.exe\`. Not signed: SmartScreen > More info > Run anyway."
             echo "- **Linux** (x86_64; Ubuntu 24.04, Debian 13, Fedora 40 or newer): \`DarkProwler-$version-Linux-x86_64.tar.gz\`. Unpack it and run \`./install.sh\` (into your home folder, no root)."

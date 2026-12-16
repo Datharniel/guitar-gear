@@ -1,5 +1,7 @@
 # Dark Prowler
 
+By **Daniel Andrade** ([Datharniel](https://github.com/Datharniel)). Free and open source: see [Credits and licences](#credits-and-licences).
+
 A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 27 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows and Linux.
 
 ![The Rig page: the Starter Rig's Peavey 5150 capture on stage, the signal chain above it](docs/screenshots/01-rig-amp.jpg)
@@ -462,7 +464,9 @@ scripts/make-linux-package.sh
 
 ## Credits and licences
 
-Dark Prowler is free software under the GNU Affero General Public License v3 ([LICENSE.md](LICENSE.md)): you may use, share and change it, and whoever shares a build must also offer its complete source code under the same licence.
+Dark Prowler is made by Daniel Andrade (Datharniel), Copyright © 2026. It is free software under the GNU Affero General Public License v3 ([LICENSE.md](LICENSE.md)), with two additional terms in [NOTICE.md](NOTICE.md): copies and modified versions must keep the credit "Dark Prowler by Daniel Andrade (Datharniel)" with a link to this repository, and modified versions must say that they are modified.
+
+You may use, share and change it for free. Whoever shares a build, even for money, must also offer its complete source code under the same licence. To use the code in a closed-source or commercial product instead, ask for a commercial licence (see [NOTICE.md](NOTICE.md)).
 
 Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter and Metal Mania typefaces. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
