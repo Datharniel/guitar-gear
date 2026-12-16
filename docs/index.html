@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark Prowler: free guitar amp simulator</title>
+<meta name="description" content="A free, open-source guitar amp simulator: neural amp captures, a 27-pedal board, eight scenes per preset and MIDI foot control. VST3, AU and standalone. By Daniel Andrade (Datharniel).">
+<meta name="author" content="Daniel Andrade (Datharniel)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dark Prowler">
+<meta property="og:title" content="Dark Prowler: free guitar amp simulator">
+<meta property="og:description" content="Neural amp captures, a 27-pedal board, eight scenes per preset and MIDI foot control. Free and open source, for macOS, Windows and Linux.">
+<meta property="og:url" content="https://datharniel.github.io/guitar-gear/">
+<meta property="og:image" content="https://datharniel.github.io/guitar-gear/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="627">
+<meta property="og:image:alt" content="Dark Prowler's Rig page: a pedalboard above a pink-trimmed amp head">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{
+  --bg:#131014; --panel:#1d181e; --line:#3a2f3b; --ink:#f4eef3; --muted:#b9aab6;
+  --pink:#ff3d9a; --pink-ink:#1a0a12;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--pink)}
+.wrap{max-width:1040px;margin:0 auto;padding:40px 16px 56px}
+header h1{margin:0;font-size:clamp(34px,6vw,52px);line-height:1.1;letter-spacing:.5px}
+header h1 span{color:var(--pink)}
+.by{margin:6px 0 0;color:var(--muted)}
+.lead{margin:18px 0 0;font-size:clamp(18px,2.4vw,21px);max-width:720px}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 32px}
+.btn{display:inline-block;padding:12px 20px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--pink)}
+.btn.primary{background:var(--pink);color:var(--pink-ink)}
+.btn.ghost{color:var(--ink)}
+.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line)}
+figcaption{margin-top:8px;color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:36px 0 0;padding:0;list-style:none}
+.grid li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.grid b{display:block;margin-bottom:4px}
+.note{margin:28px 0 0;padding:14px 18px;border-left:3px solid var(--pink);background:var(--panel);border-radius:0 10px 10px 0}
+footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+footer p{margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Dark <span>Prowler</span></h1>
+    <p class="by">By Daniel Andrade (<a href="https://github.com/Datharniel">Datharniel</a>)</p>
+    <p class="lead">A free, open-source guitar amp simulator: neural amp captures, a 27-pedal board, eight scenes per preset and MIDI foot control. VST3, AU and a standalone app.</p>
+  </header>
+
+  <div class="actions">
+    <a class="btn primary" href="https://github.com/Datharniel/guitar-gear/releases/latest">Download for macOS, Windows or Linux</a>
+    <a class="btn ghost" href="https://github.com/Datharniel/guitar-gear">Source code and docs</a>
+  </div>
+
+  <figure>
+    <img src="dark-prowler.jpg" width="1600" height="926" alt="Dark Prowler's Rig page: the Classic Rock preset with eight scenes, a pedalboard and a Marshall Plexi capture on a pink-trimmed amp head">
+    <figcaption>The Rig page: scenes along the top, the pedalboard, and the amp.</figcaption>
+  </figure>
+
+  <ul class="grid">
+    <li><b>Real amps, captured</b>NAM amp captures and cabinet IRs. Four of each come with it; get more from TONE3000 with your own account, or load your own files.</li>
+    <li><b>A full pedalboard</b>27 pedals, from drives and fuzz to delays, reverbs, a looper and a pitch shifter, before and after the amp.</li>
+    <li><b>Scenes for the stage</b>Eight scenes per preset, switched from any MIDI foot controller, with an expression pedal and tap tempo.</li>
+    <li><b>Practice built in</b>A drum machine, a tuner, a metronome and FretMap for chords and scales on the neck.</li>
+    <li><b>Everywhere you play</b>VST3, AU and standalone on macOS (Apple silicon); VST3 and standalone on Windows and Linux.</li>
+  </ul>
+
+  <p class="note">Start every session at a low volume, especially in headphones.</p>
+
+  <footer>
+    <p>Dark Prowler by Daniel Andrade (Datharniel). Free software under the GNU AGPLv3, with a credit requirement: see <a href="https://github.com/Datharniel/guitar-gear/blob/main/NOTICE.md">NOTICE.md</a>.</p>
+    <p>Built with JUCE and NeuralAmpModelerCore. Powered by <a href="https://www.tone3000.com">TONE3000</a>. Every tone from TONE3000 belongs to its creator. Full credits in <a href="https://github.com/Datharniel/guitar-gear/blob/main/THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
+  </footer>
+</div>
+</body>
+</html>
