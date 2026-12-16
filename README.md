@@ -207,6 +207,7 @@ Browse, sign in and download. See [TONE3000](#tone3000).
   - Right-click it to learn a footswitch.
   - Click **Tap** on the beat. Right-click it to learn a footswitch for it.
 - **MIDI devices:** in the standalone app, *Pair Bluetooth MIDI...*.
+- **About:** the version, the author's credit, the licence (GNU AGPLv3, no warranty) and what the plugin is built with. Its links open in your web browser: the source code, the licence, [THIRD_PARTY.md](THIRD_PARTY.md) and TONE3000.
 
 ## Pedals
 

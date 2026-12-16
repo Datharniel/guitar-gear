@@ -32,6 +32,45 @@ void sectionLabel(juce::Graphics& g, juce::Rectangle<int> area, const juce::Stri
 }
 
 const float scales[] { 0.75f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f };
+
+/** The About card's rows, shared by the Settings page's paint() and resized(). */
+struct AboutRows
+{
+    juce::Rectangle<int> title, project, body, links;
+};
+
+AboutRows aboutRows(juce::Rectangle<int> card)
+{
+    auto r = card.reduced(18, 14).withTrimmedTop(32);
+    AboutRows rows;
+    rows.title = r.removeFromTop(22);
+    rows.project = r.removeFromTop(22);
+    rows.links = r.removeFromBottom(22);
+    rows.body = r.withTrimmedTop(8);
+    return rows;
+}
+
+juce::Font linkFont()
+{
+    auto f = ui::font(14.0f, ui::Weight::medium);
+    f.setUnderline(true);
+    return f;
+}
+
+/** Wrapped by word, never squeezed, at the top of `area`. Returns the height it took. */
+int drawParagraph(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& text, const juce::Font& font, juce::Colour colour)
+{
+    juce::AttributedString s;
+    s.append(text, font, colour);
+    s.setJustification(juce::Justification::topLeft);
+    s.setWordWrap(juce::AttributedString::byWord);
+    s.setLineSpacing(2.0f);
+
+    juce::TextLayout layout;
+    layout.createLayout(s, (float) area.getWidth());
+    layout.draw(g, area.toFloat().withHeight(layout.getHeight()));
+    return (int) std::ceil(layout.getHeight());
+}
 } // namespace
 
 //==============================================================================
@@ -274,11 +313,22 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
     bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
-                                                                        &tunerReference, &tempo, &tap, &tone3000Link, &metronome,
+                                                                        &tunerReference, &tempo, &tap, &metronome,
                                                                         &metronomeLevel, &metronomeAccent, &beatLight })
         addAndMakeVisible(c);
 
     addChildComponent(bluetooth);
+
+    // About: HyperlinkButton opens its URL in the system browser.
+    for (auto* link : { &projectLink, &licenceLink, &thirdPartyLink, &tone3000Link })
+    {
+        link->setFont(linkFont(), false, juce::Justification::centredLeft);
+        addAndMakeVisible(link);
+    }
+
+    projectLink.setTooltip("Home page and complete source code (opens in your browser)");
+    licenceLink.setTooltip("The GNU Affero General Public License, version 3 (opens in your browser)");
+    thirdPartyLink.setTooltip("Everything this plugin is built with, and their licences (opens in your browser)");
 }
 
 void SettingsPage::TapButton::mouseDown(const juce::MouseEvent& e)
@@ -362,16 +412,31 @@ void SettingsPage::paint(juce::Graphics& g)
 
     area.removeFromTop(16);
     drawCard(g, area, "About");
-    auto text = area.reduced(18, 14).withTrimmedTop(32);
-    g.setColour(ui::currentTheme().text);
-    g.setFont(ui::font(14.0f));
-    g.drawFittedText(juce::String(juce::CharPointer_UTF8(identity::pluginName)) + " " + identity::version
-                         + "  -  a personal amp, cab and pedal plugin by " + identity::companyName + ".\n\n"
-                         + "Amps and cabs: Neural Amp Modeler captures and impulse responses, Powered by TONE3000.\n"
-                         + "Built with JUCE, NeuralAmpModelerCore (MIT), Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and "
-                           "Linear (MIT) and the Inter typeface (SIL Open Font License). Licences in THIRD_PARTY.md.\n\n"
-                         + "Each TONE3000 tone belongs to its creator; its licence is shown with it.",
-                     text.withTrimmedBottom(30), juce::Justification::topLeft, 12);
+    const auto& theme = ui::currentTheme();
+    const auto rows = aboutRows(area);
+
+    // The credit NOTICE.md asks every copy to keep (its URL is the link under it), and the version.
+    g.setColour(theme.text);
+    g.setFont(ui::font(16.0f, ui::Weight::semibold));
+    g.drawText(credits::byLine(), rows.title, juce::Justification::centredLeft);
+    g.setColour(theme.dimText);
+    g.setFont(ui::font(13.0f, ui::Weight::medium));
+    g.drawText("Version " + juce::String(identity::version), rows.title, juce::Justification::centredRight);
+
+    // The AGPLv3's "Appropriate Legal Notices": copyright, no warranty, the licence (link below) and where the source is.
+    auto body = rows.body;
+    const int licenceHeight = drawParagraph(g, body,
+                                            credits::copyright() + ". Free software under the GNU AGPLv3: you may use, share and change it, "
+                                                "with no warranty. The complete source code is at the link above.",
+                                            ui::font(14.0f), theme.text);
+    body.removeFromTop(licenceHeight + 8);
+
+    drawParagraph(g, body,
+                  "Built with JUCE, NeuralAmpModelerCore (with Eigen, nlohmann/json and AudioDSPTools), Signalsmith Stretch and Linear, "
+                  "and the Inter and Metal Mania fonts. Starter amps: NAM captures by Tim R, Phillipe P and Helga B (NAM_models); "
+                  "starter cabs: IRs by Adventure Kid. Powered by TONE3000: each TONE3000 tone belongs to its creator, "
+                  "and its licence is shown with it.",
+                  ui::font(13.0f), theme.dimText);
 }
 
 void SettingsPage::resized()
@@ -422,7 +487,19 @@ void SettingsPage::resized()
     metronomeAccent.setBounds(clickRow.removeFromLeft(150).withTrimmedTop(32).removeFromTop(32));
 
     area.removeFromTop(16);
-    tone3000Link.setBounds(area.reduced(18, 14).removeFromBottom(26).removeFromLeft(140));
+    const auto rows = aboutRows(area);
+    // HyperlinkButton insets its text by 1 pixel: start 1 pixel early so it lines up with the painted text.
+    projectLink.setBounds(rows.project.translated(-1, 0));
+    projectLink.changeWidthToFitText();
+
+    auto links = rows.links.translated(-1, 0);
+
+    for (auto* link : { &licenceLink, &thirdPartyLink, &tone3000Link })
+    {
+        link->setBounds(links);
+        link->changeWidthToFitText();
+        links.removeFromLeft(link->getWidth() + 20);
+    }
 }
 
 } // namespace dsg

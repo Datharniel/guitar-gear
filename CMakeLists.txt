@@ -366,6 +366,7 @@ if(DSG_BUILD_TESTS)
 
     add_executable(dsg_tests
         tests/CabTests.cpp
+        tests/CreditsTests.cpp
         tests/DspBlockTests.cpp
         tests/DrumTests.cpp
         tests/EngineTests.cpp
