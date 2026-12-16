@@ -1,5 +1,6 @@
 #pragma once
 
+#include "plugin/Credits.h"
 #include "plugin/ParameterKnob.h"
 #include "plugin/RigPanels.h"
 #include "plugin/RigWidgets.h"
@@ -118,6 +119,11 @@ private:
     juce::AudioProcessorValueTreeState::ComboBoxAttachment metronomeAccentAttachment;
     BeatLight beatLight { processor };
     juce::TextButton bluetooth { "Pair Bluetooth MIDI..." };
+
+    // About: the author's credit, the licence and the third-party credits (they open in the system browser).
+    juce::HyperlinkButton projectLink { credits::projectUrl, juce::URL(credits::projectUrl) };
+    juce::HyperlinkButton licenceLink { "Licence (GNU AGPLv3)", juce::URL(credits::licenceUrl) };
+    juce::HyperlinkButton thirdPartyLink { "Credits and licences (THIRD_PARTY.md)", juce::URL(credits::thirdPartyUrl) };
     juce::HyperlinkButton tone3000Link { "tone3000.com", juce::URL("https://www.tone3000.com") };
 };
 
