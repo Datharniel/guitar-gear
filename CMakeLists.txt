@@ -133,6 +133,7 @@ target_sources(dsg_shared INTERFACE
     src/dsp/CabImpulse.cpp
     src/dsp/CabStage.cpp
     src/dsp/NamModel.cpp
+    src/dsp/NamWeightCheck.cpp
     src/dsp/drums/DrumKit.cpp
     src/dsp/drums/DrumMachine.cpp
     src/dsp/drums/DrumSampler.cpp

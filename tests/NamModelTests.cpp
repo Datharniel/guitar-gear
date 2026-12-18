@@ -1,6 +1,7 @@
 #include "TestHelpers.h"
 
 #include "dsp/NamModel.h"
+#include "dsp/NamWeightCheck.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -29,6 +30,20 @@ std::unique_ptr<dsg::NamModel> loadOrFail(const char* name, double rate, int max
     REQUIRE(result.model != nullptr);
     REQUIRE(result.error.isEmpty());
     return std::move(result.model);
+}
+
+/** The weights of the model to damage: the top one, or (nested) the condition model or last submodel. */
+nlohmann::json& weightsToDamage(nlohmann::json& model, bool nested)
+{
+    auto& config = model["config"];
+
+    if (config.contains("submodels"))
+        return weightsToDamage(config["submodels"].back()["model"], nested);
+
+    if (nested && config.contains("condition_dsp") && ! config["condition_dsp"].is_null())
+        return config["condition_dsp"]["weights"];
+
+    return model["weights"];
 }
 
 /** Runs the whole input through the model in blocks of the given sizes (cycled). */
@@ -183,6 +198,19 @@ TEST_CASE("Silence clears the model's memory", "[nam]")
     REQUIRE(dsg::test::maxAbsDifference(render(*played, note, { 128 }), render(*fresh, note, { 128 })) < 1.0e-4f);
 }
 
+TEST_CASE("Every example capture has exactly the weights its config needs", "[nam]")
+{
+    // Proves the weight counts mirror NAM's layout for every architecture and option the examples use
+    // (A2 fast path, slimmable WaveNet, FiLM, condition models, containers, LSTM).
+    const char* name = GENERATE("A2.nam", "lstm.nam", "my_model.nam", "slimmable_container.nam", "slimmable_wavenet.nam",
+                                "wavenet.nam", "wavenet_a1_standard.nam", "wavenet_a2_feature_test.nam",
+                                "wavenet_condition_dsp.nam");
+    INFO(name);
+
+    const auto json = nlohmann::json::parse(exampleModel(name).loadFileAsString().toStdString());
+    REQUIRE_NOTHROW(dsg::checkNamWeightCounts(json));
+}
+
 TEST_CASE("Bad files give a clear error and no model", "[nam]")
 {
     const juce::TemporaryFile tempFile(".nam");
@@ -226,12 +254,59 @@ TEST_CASE("Bad files give a clear error and no model", "[nam]")
         REQUIRE(result.error.contains("ConvNet"));
     }
 
-    SECTION("Truncated weights")
+    SECTION("Truncated file")
     {
         auto json = exampleModel("wavenet.nam").loadFileAsString();
         REQUIRE(file.replaceWithText(json.substring(0, json.length() / 2)));
         auto result = dsg::NamModel::load(file, 48000.0, 128);
         REQUIRE(result.model == nullptr);
         REQUIRE(result.error.isNotEmpty());
+    }
+
+    // Valid JSON whose weights list does not match its config. NAM v0.6.0 would read past
+    // the end of a short list (run under -DDSG_SANITIZER=address to see it stay in bounds).
+    SECTION("Too few or too many weights")
+    {
+        const char* name = GENERATE("wavenet.nam", "lstm.nam", "A2.nam", "slimmable_wavenet.nam", "wavenet_condition_dsp.nam",
+                                    "wavenet_a2_feature_test.nam", "slimmable_container.nam");
+        const bool nested = GENERATE(false, true);
+        const int change = GENERATE(-1, -50, 1, 50);
+        INFO(name << (nested ? " (nested model)" : "") << ", weights changed by " << change);
+
+        auto json = nlohmann::json::parse(exampleModel(name).loadFileAsString().toStdString());
+        auto& weights = weightsToDamage(json, nested);
+        REQUIRE(weights.size() > 50);
+
+        if (change < 0)
+            weights.erase(weights.end() + change, weights.end());
+        else
+            for (int i = 0; i < change; ++i)
+                weights.push_back(0.0f);
+
+        REQUIRE(file.replaceWithText(json.dump()));
+        auto result = dsg::NamModel::load(file, 48000.0, 128);
+        REQUIRE(result.model == nullptr);
+        REQUIRE(result.error.contains("weights"));
+    }
+
+    SECTION("No weights at all")
+    {
+        auto json = nlohmann::json::parse(exampleModel("wavenet.nam").loadFileAsString().toStdString());
+        json["weights"] = nlohmann::json::array();
+        REQUIRE(file.replaceWithText(json.dump()));
+        auto result = dsg::NamModel::load(file, 48000.0, 128);
+        REQUIRE(result.model == nullptr);
+        REQUIRE(result.error.contains("needs 131 weights but it has 0"));
+    }
+
+    SECTION("ConvNet inside a container is refused")
+    {
+        auto json = nlohmann::json::parse(exampleModel("slimmable_container.nam").loadFileAsString().toStdString());
+        json["config"]["submodels"][0]["model"] =
+            nlohmann::json::parse(R"({"version": "0.5.4", "architecture": "ConvNet", "config": {}, "weights": []})");
+        REQUIRE(file.replaceWithText(json.dump()));
+        auto result = dsg::NamModel::load(file, 48000.0, 128);
+        REQUIRE(result.model == nullptr);
+        REQUIRE(result.error.contains("ConvNet"));
     }
 }
