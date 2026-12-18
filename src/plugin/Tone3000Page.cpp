@@ -98,7 +98,8 @@ Tone3000Page::Tone3000Page(PluginProcessor& processorToUse)
     load.onClick = [this] { downloadAndLoad(); };
     openOnWebsite.onClick = [this]
     {
-        if (detail != nullptr && detail->tone.url.isNotEmpty())
+        // The link comes from TONE3000's answer: open only a web page, never a file or another kind of link.
+        if (detail != nullptr && detail->tone.url.startsWithIgnoreCase("https://"))
             juce::URL(detail->tone.url).launchInDefaultBrowser();
     };
 
