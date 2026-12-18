@@ -1,6 +1,7 @@
 #include "dsp/NamModel.h"
 
 #include "dsp/NamResamplerShim.h"
+#include "dsp/NamWeightCheck.h"
 
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
@@ -103,6 +104,9 @@ NamModel::LoadResult NamModel::load(const juce::File& fileToLoad, double hostRat
                            "which can cause audio dropouts. Please choose another capture of this amp.";
             return result;
         }
+
+        // NAM reads weights past the end of a short list (heap over-read): count them first.
+        checkNamWeightCounts(json);
 
         nam::dspData data;
         auto dspModel = nam::get_dsp(json, data);
