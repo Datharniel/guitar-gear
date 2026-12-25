@@ -132,7 +132,7 @@ const std::vector<ChordType>& chordTypes()
             const char *key, *symbol, *name;
             std::initializer_list<const char*> intervals;
             const char* description;
-            std::initializer_list<const char*> optional = {};
+            std::initializer_list<const char*> optional = std::initializer_list<const char*>(); // not {}: MSVC rejects it here (C2797)
         };
 
         const Row rows[] {
