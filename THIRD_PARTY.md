@@ -16,8 +16,9 @@ Dark Prowler is a personal project. This file keeps the licence notices of every
 | WDL heapbuf/ptrlist (used by AudioDSPTools) | as shipped | zlib-style, © Cockos | inside AudioDSPTools |
 | Inter (Regular, Medium, SemiBold, Bold; static instances from Google Fonts) | 4.x | SIL Open Font License 1.1, © 2020 The Inter Project Authors. Licence text in `assets/fonts/OFL-Inter.txt` | https://github.com/rsms/inter |
 | Metal Mania (our name in the header, the amp and cab badges and the amp panel; unmodified) | 1.002 | SIL Open Font License 1.1, © 2012 Open Window (Dathan Boardman), Reserved Font Name "Metal Mania". Licence text in `assets/fonts/OFL-MetalMania.txt` | https://github.com/google/fonts/tree/main/ofl/metalmania |
-| Signalsmith Stretch | 1.4.0 (`a670068`) | MIT, © 2022 Geraint Luff / Signalsmith Audio Ltd. Header-only; used for the shimmer reverb | https://github.com/Signalsmith-Audio/signalsmith-stretch |
-| Signalsmith Linear | 0.6.4 (`de55e6a`) | MIT, © 2025 Signalsmith Audio. Header-only (FFT for Stretch) | https://github.com/Signalsmith-Audio/linear |
+| Signalsmith Stretch | 1.4.0 (`88061fd`) | MIT, © 2022 Geraint Luff / Signalsmith Audio Ltd. Header-only; used for the shimmer reverb | https://github.com/Signalsmith-Audio/signalsmith-stretch |
+| Signalsmith Linear | 0.6.6 (`7bb1c8f`) | MIT, © 2025 Signalsmith Audio. Header-only (FFT for Stretch) | https://github.com/Signalsmith-Audio/linear |
+| libogg and libvorbis (inside JUCE; they read FretMap's guitar recordings) | as shipped with JUCE 9.0.5 | BSD-3-Clause, © 2002-2020 Xiph.org Foundation. Text below | https://xiph.org |
 | TONE3000 API Integration Guide, JUCE example (`tone-3000/t3k-api`, commit `cc37a11`) | — | MIT, © 2026 TONE3000. `src/t3k/` adapts its OAuth, loopback, HTTP, client and Keychain code | https://github.com/tone-3000/t3k-api |
 
 ## Used only for building and testing
@@ -53,3 +54,36 @@ Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its
 ## Licence texts
 
 The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`, `external/signalsmith-stretch/LICENSE.txt`, `external/signalsmith-linear/LICENSE.txt`).
+
+### libogg and libvorbis
+
+```
+Copyright (c) 2002-2020 Xiph.org Foundation
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+- Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+- Neither the name of the Xiph.org Foundation nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
