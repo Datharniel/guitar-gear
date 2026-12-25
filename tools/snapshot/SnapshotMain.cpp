@@ -252,6 +252,14 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
             s.scale = name == "fretmappractice" ? "minor" : "minor_pent";
             s.boxIndex = 1;
 
+            if (name == "fretmap13") // the biggest chord: six notes
+                s.chord = "13";
+            else if (name == "fretmapmajor") // a 7-note scale, which most chords fit
+            {
+                s.mode = dsg::FretMapMode::scales;
+                s.scale = "major";
+            }
+
             if (name == "fretmapbass") // a 5-string bass, left-handed, a scale on one string, intervals
             {
                 s.mode = dsg::FretMapMode::scales;
@@ -435,7 +443,7 @@ int main(int argc, char** argv)
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums | fretmap (and
     // fretmapscales, fretmaparps, fretmapname, fretmappractice), each with an optional "-light".
     if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums", "fretmap", "fretmapscales",
-                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9", "newpedals" }
+                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9", "fretmap13", "fretmapmajor", "newpedals" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0], args.size() >= 4 ? args[3] : juce::String());
