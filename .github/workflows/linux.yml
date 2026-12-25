@@ -55,8 +55,7 @@ jobs:
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
           unzip -q -o pluginval.zip
-          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --output-dir pluginval-logs \
-            --validate build/DarkProwler_artefacts/Release/VST3/DarkProwler.vst3
+          xvfb-run -a scripts/pluginval-linux.sh ./pluginval build/DarkProwler_artefacts/Release/VST3/DarkProwler.vst3
 
       - name: Package
         run: scripts/make-linux-package.sh
