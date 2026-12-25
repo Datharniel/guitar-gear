@@ -1,6 +1,6 @@
 # Windows build: the VST3 and the Standalone app, with the unit tests and pluginval.
-# Run by hand (Actions tab > Windows build > Run workflow, or: gh workflow run windows.yml),
-# so it never spends GitHub minutes on every push. The results to download from the run: the installer
+# Runs on every pull request that changes what it builds (Visual Studio refuses code that clang and gcc accept),
+# from release.yml, and by hand (Actions tab > Windows build > Run workflow). The results to download from the run: the installer
 # (DarkProwler-<version>-Windows-setup.exe, made with Inno Setup 6) and the same files as a zip.
 #
 # dark-common: the code shared with Dark Pride and Dark Growl is a private submodule. Add a repository secret
@@ -14,8 +14,24 @@
 name: Windows build
 
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'assets/**'
+      - 'external/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'installer/windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
   workflow_call: # from release.yml
+
+# A new push to a pull request replaces its build; releases and builds by hand are never cancelled.
+concurrency:
+  group: windows-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   windows:

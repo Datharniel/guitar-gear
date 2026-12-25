@@ -1,5 +1,5 @@
 # The unit tests (dsg_tests: DSP, engine, presets, MIDI, drums, tones, and dark-common's tests) on every push and
-# pull request, on Linux: the cheapest GitHub runner. The Windows build (windows.yml) runs them again, by hand.
+# pull request, on Linux: the cheapest GitHub runner. The Windows build (windows.yml) runs them again on pull requests that change the code.
 #
 # dark-common (shared with Dark Pride and Dark Growl) is a private submodule. Add a repository secret
 # DARK_COMMON_TOKEN (a fine-grained personal access token, read-only "Contents" on Datharniel/dark-common),
