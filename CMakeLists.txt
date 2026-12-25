@@ -96,7 +96,8 @@ configure_file(cmake/DsgIdentity.h.in "${CMAKE_BINARY_DIR}/generated/DsgIdentity
 # An INTERFACE library: every final binary compiles it, together with the JUCE
 # modules, exactly once.
 # ------------------------------------------------------------------------------
-# Fonts and other assets compiled into every binary (Inter and Metal Mania, SIL OFL 1.1).
+# Assets compiled into every binary: the fonts (Inter and Metal Mania, SIL OFL 1.1) and FretMap's recorded guitar
+# (see assets/guitar/CREDITS.md).
 juce_add_binary_data(dsg_assets
     HEADER_NAME DsgAssets.h
     NAMESPACE dsg_assets
@@ -105,7 +106,20 @@ juce_add_binary_data(dsg_assets
         assets/fonts/Inter-Medium.ttf
         assets/fonts/Inter-SemiBold.ttf
         assets/fonts/Inter-Bold.ttf
-        assets/fonts/MetalMania-Regular.ttf)
+        assets/fonts/MetalMania-Regular.ttf
+        assets/guitar/guitar-40.ogg
+        assets/guitar/guitar-43.ogg
+        assets/guitar/guitar-46.ogg
+        assets/guitar/guitar-49.ogg
+        assets/guitar/guitar-52.ogg
+        assets/guitar/guitar-55.ogg
+        assets/guitar/guitar-58.ogg
+        assets/guitar/guitar-61.ogg
+        assets/guitar/guitar-64.ogg
+        assets/guitar/guitar-67.ogg
+        assets/guitar/guitar-70.ogg
+        assets/guitar/guitar-73.ogg
+        assets/guitar/guitar-74.ogg)
 
 # The starter tones (open licences, see assets/starter/CREDITS.md), written into the support folder on first use.
 juce_add_binary_data(dsg_starter
@@ -157,6 +171,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/FretMapSession.cpp
     src/engine/FretTheory.cpp
     src/engine/GearLook.cpp
+    src/engine/GuitarSampleLibrary.cpp
     src/engine/ImportedFiles.cpp
     src/engine/MidiMapping.cpp
     src/engine/PedalCatalog.cpp

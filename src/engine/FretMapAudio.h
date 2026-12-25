@@ -2,6 +2,7 @@
 
 #include "dsp/FretMapPlayer.h"
 #include "engine/FretTheory.h"
+#include "engine/GuitarSampleLibrary.h"
 #include "engine/SpscQueue.h"
 
 #include <atomic>
@@ -105,6 +106,8 @@ public:
     /** Adds the notes to the output. `beatOffset`: a beat of the metronome or drums in this block (-1: none). */
     void process(float* left, float* right, int numSamples, int beatOffset, double bpm) noexcept
     {
+        player.setSamples(guitar->get()); // the recordings, once they are decoded
+
         while (auto walk = walks.pop())
             player.setWalk(*walk);
 
@@ -142,6 +145,7 @@ private:
         FretMapPlayer::Practice practice;
     };
 
+    juce::SharedResourcePointer<GuitarSampleLibrary> guitar; // before the player, which reads from it
     FretMapPlayer player;
     double sampleRate = 48000.0;
     SpscQueue<Command, 256> commands;

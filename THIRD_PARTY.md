@@ -38,6 +38,14 @@ Dark Prowler is a personal project. This file keeps the licence notices of every
 
 The plugin copies them, with `CREDITS.md` and the GPL text, into `Starter` in the support folder. Details: `assets/starter/CREDITS.md`.
 
+### FretMap's guitar (built into the plugin)
+
+| Files | Authors | Licence | Source |
+|---|---|---|---|
+| Thirteen acoustic guitar notes in `assets/guitar` | University of Iowa Electronic Music Studios (Musical Instrument Samples), as edited in tonejs-instruments by Nicholaus P. Brosowsky | CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Modified: trimmed, mono, re-encoded as Ogg Vorbis | https://github.com/nbrosowsky/tonejs-instruments |
+
+Details: `assets/guitar/CREDITS.md`.
+
 ### TONE3000
 
 Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its own author and licence. TONE3000 tones are never stored in this repository; the plugin shows the author and licence of each tone, and keeps only the models the user chose (in `~/Library/Application Support/DarkProwler/TONE3000`, or `%APPDATA%\DarkProwler\TONE3000` on Windows).

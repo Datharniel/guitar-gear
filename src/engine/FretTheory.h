@@ -67,9 +67,10 @@ struct ChordType
     juce::String key, symbol, name;
     std::vector<int> intervals;
     juce::String description;
+    std::vector<int> optional; // the notes this chord lists as optional (empty: the usual rule)
 
-    /** The 5th may be left out (4 or more notes, with a perfect 5th). */
-    bool fifthIsOptional() const;
+    /** The notes a shape may leave out: the ones listed, else a perfect 5th in chords of 4 or more notes. */
+    std::vector<int> optionalIntervals() const;
 };
 
 struct ScaleType
@@ -284,13 +285,16 @@ struct ChordMatch
 {
     Root root;
     const ChordType* chord = nullptr;
-    bool noFifth = false;
+    std::vector<int> missing; // the chord's intervals not played (optional ones)
     double score = 0.0;
     int bassPc = 0;
 };
 
 /** Names for the notes held (a fret per string, -1 none), most likely first. Two notes or more. */
 std::vector<ChordMatch> nameChord(const Tuning& tuning, const std::vector<int>& picked, Accidentals accidentals);
+
+/** The notes left out: "5th", "5th and 9th"; empty when none is. */
+juce::String missingText(const ChordMatch& match);
 
 /** "Am7/G". */
 juce::String matchName(const ChordMatch& match, Accidentals accidentals);

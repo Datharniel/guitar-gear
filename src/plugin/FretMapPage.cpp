@@ -370,7 +370,7 @@ struct FretMapPage::Derived
                 if (best != nullptr)
                 {
                     title = fret::matchName(*best, acc);
-                    subtitle = fret::rootName(best->root, acc) + " " + best->chord->name + (best->noFifth ? ", without the 5th" : "")
+                    subtitle = fret::rootName(best->root, acc) + " " + best->chord->name + (best->missing.empty() ? juce::String() : ", without the " + fret::missingText(*best))
                              + (best->bassPc != best->root.pc ? ", with " + fret::pitchClassName(best->bassPc, acc) + " in the bass" : juce::String());
                 }
                 else
@@ -1183,7 +1183,7 @@ private:
         for (size_t i = 0; i < d.matches.size() && i < 12; ++i)
         {
             const auto& m = d.matches[i];
-            items.push_back({ fret::matchName(m, acc), (m.chord->name + (m.noFifth ? ", no 5th" : "")).toUpperCase(), [this, root = m.root, key = m.chord->key]
+            items.push_back({ fret::matchName(m, acc), (m.chord->name + (m.missing.empty() ? juce::String() : ", no " + fret::missingText(m))).toUpperCase(), [this, root = m.root, key = m.chord->key]
             {
                 owner.change([root, key](FretMapState& s)
                 {

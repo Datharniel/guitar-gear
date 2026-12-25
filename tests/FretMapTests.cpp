@@ -3,6 +3,7 @@
 #include "engine/FretMapAudio.h"
 #include "engine/FretMapSession.h"
 #include "engine/FretTheory.h"
+#include "engine/GuitarSampleLibrary.h"
 #include "plugin/PluginProcessor.h"
 #include "ui/Fonts.h"
 #include "ui/MusicText.h"
@@ -53,16 +54,31 @@ std::vector<juce::String> firstShapes(const std::vector<Voicing>& voicings, size
 
 } // namespace
 
-TEST_CASE("FretMap data: 17 scales, 24 chord types, 32 tunings, every group key exists", "[fretmap]")
+TEST_CASE("FretMap data: 17 scales, 38 chord types, 32 tunings, every group key exists", "[fretmap]")
 {
     CHECK(scaleTypes().size() == 17);
-    CHECK(chordTypes().size() == 24);
+    CHECK(chordTypes().size() == 38);
     CHECK(tuningPresets().size() == 32);
     CHECK(instruments().size() == 7);
 
     for (const auto& g : chordGroups())
         for (const auto& key : g.keys)
             CHECK(chordType(key).key == key);
+
+    // Every chord is in one group, so the pickers reach it; its optional notes are its own.
+    for (const auto& c : chordTypes())
+    {
+        int groups = 0;
+
+        for (const auto& g : chordGroups())
+            groups += g.keys.contains(c.key) ? 1 : 0;
+
+        INFO(c.key);
+        CHECK(groups == 1);
+
+        for (const int interval : c.optionalIntervals())
+            CHECK(std::find(c.intervals.begin(), c.intervals.end(), interval) != c.intervals.end());
+    }
 
     for (const auto& g : scaleGroups())
         for (const auto& key : g.keys)
@@ -151,6 +167,33 @@ TEST_CASE("FretMap voicings: a drop tuning, a 7-string, a 9-string and a bass", 
     const auto a5 = findVoicings(bass, 22, chordType("5"), 9, {});
     CHECK(a5.size() == 13);
     CHECK(firstShapes(a5, 4) == std::vector<juce::String> { "x,0,2,2", "x,0,2,x", "5,0,2,2", "5,0,2,x" });
+}
+
+TEST_CASE("FretMap voicings: extended and altered chords", "[fretmap]")
+{
+    const auto shapes = [](const char* key, size_t count) { return firstShapes(findVoicings(standard, 22, chordType(key), 0, {}), count); };
+    const auto number = [](const char* key) { return findVoicings(standard, 22, chordType(key), 0, {}).size(); };
+
+    CHECK(number("69") == 36);
+    CHECK(shapes("69", 2) == std::vector<juce::String> { "x,3,0,2,1,0", "x,3,0,2,3,0" });
+    CHECK(number("9sus4") == 28);
+    CHECK(number("11") == 31);
+    CHECK(shapes("11", 2) == std::vector<juce::String> { "x,3,3,3,3,0", "x,3,0,3,1,1" }); // with and without the 3rd
+    CHECK(number("m11") == 32);
+    CHECK(number("13") == 23);
+    CHECK(shapes("13", 2) == std::vector<juce::String> { "x,3,0,3,5,5", "x,3,5,3,5,5" });
+    CHECK(number("7s5") == 12);
+    CHECK(number("7b9") == 11);
+
+    // Every chord has shapes on a 6-string in standard tuning, whatever the root.
+    for (const auto& c : chordTypes())
+    {
+        for (int root = 0; root < 12; ++root)
+        {
+            INFO(c.key << " on " << root);
+            CHECK_FALSE(findVoicings(standard, 22, c, root, {}).empty());
+        }
+    }
 }
 
 TEST_CASE("FretMap fingering: barres and finger numbers", "[fretmap]")
@@ -259,7 +302,7 @@ TEST_CASE("FretMap names chords, inversions included", "[fretmap]")
         std::vector<juce::String> out;
 
         for (const auto& m : nameChord(tuning, picked, Accidentals::flats))
-            out.push_back(ascii(matchName(m, Accidentals::flats)) + (m.noFifth ? " no5" : ""));
+            out.push_back(ascii(matchName(m, Accidentals::flats)) + (m.missing.empty() ? juce::String() : " no " + missingText(m)));
 
         return out;
     };
@@ -268,7 +311,11 @@ TEST_CASE("FretMap names chords, inversions included", "[fretmap]")
     CHECK(names(standard, { 0, 3, 2, 0, 1, 0 }) == std::vector<juce::String> { "C/E" });
     CHECK(names(standard, { 3, 0, 2, 0, 1, 0 }) == std::vector<juce::String> { "Am7/G", "C6/G" });
     CHECK(names(standard, { 0, 2, -1, -1, -1, -1 }) == std::vector<juce::String> { "E5" });
-    CHECK(names(standard, { 3, -1, 3, 4, -1, -1 }) == std::vector<juce::String> { "G7 no5" });
+    CHECK(names(standard, { 3, -1, 3, 4, -1, -1 }) == std::vector<juce::String> { "G7 no 5th" });
+    CHECK(names(standard, { 3, -1, 3, 4, 5, -1 }) == std::vector<juce::String> { "G13 no 5th and 9th" });
+    CHECK(names(standard, { 1, -1, 1, 2, 3, 3 }) == std::vector<juce::String> { "F13 no 5th" });
+    CHECK(names(standard, { -1, 3, 2, 2, 3, 3 }) == std::vector<juce::String> { "C6/9", "D9sus4/C", "Am11/C no 9th", "D11/C no 3rd" });
+    CHECK(names(standard, { -1, 3, 3, 3, 3, 3 }).front() == "C9sus4");
     CHECK(names(Tuning { 26, 33, 38, 43 }, { 0, 0, 0, -1 }) == std::vector<juce::String> { "D5" }); // drop D bass
     CHECK(names(standard, { 0, -1, -1, -1, -1, -1 }).empty()); // one note is not a chord
 }
@@ -428,6 +475,86 @@ TEST_CASE("FretMap player: a plucked note at the right pitch, delayed notes samp
 
     const double cents = 1200.0 * std::log2((sr / bestLag) / 110.0);
     CHECK(std::abs(cents) < 3.0);
+}
+
+TEST_CASE("FretMap player: the recorded guitar, in tune at any session rate and note", "[fretmap]")
+{
+    const juce::SharedResourcePointer<dsg::GuitarSampleLibrary> library;
+    REQUIRE(library->waitUntilLoaded(20000));
+    const auto* samples = library->get();
+    CHECK(samples->nearest(20).midi == 40);
+    CHECK(samples->nearest(41).midi == 40);
+    CHECK(samples->nearest(42).midi == 43);
+    CHECK(samples->nearest(90).midi == 74);
+
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        for (const int midi : { 28, 40, 45, 57, 64, 76, 86 })
+        {
+            INFO(midi << " at " << sr);
+            dsg::FretMapPlayer player;
+            player.prepare(sr);
+            player.setSamples(samples);
+            player.pluck(midi, 0.8f, 1, 0);
+            std::vector<float> out((size_t) (0.8 * sr), 0.0f);
+
+            for (int pos = 0; pos < (int) out.size(); pos += 97)
+                player.process(out.data() + pos, nullptr, std::min(97, (int) out.size() - pos), -1, sr, 1.0f);
+
+            float peak = 0.0f;
+
+            for (const float s : out)
+                peak = std::max(peak, std::isfinite(s) ? std::abs(s) : 1000.0f);
+
+            CHECK(peak > 0.03f);
+            CHECK(peak < 1.0f);
+
+            // The best lag within a semitone of the note's period, over 0.15 s from 0.3 s on. Several
+            // periods for high notes, whose single period is too short to measure cents with.
+            const double frequency = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+            const int periods = std::max(1, (int) (frequency / 80.0));
+            const double period = sr / frequency * periods;
+            const double step = period * 0.0002;
+            double bestLag = 0.0, best = -1.0e9;
+
+            for (double lag = period * (1.0 - 0.03 / periods); lag < period * (1.0 + 0.03 / periods); lag += step)
+            {
+                double sum = 0.0;
+                const auto whole = (size_t) lag;
+                const double frac = lag - (double) whole;
+
+                for (auto i = (size_t) (0.3 * sr); i < (size_t) (0.45 * sr); ++i)
+                    sum += out[i] * ((1.0 - frac) * out[i + whole] + frac * out[i + whole + 1]);
+
+                if (sum > best)
+                {
+                    best = sum;
+                    bestLag = lag;
+                }
+            }
+
+            CHECK(std::abs(1200.0 * std::log2(period / bestLag)) < 8.0);
+        }
+    }
+
+    // A note ends with its recording, and stopAll() fades what sounds.
+    dsg::FretMapPlayer player;
+    player.prepare(48000.0);
+    player.setSamples(samples);
+    std::vector<float> left(4800), right(4800);
+    player.pluck(74, 0.8f, -1, 0);
+    player.process(left.data(), right.data(), 4800, -1, 24000.0, 1.0f);
+    CHECK(player.activeVoices() == 1);
+
+    for (int b = 0; b < 40; ++b) // 4 s: the D5 recording is 3.2 s long
+        player.process(left.data(), right.data(), 4800, -1, 24000.0, 1.0f);
+
+    CHECK(player.activeVoices() == 0);
+    player.pluck(40, 0.8f, 0, 0);
+    player.process(left.data(), right.data(), 4800, -1, 24000.0, 1.0f);
+    player.stopAll();
+    player.process(left.data(), right.data(), 4800, -1, 24000.0, 1.0f);
+    CHECK(player.activeVoices() == 0);
 }
 
 TEST_CASE("FretMap player: the practice walk moves with the beat, two notes per beat", "[fretmap]")
