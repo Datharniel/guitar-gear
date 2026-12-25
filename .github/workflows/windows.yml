@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Check out (with the pinned submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           # external/dark-common (shared with Dark Pride and Dark Growl) is another private repository: the
@@ -72,14 +72,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DarkProwler-Windows-setup
           path: installer-output/*.exe
           retention-days: 30
 
       - name: Upload the zip (no installer)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DarkProwler-Windows-x64
           path: package
@@ -87,7 +87,7 @@ jobs:
 
       - name: Upload the pluginval log (if it failed)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pluginval-logs
           path: pluginval-logs

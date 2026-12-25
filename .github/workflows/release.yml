@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out (with the pinned submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           # external/dark-common (shared with Dark Pride and Dark Growl) is another private repository: the
@@ -57,7 +57,7 @@ jobs:
       - name: Installer
         run: scripts/make-installer.sh --no-build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-installer
           path: build/installer/*.pkg
@@ -74,9 +74,9 @@ jobs:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artefacts
 
