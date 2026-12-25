@@ -3,7 +3,8 @@
 #
 # Start it by pushing a version tag that matches DSG_VERSION in CMakeLists.txt:
 #   git tag v0.1.0 && git push origin v0.1.0
-# or by hand: Actions > Release > Run workflow (it then uses DSG_VERSION for the tag).
+# or by hand: Actions > Release > Run workflow (it then uses DSG_VERSION for the tag). Untick "publish" for a
+# rehearsal: it builds and tests everything and gathers the three installers, but creates no tag and no release.
 #
 # On a private repository, macOS minutes count ten times against the free allowance: run it per version,
 # not per push.
@@ -14,6 +15,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (untick for a rehearsal)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -24,7 +30,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out (with the pinned submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           # external/dark-common (shared with Dark Pride and Dark Growl) is another private repository: the
@@ -57,7 +63,7 @@ jobs:
       - name: Installer
         run: scripts/make-installer.sh --no-build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-installer
           path: build/installer/*.pkg
@@ -74,13 +80,22 @@ jobs:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artefacts
 
+      - name: The three installers are there
+        shell: bash
+        run: |
+          version="$(sed -n 's/^set(DSG_VERSION *"\([^"]*\)").*/\1/p' CMakeLists.txt)"
+          ls -l "artefacts/macos-installer/DarkProwler-$version-macOS.pkg" \
+                "artefacts/DarkProwler-Windows-setup/DarkProwler-$version-Windows-setup.exe" \
+                "artefacts/DarkProwler-Linux/DarkProwler-$version-Linux-x86_64.tar.gz"
+
       - name: Create the release
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
