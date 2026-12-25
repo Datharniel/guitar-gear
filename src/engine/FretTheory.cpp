@@ -114,9 +114,13 @@ int fretsUp(int interval)
 }
 
 //==============================================================================
-bool ChordType::fifthIsOptional() const
+std::vector<int> ChordType::optionalIntervals() const
 {
-    return intervals.size() >= 4 && contains(intervals, intervalIndex("5"));
+    if (! optional.empty())
+        return optional;
+
+    const int fifth = intervalIndex("5");
+    return intervals.size() >= 4 && contains(intervals, fifth) ? std::vector<int> { fifth } : std::vector<int> {};
 }
 
 const std::vector<ChordType>& chordTypes()
@@ -128,6 +132,7 @@ const std::vector<ChordType>& chordTypes()
             const char *key, *symbol, *name;
             std::initializer_list<const char*> intervals;
             const char* description;
+            std::initializer_list<const char*> optional = {};
         };
 
         const Row rows[] {
@@ -160,12 +165,26 @@ const std::vector<ChordType>& chordTypes()
               "An augmented triad with a major 7th. Shows up in harmonic and melodic minor." },
             { "majb5", "({b}5)", "major flat 5", { "1", "3", "b5" },
               "A major triad with a lowered 5th. Tense and unusual; it appears inside the double harmonic and Hungarian minor scales." },
+            { "69", "6/9", "major 6/9", { "1", "3", "5", "6", "9" }, "A major chord with the 6th and the 9th, and no 7th. Open and sweet; a classic last chord in jazz, funk and swing." },
+            { "m69", "m6/9", "minor 6/9", { "1", "b3", "5", "6", "9" }, "A minor chord with the 6th and the 9th. Cool and jazzy; it works as a home chord in minor." },
+            { "add11", "add11", "add 11", { "1", "3", "5", "11" }, "Major with the 11th (the 4th, up an octave) and the 3rd kept. Ringing and folky; open strings make it easy." },
+            { "9sus4", "9sus4", "dominant 9th sus4", { "1", "4", "5", "b7", "9" }, "A 9th chord with the 4th instead of the 3rd. Smooth and floating; soul, gospel and pop." },
+            { "11", "11", "dominant 11th", { "1", "3", "5", "b7", "9", "11" }, "A 9th chord with the 11th on top. The 3rd clashes with the 11th, so guitarists usually leave it out, which makes it the same shape as 9sus4.", { "5", "3" } },
+            { "m11", "m11", "minor 11th", { "1", "b3", "5", "b7", "9", "11" }, "A minor 7th with the 9th and the 11th. Wide and mellow; soul, jazz and ambient parts. The 5th and the 9th can be left out.", { "5", "9" } },
+            { "13", "13", "dominant 13th", { "1", "3", "5", "b7", "9", "13" }, "A dominant 7th with the 9th and the 13th (the 6th, up an octave). Rich and funky. The 5th and the 9th can be left out; the 11th always is.", { "5", "9" } },
+            { "maj13", "maj13", "major 13th", { "1", "3", "5", "7", "9", "13" }, "A major 7th with the 9th and the 13th. Lush and jazzy. The 5th and the 9th can be left out; the 11th always is.", { "5", "9" } },
+            { "m13", "m13", "minor 13th", { "1", "b3", "5", "b7", "9", "13" }, "A minor 7th with the 9th and the 13th. The sound of the Dorian mode in one chord. The 5th and the 9th can be left out; the 11th always is.", { "5", "9" } },
+            { "7b5", "7{b}5", "dominant 7{b}5", { "1", "3", "b5", "b7" }, "A dominant 7th with a lowered 5th. Tense; the same four notes also make the 7{b}5 chord a tritone away." },
+            { "7s5", "7{#}5", "dominant 7{#}5", { "1", "3", "#5", "b7" }, "A dominant 7th with a raised 5th, also written aug7 or 7+. Pushes hard to the chord a 4th above; blues and jazz turnarounds." },
+            { "7b9", "7{b}9", "dominant 7{b}9", { "1", "3", "5", "b7", "b9" }, "A dominant 7th with a flat 9th. Dark and dramatic; it leads to a minor chord. Without its root it is a diminished 7th chord." },
+            { "7s11", "7{#}11", "dominant 7{#}11", { "1", "3", "5", "b7", "#11" }, "A dominant 7th with a raised 11th. Bright and edgy; jazz, fusion and film scores." },
+            { "maj7s11", "maj7{#}11", "major 7{#}11", { "1", "3", "5", "7", "#11" }, "A major 7th with a raised 11th. The dreamy sound of the Lydian mode." },
         };
 
         std::vector<ChordType> list;
 
         for (const auto& row : rows)
-            list.push_back({ row.key, text(row.symbol), text(row.name), indices(row.intervals), text(row.description) });
+            list.push_back({ row.key, text(row.symbol), text(row.name), indices(row.intervals), text(row.description), indices(row.optional) });
 
         return list;
     }();
@@ -235,9 +254,10 @@ const std::vector<Group>& chordGroups()
 {
     static const std::vector<Group> all {
         { "Triads", { "maj", "m", "dim", "aug", "majb5" } },
-        { "Power and suspended", { "5", "sus2", "sus4", "7sus4" } },
-        { "6th and 7th chords", { "6", "m6", "7", "maj7", "m7", "mmaj7", "m7b5", "dim7", "maj7s5" } },
-        { "Added and extended", { "add9", "madd9", "9", "maj9", "m9", "7s9" } },
+        { "Power and suspended", { "5", "sus2", "sus4", "7sus4", "9sus4" } },
+        { "6th and 7th chords", { "6", "m6", "69", "m69", "7", "maj7", "m7", "mmaj7", "m7b5", "dim7", "maj7s5" } },
+        { "Added and extended", { "add9", "madd9", "add11", "9", "maj9", "m9", "11", "m11", "13", "maj13", "m13" } },
+        { "Altered", { "7b5", "7s5", "7b9", "7s9", "7s11", "maj7s11" } },
     };
     return all;
 }
@@ -434,11 +454,11 @@ std::vector<Voicing> findVoicings(const Tuning& tuning, int numFrets, const Chor
     for (const int pc : pcs)
         inChord[(size_t) pc] = true;
 
-    const int optional = chord.fifthIsOptional() ? mod12(rootPc + 7) : -1;
+    const auto optional = pitchClasses(chord.optionalIntervals(), rootPc);
     std::vector<int> required;
 
     for (const int pc : pcs)
-        if (pc != optional && ! contains(required, pc))
+        if (! contains(optional, pc) && ! contains(required, pc))
             required.push_back(pc);
 
     const int span = options.stretch ? 4 : 3;
@@ -509,8 +529,10 @@ std::vector<Voicing> findVoicings(const Tuning& tuning, int numFrets, const Chor
         if (! seen.insert(current).second)
             return;
 
-        double score = played * 2.0 + opens * 1.2 - (high - low) * 0.4 - fingers * 0.3 + (roots > 1 ? 0.6 : 0.0)
-                     + (optional >= 0 && have[(size_t) optional] ? 0.5 : 0.0);
+        double score = played * 2.0 + opens * 1.2 - (high - low) * 0.4 - fingers * 0.3 + (roots > 1 ? 0.6 : 0.0);
+
+        for (const int pc : optional)
+            score += have[(size_t) pc] ? 0.5 : 0.0;
 
         if (opens > 0 && low > 7)
             score -= 3.0;
@@ -988,23 +1010,38 @@ std::vector<ChordMatch> nameChord(const Tuning& tuning, const std::vector<int>& 
             for (const int pc : pcs)
                 inChord[(size_t) pc] = true;
 
-            const int optional = chord.fifthIsOptional() ? mod12(r + 7) : -1;
-
             if (std::any_of(played.begin(), played.end(), [&](int pc) { return ! inChord[(size_t) pc]; }))
                 continue;
 
-            if (std::any_of(pcs.begin(), pcs.end(), [&](int pc) { return pc != optional && ! isPlayed[(size_t) pc]; }))
+            std::vector<int> missing;
+
+            for (const int interval : chord.intervals)
+                if (! isPlayed[(size_t) mod12(r + semis(interval))])
+                    missing.push_back(interval);
+
+            const auto optional = chord.optionalIntervals();
+
+            if (std::any_of(missing.begin(), missing.end(), [&](int interval) { return ! contains(optional, interval); }))
                 continue;
 
-            const bool noFifth = optional >= 0 && ! isPlayed[(size_t) optional];
-            const double score = (r == bass ? 10.0 : 0.0) + (noFifth ? 0.0 : 3.0) - (double) chord.intervals.size() * 0.6
+            const double score = (r == bass ? 10.0 : 0.0) + 3.0 - 3.0 * (double) missing.size() - (double) chord.intervals.size() * 0.6
                                - (chord.key == "aug" || chord.key == "dim7" ? 1.0 : 0.0);
-            matches.push_back({ rootFor(r, accidentals), &chord, noFifth, score, bass });
+            matches.push_back({ rootFor(r, accidentals), &chord, missing, score, bass });
         }
     }
 
     std::stable_sort(matches.begin(), matches.end(), [](const ChordMatch& a, const ChordMatch& b) { return a.score > b.score; });
     return matches;
+}
+
+juce::String missingText(const ChordMatch& match)
+{
+    juce::StringArray names;
+
+    for (const int interval : match.missing)
+        names.add(degree(interval) == 3 ? juce::String("3rd") : juce::String(degree(interval)) + "th");
+
+    return names.joinIntoString(" and ");
 }
 
 juce::String matchName(const ChordMatch& match, Accidentals accidentals)

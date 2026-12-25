@@ -434,7 +434,7 @@ void SettingsPage::paint(juce::Graphics& g)
     drawParagraph(g, body,
                   "Built with JUCE, NeuralAmpModelerCore (with Eigen, nlohmann/json and AudioDSPTools), Signalsmith Stretch and Linear, "
                   "and the Inter and Metal Mania fonts. Starter amps: NAM captures by Tim R, Phillipe P and Helga B (NAM_models); "
-                  "starter cabs: IRs by Adventure Kid. Powered by TONE3000: each TONE3000 tone belongs to its creator, "
+                  "starter cabs: IRs by Adventure Kid. FretMap's guitar: University of Iowa Electronic Music Studios, edited by Nicholaus P. Brosowsky (CC BY 3.0). Powered by TONE3000: each TONE3000 tone belongs to its creator, "
                   "and its licence is shown with it.",
                   ui::font(13.0f), theme.dimText);
 }

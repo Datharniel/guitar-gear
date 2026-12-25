@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/Biquad.h"
+#include "dsp/GuitarSamples.h"
 #include "dsp/pedals/PedalDsp.h"
 #include "dsp/pedals/ReverbBlocks.h"
 
@@ -18,13 +19,15 @@ namespace dsg
     The FretMap page's sound (milestone 13): plucked strings for the chords, scales and notes it shows,
     and the practice walk, one note of a scale per beat of the plugin's metronome or drums.
 
-    - The voice: Karplus-Strong (a pluck circulating in a delay line one period long, softened a little
+    - The voice: a recorded acoustic guitar (setSamples), the nearest recording read at the speed that
+      gives the exact note. Until the recordings are there, a synthesized string plays instead.
+    - The synthesized string: Karplus-Strong (a pluck circulating in a delay line one period long, softened a little
       on every pass), tuned exactly with a fractional all-pass. The pluck is the string's shape when
       picked near the bridge plus a little noise for the pick, brighter for harder notes; high notes
       lose their highs more slowly on each pass (as real strings do), lower strings ring longer.
-      Plucking a string again stops the note it was playing.
+    - Plucking a string again stops the note it was playing.
     - The guitar round it: each note placed in the stereo image by its pitch (low strings to the left),
-      a body (its air and top resonances, a softer top end) and a small room.
+      a body for the synthesized strings (its air and top resonances, a softer top end) and a small room.
     - Notes can start later (a strum, a scale run): they wait in a fixed list, sample-exact.
     - The practice walk: a list of notes; on each beat (or 2, 3 or 4 times per beat, spread evenly over
       the beat) it moves to the next note, lights it (getWalkPosition) and plays it if asked.
@@ -90,6 +93,9 @@ public:
         walkPosition.store(-1, std::memory_order_relaxed);
         subStepsLeft = 0;
     }
+
+    /** Audio thread: the recordings for the notes from now on (nullptr: synthesized). They must outlive the player. */
+    void setSamples(const GuitarSamples* newSamples) noexcept { samples = newSamples; }
 
     /** Audio thread: a note, now or `delaySamples` later. `string` (-1: none) stops what that string played. */
     void pluck(int midi, float velocity, int string, int delaySamples) noexcept
@@ -185,6 +191,8 @@ private:
 
     struct Voice
     {
+        const GuitarSamples::Note* sample = nullptr; // a recording (nullptr: the synthesized string below)
+        double position = 0.0, increment = 1.0;      // where it is read, in the recording's samples
         std::vector<float> line;
         int length = 0, index = 0;
         float apCoefficient = 0.0f, apState = 0.0f, previous = 0.0f;
@@ -266,6 +274,30 @@ private:
                     voice = &v;
 
         auto& v = *voice;
+
+        // Where it sits: low notes a little to the left, high ones to the right (equal power, 0 dB in the middle).
+        const float pan = juce::jlimit(-1.0f, 1.0f, (float) (midi - 57) / 24.0f) * 0.4f;
+        const float angle = juce::MathConstants<float>::pi * 0.25f * (1.0f + pan);
+        v.panLeft = std::cos(angle) * juce::MathConstants<float>::sqrt2;
+        v.panRight = std::sin(angle) * juce::MathConstants<float>::sqrt2;
+        v.release = 1.0f;
+        v.releaseStep = (float) (1.0 / (0.02 * sampleRate));
+        v.releasing = false;
+        v.string = string;
+        v.age = 0;
+        v.active = true;
+
+        if (samples != nullptr)
+        {
+            const auto& note = samples->nearest(midi);
+            v.sample = &note;
+            v.position = 0.0;
+            v.increment = std::pow(2.0, (juce::jlimit(12, 108, midi) - note.midi - note.cents * 0.01) / 12.0) * note.sampleRate / sampleRate;
+            v.amplitude = recordedLevel * (0.35f + 0.65f * juce::jlimit(0.0f, 1.0f, velocity));
+            return;
+        }
+
+        v.sample = nullptr;
         const double frequency = 440.0 * std::pow(2.0, (juce::jlimit(12, 108, midi) - 69) / 12.0);
         const double period = sampleRate / frequency;
         const double w = juce::MathConstants<double>::twoPi / period;
@@ -349,19 +381,23 @@ private:
             }
         }
 
-        // Where it sits: low notes a little to the left, high ones to the right (equal power, 0 dB in the middle).
-        const float pan = juce::jlimit(-1.0f, 1.0f, (float) (midi - 57) / 24.0f) * 0.4f;
-        const float angle = juce::MathConstants<float>::pi * 0.25f * (1.0f + pan);
-        v.panLeft = std::cos(angle) * juce::MathConstants<float>::sqrt2;
-        v.panRight = std::sin(angle) * juce::MathConstants<float>::sqrt2;
-
         v.amplitude = 0.17f * juce::jlimit(0.05f, 1.0f, velocity) * (midi < 40 ? 1.4f : 1.0f);
-        v.release = 1.0f;
-        v.releaseStep = (float) (1.0 / (0.02 * sampleRate));
-        v.releasing = false;
-        v.string = string;
-        v.age = 0;
-        v.active = true;
+    }
+
+    /** The next sample of a recording (cubic interpolation); false once it has ended. */
+    static bool readRecording(Voice& v, float& out) noexcept
+    {
+        const auto& data = v.sample->data;
+        const auto i = (size_t) v.position;
+
+        if (i + 3 >= data.size())
+            return false;
+
+        const auto t = (float) (v.position - (double) i);
+        const float a = data[i], b = data[i + 1], c = data[i + 2], d = data[i + 3]; // between b and c
+        out = b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
+        v.position += v.increment;
+        return true;
     }
 
     void render(float* left, float* right, int numSamples, float gain) noexcept
@@ -382,7 +418,8 @@ private:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            float mixLeft = 0.0f, mixRight = 0.0f;
+            float mixLeft = 0.0f, mixRight = 0.0f;           // synthesized strings: through the body
+            float recordedLeft = 0.0f, recordedRight = 0.0f; // recordings already have one
             int active = 0;
 
             for (auto& v : voices)
@@ -390,15 +427,28 @@ private:
                 if (! v.active)
                     continue;
 
-                const float out = v.line[(size_t) v.index];
+                float out = 0.0f;
 
-                // The loop filter (the string's loss of highs), a little loss, then the all-pass fraction.
-                const float filtered = ((1.0f - v.stretch) * out + v.stretch * v.previous) * v.loopGain;
-                v.previous = out;
-                const float allpassed = v.apCoefficient * filtered + v.apState;
-                v.apState = filtered - v.apCoefficient * allpassed;
-                v.line[(size_t) v.index] = allpassed;
-                v.index = v.index + 1 >= v.length ? 0 : v.index + 1;
+                if (v.sample != nullptr)
+                {
+                    if (! readRecording(v, out))
+                    {
+                        v.active = false;
+                        continue;
+                    }
+                }
+                else
+                {
+                    out = v.line[(size_t) v.index];
+
+                    // The loop filter (the string's loss of highs), a little loss, then the all-pass fraction.
+                    const float filtered = ((1.0f - v.stretch) * out + v.stretch * v.previous) * v.loopGain;
+                    v.previous = out;
+                    const float allpassed = v.apCoefficient * filtered + v.apState;
+                    v.apState = filtered - v.apCoefficient * allpassed;
+                    v.line[(size_t) v.index] = allpassed;
+                    v.index = v.index + 1 >= v.length ? 0 : v.index + 1;
+                }
 
                 if (v.releasing)
                 {
@@ -412,13 +462,13 @@ private:
                 }
 
                 const float x = out * v.amplitude * v.release;
-                mixLeft += x * v.panLeft;
-                mixRight += x * v.panRight;
+                (v.sample != nullptr ? recordedLeft : mixLeft) += x * v.panLeft;
+                (v.sample != nullptr ? recordedRight : mixRight) += x * v.panRight;
                 ++active;
                 ++v.age;
 
                 // Rung out: free the voice.
-                if ((v.age & 1023) == 0 && v.age > (std::int64_t) (sampleRate * 0.25))
+                if (v.sample == nullptr && (v.age & 1023) == 0 && v.age > (std::int64_t) (sampleRate * 0.25))
                 {
                     float energy = 0.0f;
 
@@ -445,7 +495,7 @@ private:
                 return side.smooth;
             };
 
-            float outLeft = body(sides[0], mixLeft), outRight = body(sides[1], mixRight);
+            float outLeft = body(sides[0], mixLeft) + recordedLeft, outRight = body(sides[1], mixRight) + recordedRight;
 
             // A small room round it, until its tail has died away once the last note stopped.
             roomIdleSamples = active > 0 ? 0 : std::min(roomIdleSamples + 1, roomTailSamples);
@@ -478,8 +528,10 @@ private:
 
     static constexpr double roomSeconds = 0.9;
     static constexpr float roomLevel = 0.22f;
+    static constexpr float recordedLevel = 0.2f; // about as loud as the synthesized strings
 
     double sampleRate = 48000.0;
+    const GuitarSamples* samples = nullptr;
     std::array<Voice, numVoices> voices;
     std::array<Scheduled, maxScheduled> scheduled {};
     int scheduledCount = 0;
