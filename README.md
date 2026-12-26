@@ -430,15 +430,13 @@ scripts/check.sh --quick    # build and unit tests only
 scripts/make-installer.sh   # build, then build/installer/DarkProwler-<version>-macOS.pkg
 ```
 
-On GitHub, every push and pull request runs the unit tests on Linux (`.github/workflows/tests.yml`). It needs the repository secret `DARK_COMMON_TOKEN` (see Windows below) to fetch `external/dark-common`.
+On GitHub, every push and pull request runs the unit tests on Linux (`.github/workflows/tests.yml`).
 
 ### Windows
 
 On GitHub: **Actions > Windows build > Run workflow**. It builds the VST3 and the Standalone app with Visual Studio 2022, runs the unit tests and pluginval, makes the installer with Inno Setup 6 (`installer/windows/DarkProwler.iss`), and attaches the installer and a zip to the run.
 
 To enable TONE3000 in that build, add the publishable key as a repository secret named `T3K_PUBLISHABLE_KEY`.
-
-The build also needs a repository secret named `DARK_COMMON_TOKEN`: the code shared with Dark Pride and Dark Growl (`external/dark-common`) is in another private repository, which GitHub's own token can't read. Make a fine-grained personal access token with read-only **Contents** on `Datharniel/dark-common` and `Datharniel/guitar-gear`, and add it as that secret. The Release workflow needs it too.
 
 On a Windows PC:
 

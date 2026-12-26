@@ -6,9 +6,7 @@
 # Built on Ubuntu 24.04, so the package needs glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer).
 # libcurl gives JUCE HTTPS on Linux (TONE3000, drum kit downloads): CMakeLists.txt links it on Linux only.
 #
-# dark-common is a private submodule: the repository secret DARK_COMMON_TOKEN (read-only Contents on
-# Datharniel/dark-common and on this repository) lets the checkout fetch it. The TONE3000 publishable key
-# (secret T3K_PUBLISHABLE_KEY) enables the TONE3000 page, as in the other builds.
+# The TONE3000 publishable key (secret T3K_PUBLISHABLE_KEY) enables the TONE3000 page, as in the other builds.
 
 name: Linux build
 
@@ -26,7 +24,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
-          token: ${{ secrets.DARK_COMMON_TOKEN || github.token }}
 
       - name: TONE3000 key (only if the secret exists)
         shell: bash
