@@ -29,10 +29,8 @@ data="$(xcrun simctl get_app_container "$device" "$id" data)"
 echo "--- Text on the screen"
 swift "$(dirname "$0")/screen-text.swift" "$out/rig.png" | tee "$out/screen.txt"
 
-if xcrun simctl spawn "$device" launchctl list | grep -q "$id"; then
-    echo "--- Still open"
-else
-    echo "--- NOT RUNNING"
+failed() {
+    echo "--- NOT RUNNING ($1)"
     for report in $(ls -t ~/Library/Logs/DiagnosticReports/DarkProwler* 2>/dev/null | head -1); do
         cp "$report" "$out/"
         python3 "$(dirname "$0")/crash-summary.py" "$report"
@@ -40,6 +38,20 @@ else
     xcrun simctl spawn "$device" log show --last 3m --style compact --predicate 'process == "DarkProwler" OR eventMessage CONTAINS "darkprowler"' 2>/dev/null \
         | grep -iE 'error|fault|crash|terminat|exception|exit|denied' | tail -40 | cut -c1-400
     exit 1
-fi
+}
+running() { xcrun simctl spawn "$device" launchctl list | grep -q "$id"; }
 
+running || failed "first launch"
+
+# Closed and opened again, which also brings back what it saved.
+for round in 2 3 4 5; do
+    xcrun simctl terminate "$device" "$id"
+    sleep 3
+    /usr/bin/time -p xcrun simctl launch "$device" "$id"
+    sleep 15
+    running || failed "launch $round"
+done
+
+echo "--- Still open after five launches"
+ls ~/Library/Logs/DiagnosticReports/DarkProwler* 2>/dev/null && failed "a crash report"
 grep -q "Presets" "$out/screen.txt" || { echo "The interface is not on the screen"; exit 1; }
