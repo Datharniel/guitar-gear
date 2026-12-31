@@ -36,30 +36,7 @@ jobs:
           cmake --build build-sim --config Release --target DarkProwler_Standalone -- -quiet CODE_SIGNING_ALLOWED=NO
 
       - name: Open it in an iPad simulator
-        shell: bash
-        run: |
-          app="$(find build-sim -name 'DarkProwler.app' -type d | head -1)"
-          echo "App: $app"; ls "$app" "$app/PlugIns" || true
-          /usr/libexec/PlistBuddy -c Print "$app/Info.plist"
-          runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS[^ ]*' | tail -1)"
-          # The iPad 9 (1080 x 810 points, the smallest screen), or the next one this iPadOS still runs on.
-          device=""
-          for name in "iPad (9th generation)" "iPad (8th generation)" "iPad (10th generation)" "iPad (A16)"; do
-            device="$(xcrun simctl create ipad "$name" "$runtime" 2>/dev/null)" && { echo "Simulator: $name on $runtime"; break; }
-          done
-          [ -n "$device" ] || { xcrun simctl list devicetypes; exit 1; }
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          xcrun simctl privacy "$device" grant microphone com.datharniel.darkprowler
-          mkdir -p shots
-          xcrun simctl launch --console-pty "$device" com.datharniel.darkprowler > shots/console.txt 2>&1 &
-          sleep 45
-          xcrun simctl io "$device" screenshot shots/rig.png
-          xcrun simctl spawn "$device" launchctl list | grep -i darkprowler | tee shots/running.txt
-          data="$(xcrun simctl get_app_container "$device" com.datharniel.darkprowler data)"
-          (cd "$data" && find Documents Library -maxdepth 3 | sort) | tee shots/files.txt
-          grep -q darkprowler shots/running.txt
+        run: scripts/ipad-simulator.sh build-sim/DarkProwler_artefacts/Release/Standalone/DarkProwler.app shots
 
       - name: Screenshots
         if: always()
