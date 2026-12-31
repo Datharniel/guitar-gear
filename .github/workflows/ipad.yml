@@ -42,11 +42,12 @@ jobs:
           echo "App: $app"; ls "$app" "$app/PlugIns" || true
           /usr/libexec/PlistBuddy -c Print "$app/Info.plist"
           runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS[^ ]*' | tail -1)"
-          # The iPad with the smallest screen: 1080 x 810 points, like the iPad 7, 8 and 9.
-          type="$(xcrun simctl list devicetypes | grep -oE 'com.apple.CoreSimulator.SimDeviceType.iPad-?-?(9th|8th|7th)-generation-?' | tail -1)"
-          [ -n "$type" ] || type="$(xcrun simctl list devicetypes | grep -oE 'com.apple.CoreSimulator.SimDeviceType.iPad[^)]*' | head -1)"
-          echo "Simulator: $type on $runtime"
-          device="$(xcrun simctl create ipad "$type" "$runtime")"
+          # The iPad 9 (1080 x 810 points, the smallest screen), or the next one this iPadOS still runs on.
+          device=""
+          for name in "iPad (9th generation)" "iPad (8th generation)" "iPad (10th generation)" "iPad (A16)"; do
+            device="$(xcrun simctl create ipad "$name" "$runtime" 2>/dev/null)" && { echo "Simulator: $name on $runtime"; break; }
+          done
+          [ -n "$device" ] || { xcrun simctl list devicetypes; exit 1; }
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$app"
