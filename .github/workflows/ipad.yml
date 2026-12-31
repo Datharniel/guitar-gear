@@ -69,6 +69,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build for the iPad (unsigned)
+        if: ${{ !cancelled() }}
         run: |
           cmake -S . -B build-ipad -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build-ipad --config Release --target DarkProwler_Standalone -- -quiet CODE_SIGNING_ALLOWED=NO

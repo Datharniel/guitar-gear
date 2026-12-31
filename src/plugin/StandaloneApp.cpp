@@ -195,4 +195,10 @@ juce::JUCEApplicationBase* juce_CreateApplication()
     return new dsg::StandaloneApp();
 }
 
+#if JUCE_IOS
+// JUCE's iOS main() also asks for an app delegate of our own: none, its default one is right.
+void* juce_GetIOSCustomDelegateClass();
+void* juce_GetIOSCustomDelegateClass() { return nullptr; }
+#endif
+
 #endif
