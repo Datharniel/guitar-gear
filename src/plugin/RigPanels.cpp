@@ -5,6 +5,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "plugin/Platform.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
@@ -863,7 +864,7 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
     pairBluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
                              && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
-    hint.setText("Right-click any knob, switch or scene to learn MIDI.", juce::dontSendNotification);
+    hint.setText(platform::menuGesture() + " any knob, switch or scene to learn MIDI.", juce::dontSendNotification);
     addAndMakeVisible(expressionPedal);
     addAndMakeVisible(copyToPresets);
     hint.setFont(uiFont(12.0f));
@@ -888,7 +889,7 @@ void MidiPanel::refresh()
     remove.setEnabled(! mappings.empty());
     copyToPresets.setEnabled(! processor.getRig().getPreset().midiMappings.empty());
     hint.setText(mappings.empty() ? juce::String()
-                                  : juce::String("Right-click a mapping to change it; select one and Remove to delete it."),
+                                  : platform::menuGesture() + " a mapping to change it; select one and Remove to delete it.",
                  juce::dontSendNotification);
     list.repaint();
     repaint();
@@ -913,7 +914,7 @@ void MidiPanel::paint(juce::Graphics& g)
     g.drawText("No footswitches learned yet", area.withTop(centre.y + 30.0f).withHeight(20.0f), juce::Justification::centred);
     g.setColour(t.dimText);
     g.setFont(ui::font(12.5f));
-    g.drawText("Right-click a scene, a knob, a switch or Tap, then press the footswitch.", area.withTop(centre.y + 50.0f).withHeight(18.0f),
+    g.drawText(platform::menuGesture() + " a scene, a knob, a switch or Tap, then press the footswitch.", area.withTop(centre.y + 50.0f).withHeight(18.0f),
                juce::Justification::centred);
 }
 
@@ -1046,11 +1047,11 @@ void SetupWizard::choose(int step)
     const bool isAmp = step < 2;
 
     chooser = std::make_unique<juce::FileChooser>(isAmp ? "Choose an amp capture (.nam)" : "Choose a cab impulse response",
-                                                  folder, isAmp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+                                                  folder, platform::pickerPattern(isAmp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac"));
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this, step, isAmp](const juce::FileChooser& fc)
                          {
-                             const auto file = fc.getResult();
+                             const auto file = platform::pickedFile(fc);
 
                              if (! file.existsAsFile())
                                  return;

@@ -452,12 +452,14 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
     }
 
     applyScale(initialScale);
+    addMouseListener(&longPress, true);
     startTimerHz(refreshHz);
 }
 
 PluginEditor::~PluginEditor()
 {
     stopTimer();
+    removeMouseListener(&longPress);
 
     if (std::abs(settings.scale - savedScale) > 0.001f)
         settings.save();
@@ -564,11 +566,15 @@ void PluginEditor::timerCallback()
 
 bool PluginEditor::isFullScreen() const
 {
+#if JUCE_IOS
+    return true; // the screen, or the AUv3's host, sets the size
+#else
     if (! juce::JUCEApplicationBase::isStandaloneApp())
         return false;
 
     auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent());
     return window != nullptr && window->isFullScreen();
+#endif
 }
 
 void PluginEditor::Constrainer::checkBounds(juce::Rectangle<int>& bounds, const juce::Rectangle<int>& previous, const juce::Rectangle<int>& limits,

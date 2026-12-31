@@ -9,10 +9,28 @@
 namespace dsg
 {
 
-/** ~/Library/Application Support/DarkProwler on macOS, %APPDATA%\\DarkProwler on Windows (a path without an apostrophe or a space). */
+/**
+    ~/Library/Application Support/DarkProwler on macOS, %APPDATA%\\DarkProwler on Windows (a path without an apostrophe or a space).
+    On the iPad the app's own Documents, which the Files app shows as "Dark Prowler", so presets and tones can be copied in and out.
+*/
 inline juce::File platformSupportFolder()
 {
+#if JUCE_IOS
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+#else
     return dark::supportFolder("DarkProwler");
+#endif
+}
+
+/** Where a login is kept: the TONE3000 library's folder, except on the iPad, where the Files app shows that one. */
+inline juce::File privateFolder(const juce::File& usualFolder)
+{
+#if JUCE_IOS
+    juce::ignoreUnused(usualFolder);
+    return dark::supportFolder("DarkProwler");
+#else
+    return usualFolder;
+#endif
 }
 
 /** Where the support folder was before the plugin was renamed (D's Guitar Gear, until 13 Nov 2026). */

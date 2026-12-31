@@ -3,6 +3,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
+#include "plugin/Platform.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
@@ -165,12 +166,14 @@ void PedalShelf::showCaptureMenu(PedalComponent& pedal)
         if (r == 1)
         {
             safe->chooser = std::make_unique<juce::FileChooser>(space ? "Load a room impulse response" : "Load a NAM capture of a pedal", juce::File(),
-                                                                space ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam");
+                                                                platform::pickerPattern(space ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam"));
             safe->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                        [safe, kind, copy](const juce::FileChooser& picked)
             {
-                if (safe != nullptr && picked.getResult().existsAsFile())
-                    safe->processor.getRig().loadSlotFile(kind, copy, picked.getResult());
+                const auto file = platform::pickedFile(picked);
+
+                if (safe != nullptr && file.existsAsFile())
+                    safe->processor.getRig().loadSlotFile(kind, copy, file);
             });
         }
         else if ((r == 2 || r == 3) && safe->onTone3000)

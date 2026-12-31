@@ -10,6 +10,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/ProvisionalStyle.h"
 #include "plugin/Rig.h"
+#include "plugin/Platform.h"
 
 namespace dsg
 {
@@ -311,12 +312,12 @@ void SlotList::choose(int slot)
     chooser = std::make_unique<juce::FileChooser>(
         kind == SlotKind::amp ? "Load an amp capture (.nam) into slot " + params::slotNames[slot]
                               : "Load a cab impulse response into slot " + params::slotNames[slot],
-        folder, kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+        folder, platform::pickerPattern(kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac"));
 
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this, slot, &folder](const juce::FileChooser& fc)
                          {
-                             const auto file = fc.getResult();
+                             const auto file = platform::pickedFile(fc);
 
                              if (! file.existsAsFile())
                                  return;

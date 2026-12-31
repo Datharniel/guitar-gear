@@ -1,7 +1,12 @@
 cmake_minimum_required(VERSION 3.24)   # 3.24 for $<LINK_LIBRARY:WHOLE_ARCHIVE,...> (NAM, milestone 2)
 
 # Must be set before project(): JUCE passes it on to its build helper (juceaide).
-set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+# iPad builds (cmake -G Xcode -DCMAKE_SYSTEM_NAME=iOS, see docs/IPAD.md) count iPadOS versions instead.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum iPadOS version")
+else()
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+endif()
 
 # Windows: the Visual C++ runtime linked in, so the plugin needs no redistributable installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -37,6 +42,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# APPLE is true on both: macOS has the plugin folders, the installer, the tools and the tests; the iPad only the app.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(DSG_IPAD TRUE)
+    set(DSG_MACOS FALSE)
+else()
+    set(DSG_IPAD FALSE)
+    set(DSG_MACOS ${APPLE})
+endif()
+
+if(DSG_IPAD)
+    set(DSG_BUILD_TESTS OFF)   # they run on Linux, macOS and Windows
 endif()
 
 option(DSG_BUILD_TESTS "Build the unit tests" ON)
@@ -192,6 +210,7 @@ target_sources(dsg_shared INTERFACE
     src/plugin/FoldBar.cpp
     src/plugin/FretMapPage.cpp
     src/plugin/Pages.cpp
+    src/plugin/Platform.cpp
     src/plugin/ParameterKnob.cpp
     src/plugin/PedalComponent.cpp
     src/plugin/RigPage.cpp
@@ -203,6 +222,7 @@ target_sources(dsg_shared INTERFACE
     src/ui/DesignSheet.cpp
     src/ui/FretMapArt.cpp
     src/ui/Fonts.cpp
+    src/ui/LongPress.cpp
     src/ui/LookAndFeel.cpp
     src/ui/MusicText.cpp
     src/ui/Painters.cpp
@@ -250,7 +270,11 @@ target_compile_definitions(dsg_shared INTERFACE
 # The plugin: VST3, AU and Standalone from the same code
 # ------------------------------------------------------------------------------
 # AU only exists on macOS; Windows builds make the VST3 and the Standalone app.
-if(APPLE)
+# On the iPad: the app, and the AUv3 it carries for hosts such as AUM and GarageBand.
+if(DSG_IPAD)
+    set(DSG_FORMATS AUv3 Standalone)
+    set(DSG_COPY_AFTER_BUILD FALSE)
+elseif(APPLE)
     set(DSG_FORMATS VST3 AU Standalone)
     set(DSG_COPY_AFTER_BUILD TRUE)   # VST3 and AU go to ~/Library/Audio/Plug-Ins
 else()
@@ -258,7 +282,25 @@ else()
     set(DSG_COPY_AFTER_BUILD FALSE)  # Windows: C:\Program Files\Common Files\VST3 needs admin rights
 endif()
 
+# iPad only: landscape (the interface is 1280 x 820), the whole screen, sound that goes on in the background (also
+# while TONE3000 signs in from Safari), and the support folder shown in the Files app.
+set(DSG_PLIST_EXTRA "")
+set(DSG_IPAD_OPTIONS "")
+
+if(DSG_IPAD)
+    set(DSG_PLIST_EXTRA "<key>UIRequiresFullScreen</key><true/>")
+    set(DSG_IPAD_OPTIONS
+        TARGETED_DEVICE_FAMILY     "2"
+        IPAD_SCREEN_ORIENTATIONS   UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        STATUS_BAR_HIDDEN          TRUE
+        BACKGROUND_AUDIO_ENABLED   TRUE
+        BACKGROUND_BLE_ENABLED     TRUE
+        FILE_SHARING_ENABLED       TRUE
+        DOCUMENT_BROWSER_ENABLED   TRUE)
+endif()
+
 juce_add_plugin(DarkProwler
+    ${DSG_IPAD_OPTIONS}
     PRODUCT_NAME                  "${DSG_PRODUCT_NAME}"
     PLUGIN_NAME                   "${DSG_PLUGIN_NAME}"
     COMPANY_NAME                  "${DSG_COMPANY_NAME}"
@@ -283,7 +325,7 @@ juce_add_plugin(DarkProwler
     COPY_PLUGIN_AFTER_BUILD       ${DSG_COPY_AFTER_BUILD}
     # Bundle file names come from PRODUCT_NAME (no apostrophe); this makes macOS show
     # the visible name, with the apostrophe, in the menu bar and Finder.
-    PLIST_TO_MERGE "<plist><dict><key>CFBundleName</key><string>${DSG_PLUGIN_NAME}</string><key>CFBundleDisplayName</key><string>${DSG_PLUGIN_NAME}</string></dict></plist>")
+    PLIST_TO_MERGE "<plist><dict><key>CFBundleName</key><string>${DSG_PLUGIN_NAME}</string><key>CFBundleDisplayName</key><string>${DSG_PLUGIN_NAME}</string>${DSG_PLIST_EXTRA}</dict></plist>")
 
 target_compile_definitions(DarkProwler PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0                # required: the default (1) stops the VST3 build
@@ -298,13 +340,18 @@ target_link_libraries(DarkProwler
 
 # The standalone app only exists in the Standalone target.
 target_sources(DarkProwler_Standalone PRIVATE src/plugin/StandaloneApp.cpp)
+
+if(DSG_IPAD)
+    target_sources(DarkProwler_Standalone PRIVATE src/plugin/IpadAudioRoute.mm)
+endif()
+
 target_include_directories(DarkProwler_Standalone PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_BINARY_DIR}/generated")
 
 # JUCE re-signs the VST3 and AU bundles, but never the Standalone app.
-# Seal it with an ad hoc signature so macOS sees a valid bundle.
-if(APPLE)
+# Seal it with an ad hoc signature so macOS sees a valid bundle. (On the iPad, Xcode signs.)
+if(DSG_MACOS)
     add_custom_command(TARGET DarkProwler_Standalone POST_BUILD
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DarkProwler_Standalone>"
         VERBATIM)
@@ -315,7 +362,7 @@ option(DSG_INSTALL_STANDALONE "Copy the standalone app to ~/Applications after b
 
 # The plugin was called DsGuitarGear until 13 Nov 2026. Its old bundles carry the same IDs, so a host would
 # list the plugin twice: delete them wherever this build installs.
-if(APPLE AND DSG_COPY_AFTER_BUILD)
+if(DSG_MACOS AND DSG_COPY_AFTER_BUILD)
     add_custom_command(TARGET DarkProwler_VST3 POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "$ENV{HOME}/Library/Audio/Plug-Ins/VST3/DsGuitarGear.vst3"
         VERBATIM)
@@ -324,7 +371,7 @@ if(APPLE AND DSG_COPY_AFTER_BUILD)
         VERBATIM)
 endif()
 
-if(DSG_INSTALL_STANDALONE AND APPLE)
+if(DSG_INSTALL_STANDALONE AND DSG_MACOS)
     set(dsg_standalone_install_dir "$ENV{HOME}/Applications")
     add_custom_command(TARGET DarkProwler_Standalone POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${dsg_standalone_install_dir}"
@@ -338,6 +385,10 @@ endif()
 # ------------------------------------------------------------------------------
 # Tools
 # ------------------------------------------------------------------------------
+if(DSG_IPAD)
+    return()   # the tools and the tests are command-line programs: not for the iPad
+endif()
+
 add_executable(dsg_snapshot tools/snapshot/SnapshotMain.cpp)
 target_link_libraries(dsg_snapshot PRIVATE
     dsg_shared
@@ -388,6 +439,7 @@ if(DSG_BUILD_TESTS)
         tests/EngineTests.cpp
         tests/FretMapTests.cpp
         tests/GearLookTests.cpp
+        tests/LongPressTests.cpp
         tests/MidiMonitorTests.cpp
         tests/NamModelTests.cpp
         tests/ParameterOrderTests.cpp

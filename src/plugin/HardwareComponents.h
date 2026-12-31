@@ -106,6 +106,10 @@ private:
     bool dropHover = false;
     int dragging = -1;
     float dragStartValue = 0.0f;
+
+    // The switch this press flipped, and its value before: a touch held for the MIDI menu puts it back.
+    juce::RangedAudioParameter* flipped = nullptr;
+    float valueBeforeFlip = 0.0f;
     juce::String bubble;
     juce::Point<float> bubbleAt;
 };

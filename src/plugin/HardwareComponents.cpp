@@ -5,8 +5,10 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
+#include "plugin/Platform.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
+#include "ui/LongPress.h"
 #include "ui/Painters.h"
 #include "ui/PedalArt.h"
 #include "ui/Theme.h"
@@ -78,12 +80,12 @@ void HardwarePanel::chooseFile()
 
     chooser = std::make_unique<juce::FileChooser>(kind == SlotKind::amp ? "Load an amp capture (.nam) into slot " + params::slotNames[slot]
                                                                         : "Load a cab impulse response into slot " + params::slotNames[slot],
-                                                  lastFolder[which], kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac");
+                                                  lastFolder[which], platform::pickerPattern(kind == SlotKind::amp ? "*.nam" : "*.wav;*.aif;*.aiff;*.flac"));
 
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [safe = juce::Component::SafePointer<HardwarePanel>(this), kind, slot, which](const juce::FileChooser& picked)
                          {
-                             const auto file = picked.getResult();
+                             const auto file = platform::pickedFile(picked);
 
                              if (safe == nullptr || ! file.existsAsFile())
                                  return;
@@ -216,6 +218,16 @@ void HardwarePanel::mouseDown(const juce::MouseEvent& e)
     if (parameter == nullptr)
         return;
 
+    if (ui::LongPress::isPressing() && flipped != nullptr && flipped == parameter)
+    {
+        flipped->beginChangeGesture();
+        flipped->setValueNotifyingHost(valueBeforeFlip);
+        flipped->endChangeGesture();
+        refresh();
+    }
+
+    flipped = nullptr;
+
     if (e.mods.isPopupMenu())
     {
         showMidiLearnMenu(processor, { MidiTarget::Kind::parameter, 0, parameter->getParameterID() }, this);
@@ -237,6 +249,8 @@ void HardwarePanel::mouseDown(const juce::MouseEvent& e)
             next = (float) ((current + 1) % steps) / (float) (steps - 1);
         }
 
+        flipped = parameter;
+        valueBeforeFlip = parameter->getValue();
         parameter->beginChangeGesture();
         parameter->setValueNotifyingHost(next);
         parameter->endChangeGesture();
@@ -320,7 +334,7 @@ juce::String HardwarePanel::getTooltip()
                + (amp ? "Click: load a capture, find one on TONE3000, clear, or choose how the amp looks. Or drop a .nam on the amp."
                       : "Click: load an impulse response, find one on TONE3000, clear, or choose how the cab looks. Or drop a .wav on the cab.");
 
-    return gearArea().contains(at) ? juce::String(amp ? "Right-click the amp: its capture and how it looks (head or combo)" : "Right-click the cab: its impulse response and how it looks")
+    return gearArea().contains(at) ? platform::menuGesture() + (amp ? " the amp: its capture and how it looks (head or combo)" : " the cab: its impulse response and how it looks")
                                    : juce::String();
 }
 

@@ -127,6 +127,10 @@ private:
     juce::String bubble; // value shown while dragging
     juce::Point<float> bubbleAt;
     bool looperFootswitchDown = false;
+
+    // The switch this press flipped, and its value before: a touch held for the MIDI menu puts it back.
+    juce::RangedAudioParameter* flipped = nullptr;
+    float valueBeforeFlip = 0.0f;
 };
 
 } // namespace dsg

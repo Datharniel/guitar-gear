@@ -3,6 +3,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
+#include "ui/LongPress.h"
 #include "ui/Fonts.h"
 #include "ui/Painters.h"
 #include "ui/Theme.h"
@@ -343,6 +344,10 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
     if (isLooper() && (hit.part == Part::stomp || hit.part == Part::button))
     {
         looperButton(hit, e.mods.isPopupMenu());
+
+        if (looperFootswitchDown)
+            ui::LongPress::ignoreThisPress(); // holding it is undo or clear, not a menu
+
         refresh();
         return;
     }
@@ -354,6 +359,16 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
 
         return;
     }
+
+    if (ui::LongPress::isPressing() && flipped != nullptr && flipped == parameter)
+    {
+        flipped->beginChangeGesture();
+        flipped->setValueNotifyingHost(valueBeforeFlip);
+        flipped->endChangeGesture();
+        refresh();
+    }
+
+    flipped = nullptr;
 
     if (e.mods.isPopupMenu())
     {
@@ -381,6 +396,8 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
         const int current = juce::roundToInt(parameter->getValue() * (float) (steps - 1));
         const int step = hit.part == Part::displayStep && hit.index % 2 == 0 ? steps - 1 : 1;
         const float next = (float) ((current + step) % steps) / (float) (steps - 1);
+        flipped = parameter;
+        valueBeforeFlip = parameter->getValue();
         parameter->beginChangeGesture();
         parameter->setValueNotifyingHost(next);
         parameter->endChangeGesture();

@@ -5,6 +5,7 @@
 #include "plugin/Parameters.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/RigPanels.h"
+#include "plugin/Platform.h"
 #include "ui/LookAndFeel.h"
 #include "ui/AmpArt.h"
 #include "ui/Fonts.h"
@@ -936,6 +937,8 @@ void DrumsPage::showKitMenu()
     const char* showFolder = "Show the drum kits folder in Finder";
 #elif JUCE_WINDOWS
     const char* showFolder = "Show the drum kits folder in Explorer";
+#elif JUCE_IOS
+    const char* showFolder = "Show the drum kits folder in Files";
 #else
     const char* showFolder = "Show the drum kits folder";
 #endif
@@ -943,7 +946,11 @@ void DrumsPage::showKitMenu()
     {
         const auto folder = drumKitsFolder();
         folder.createDirectory();
+#if JUCE_IOS
+        platform::showFolder(folder);
+#else
         folder.startAsProcess();
+#endif
     });
     // Recorded kits to download from their official page (too large for the installers).
     auto& downloader = processor.getDrumKitDownloader();

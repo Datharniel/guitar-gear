@@ -5,6 +5,7 @@
 #include "plugin/PluginProcessor.h"
 #include "plugin/Rig.h"
 #include "plugin/RigPanels.h"
+#include "plugin/Platform.h"
 #include "ui/Fonts.h"
 #include "ui/InterfaceSettings.h"
 #include "ui/LookAndFeel.h"
@@ -93,7 +94,7 @@ PresetsPage::PresetsPage(PluginProcessor& processorToUse)
             refresh();
         });
     };
-    folder.onClick = [this] { processor.getRig().getLibrary().getFolder().revealToUser(); };
+    folder.onClick = [this] { platform::showFolder(processor.getRig().getLibrary().getFolder()); };
     clearMonitor.onClick = [this] { monitor.clear(); };
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &load, &saveAs, &folder, &midi, &monitor, &clearMonitor })
@@ -319,6 +320,17 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
 
     addChildComponent(bluetooth);
 
+#if JUCE_IOS
+    size.setVisible(false); // the screen decides
+#endif
+    audioSettings.onClick = [this]
+    {
+        if (auto panel = platform::audioSettingsFactory()())
+            juce::CallOutBox::launchAsynchronously(std::move(panel), audioSettings.getScreenBounds(), nullptr);
+    };
+    addChildComponent(audioSettings);
+    audioSettings.setVisible(platform::audioSettingsFactory() != nullptr);
+
     // About: HyperlinkButton opens its URL in the system browser.
     for (auto* link : { &projectLink, &licenceLink, &thirdPartyLink, &tone3000Link })
     {
@@ -390,7 +402,9 @@ void SettingsPage::paint(juce::Graphics& g)
     auto appearance = left.removeFromTop(150);
     drawCard(g, appearance, "Appearance");
     sectionLabel(g, appearance.reduced(18, 0).withTrimmedTop(48).withHeight(20), "Theme");
-    sectionLabel(g, appearance.reduced(18, 0).withTrimmedTop(48).withHeight(20).withTrimmedLeft(260), "Window size");
+
+    if (size.isVisible() || audioSettings.isVisible())
+        sectionLabel(g, appearance.reduced(18, 0).withTrimmedTop(48).withHeight(20).withTrimmedLeft(260), size.isVisible() ? "Window size" : "Audio");
 
     left.removeFromTop(16);
     auto input = left.removeFromTop(220);
@@ -451,6 +465,7 @@ void SettingsPage::resized()
     themeRow.removeFromLeft(8);
     light.setBounds(themeRow.removeFromLeft(110));
     size.setBounds(themeRow.withTrimmedLeft(24).removeFromLeft(140));
+    audioSettings.setBounds(themeRow.withTrimmedLeft(24).removeFromLeft(170));
 
     left.removeFromTop(16);
     auto input = left.removeFromTop(220).reduced(18, 0).withTrimmedTop(74);

@@ -41,6 +41,8 @@ private:
     static constexpr const char* folderLabel = "Show in Finder";
 #elif JUCE_WINDOWS
     static constexpr const char* folderLabel = "Show in Explorer";
+#elif JUCE_IOS
+    static constexpr const char* folderLabel = "Show in Files";
 #else
     static constexpr const char* folderLabel = "Show folder";
 #endif
@@ -68,6 +70,7 @@ private:
     PluginProcessor& processor;
     juce::TextButton dark { "Dark" }, light { "Light" };
     juce::ComboBox size, inputChannel;
+    juce::TextButton audioSettings { "Audio settings..." }; // the iPad app, instead of the window's size
     juce::AudioProcessorValueTreeState::ComboBoxAttachment inputChannelAttachment;
     juce::ToggleButton calibrate { "Input calibration" }, tunerMute { "Mute while tuning" }, followHost { "Follow host tempo" };
     juce::AudioProcessorValueTreeState::ButtonAttachment calibrateAttachment, tunerMuteAttachment, followHostAttachment;

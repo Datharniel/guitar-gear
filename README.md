@@ -457,6 +457,10 @@ cmake --build build --target DarkProwler_VST3 DarkProwler_Standalone
 scripts/make-linux-package.sh
 ```
 
+### iPad
+
+A test version: the app, with an AUv3 inside. It needs a Mac with Xcode; the steps are in [docs/IPAD.md](docs/IPAD.md).
+
 ### Documentation for developers
 
 - The code layout, conventions and the real-time rules are described in the source files themselves; start with `src/plugin/PluginProcessor.h` and `CMakeLists.txt`.

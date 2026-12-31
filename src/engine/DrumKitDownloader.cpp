@@ -258,6 +258,39 @@ bool DrumKitDownloader::unpack(const juce::File& zip, const juce::File& into)
         return false;
     }
 
+#if JUCE_IOS
+    // An iPad app cannot start other programs, so JUCE's ZipFile it is: zips under 4 GB only (no Zip64).
+    if (zip.getSize() >= (juce::int64) 0xffffffff)
+    {
+        fail("This kit is too large to unpack on an iPad (over 4 GB).");
+        return false;
+    }
+
+    juce::ZipFile archive(zip);
+
+    if (archive.getNumEntries() == 0)
+    {
+        fail("Unpacking the kit failed (the download is not a readable zip).");
+        return false;
+    }
+
+    for (int i = 0; i < archive.getNumEntries(); ++i)
+    {
+        if (threadShouldExit())
+        {
+            fail({});
+            return false;
+        }
+
+        if (const auto result = archive.uncompressEntry(i, into, true); result.failed())
+        {
+            fail("Unpacking the kit failed (" + result.getErrorMessage() + ").");
+            return false;
+        }
+    }
+
+    return true;
+#else
     // The system's own unzip: JUCE's ZipFile cannot read zips over 4 GB (no Zip64).
    #if JUCE_WINDOWS
     const juce::StringArray command { juce::File::getSpecialLocation(juce::File::windowsSystemDirectory).getChildFile("tar.exe").getFullPathName(),
@@ -296,6 +329,7 @@ bool DrumKitDownloader::unpack(const juce::File& zip, const juce::File& into)
     }
 
     return true;
+#endif
 }
 
 } // namespace dsg

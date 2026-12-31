@@ -2,6 +2,7 @@
 
 #include "plugin/ChainStrip.h"
 #include "ui/InterfaceSettings.h"
+#include "ui/LongPress.h"
 #include "ui/LookAndFeel.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -22,7 +23,7 @@ class PluginProcessor;
 
     Drawn at 1280 x 820 and scaled as a whole from 75% to 200%; the theme and
     the size are remembered in Interface.json. Full screen (the standalone
-    window's own title-bar button, macOS): the drawing is scaled to fit and centred.
+    window's own title-bar button, macOS), and always on the iPad: the drawing is scaled to fit and centred.
 */
 class PluginEditor final : public juce::AudioProcessorEditor,
                            private juce::Timer
@@ -91,6 +92,7 @@ private:
     bool wasFullScreen = false;
     Constrainer constrainer { *this };
     juce::TooltipWindow tooltips { this, 700 };
+    ui::LongPress longPress; // touch and hold = right-click
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };

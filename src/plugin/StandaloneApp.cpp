@@ -10,6 +10,8 @@
 //   (for example a Bluetooth foot controller).
 // - The first launch proposes 48 kHz and 128 samples. Saved settings win afterwards.
 // - The title bar has a maximise button, which switches full screen.
+// - iPad: the input is muted only while the built-in microphone and speaker would howl together, the
+//   system's voice processing is off, the screen stays on, and everything is saved when the app goes to the background.
 // - Settings live in ~/Library/Application Support/DarkProwler/, a path without
 //   an apostrophe, next to the user library.
 
@@ -28,10 +30,18 @@
 #include "DsgIdentity.h"
 #include "engine/SupportFolder.h"
 
+#if JUCE_IOS
+ #include "plugin/IpadAudioRoute.h"
+ #include "plugin/Platform.h"
+#endif
+
 namespace dsg
 {
 
 class StandaloneApp final : public juce::JUCEApplication
+#if JUCE_IOS
+    , private juce::Timer
+#endif
 {
 public:
     StandaloneApp()
@@ -73,6 +83,21 @@ public:
             juce::Array<juce::StandalonePluginHolder::PluginInOuts>(),
             true);                                              // open every MIDI input automatically
 
+#if JUCE_IOS
+        juce::Desktop::setScreenSaverEnabled(false); // hands are on the guitar, not on the screen
+        platform::audioSettingsFactory() = [this]() -> std::unique_ptr<juce::Component>
+        {
+            if (mainWindow == nullptr)
+                return {};
+
+            // Everything else (which interface, how many channels) follows what is plugged in.
+            auto selector = std::make_unique<juce::AudioDeviceSelectorComponent>(mainWindow->getDeviceManager(), 0, 2, 0, 2, true, false, true, false);
+            selector->setSize(480, 420);
+            return selector;
+        };
+        startTimer(500); // the audio device opens once the microphone is allowed; interfaces come and go
+#endif
+
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty())
         {
             pluginHolder = std::move(holder); // no screen: keep the audio running without a window
@@ -86,8 +111,26 @@ public:
         mainWindow->setVisible(true);
     }
 
+#if JUCE_IOS
+    /** To the background: the system may end the app there without another word. */
+    void suspended() override
+    {
+        if (mainWindow != nullptr)
+        {
+            mainWindow->pluginHolder->saveAudioDeviceState();
+            mainWindow->pluginHolder->savePluginState();
+        }
+
+        appProperties.saveIfNeeded();
+    }
+#endif
+
     void shutdown() override
     {
+#if JUCE_IOS
+        stopTimer();
+        platform::audioSettingsFactory() = nullptr;
+#endif
         pluginHolder = nullptr;
         mainWindow = nullptr;
         appProperties.saveIfNeeded();
@@ -116,6 +159,27 @@ public:
     }
 
 private:
+#if JUCE_IOS
+    void timerCallback() override
+    {
+        if (mainWindow == nullptr)
+            return;
+
+        auto* device = mainWindow->getDeviceManager().getCurrentAudioDevice();
+        const auto route = ipadAudioRouteId();
+
+        if (device == nullptr || route == lastRoute)
+            return;
+
+        // Something was plugged in or out (or the app just started). "Unmute Input" on JUCE's bar still works until the next change.
+        lastRoute = route;
+        device->setAudioPreprocessingEnabled(false); // no automatic gain or voice processing on a guitar
+        mainWindow->pluginHolder->getMuteInputValue().setValue(ipadWouldFeedBack());
+    }
+
+    unsigned long lastRoute = 0;
+#endif
+
     juce::ApplicationProperties appProperties;
     std::unique_ptr<juce::StandaloneFilterWindow> mainWindow;
     std::unique_ptr<juce::StandalonePluginHolder> pluginHolder;
