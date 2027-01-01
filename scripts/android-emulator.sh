@@ -33,11 +33,25 @@ adb shell dumpsys window displays | grep -oE 'mCurrentFocus=.*' | head -1
 short="${size%x*}"; long="${size#*x}"
 at() { echo "$(python3 -c "print(round($1 * $long), round($2 * $short))")"; }
 
-adb shell input tap $(at 0.52 0.19); sleep 4; shot 2-settings         # the Settings key
-adb shell input tap $(at 0.10 0.19); sleep 4                            # back to the rig
-p="$(at 0.24 0.27)"; adb shell input swipe $p $p 1000; sleep 3; shot 3-held   # a scene, held: its menu
+tap() { adb shell input tap $(at "$1" "$2"); sleep "${3:-3}"; }
+hold() { local p; p="$(at "$1" "$2")"; adb shell input swipe $p $p 1000; sleep 3; }
+
+# With the "input is muted" bar at the top, as the emulator has only a microphone and a speaker.
+page=0.256
+hold 0.24 0.34; shot 2-scene-held       # a scene, held: its menu
+tap 0.97 0.90                           # anywhere else closes it
+tap 0.24 0.34; shot 3-clean             # the same scene, tapped
+tap 0.155 0.46; shot 4-pedals           # a pedal in the chain: the board
+tap 0.285 $page; shot 5-fretmap
+adb shell input swipe $(at 0.5 0.95) $(at 0.5 0.45) 400; sleep 2; shot 6-fretmap-scrolled
+tap 0.205 $page; shot 7-drums
+tap 0.45 $page; shot 8-tone3000
+tap 0.525 $page; shot 9-settings
+tap 0.25 0.45; shot 10-settings-tapped  # Audio settings
+tap 0.97 0.90
+tap 0.365 $page; shot 11-presets
 running || failed "touching it"
-adb shell input tap $(at 0.95 0.95); sleep 2
+tap 0.12 $page
 
 for round in 2 3 4 5; do
     adb shell input keyevent KEYCODE_HOME; sleep 2
@@ -48,7 +62,7 @@ for round in 2 3 4 5; do
     running || failed "launch $round"
 done
 
-shot 4-last
+shot 12-last
 adb shell run-as "$package" true 2>/dev/null
 adb logcat -d -b crash > "$out/crash.txt"
 grep -q "$package" "$out/crash.txt" && failed "a crash in the log"
