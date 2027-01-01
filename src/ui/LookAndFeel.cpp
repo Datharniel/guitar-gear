@@ -274,9 +274,33 @@ void LookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int
     drawMusicText(g, text, r, juce::Justification::centredLeft);
 }
 
+#if JUCE_IOS || JUCE_ANDROID
+void LookAndFeel::getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardHeight, int& width, int& height)
+{
+    LookAndFeel_V4::getIdealPopupMenuItemSize(text, isSeparator, standardHeight, width, height);
+
+    // The interface is drawn smaller on a phone than on an iPad, so it needs more of its own units there.
+   #if JUCE_ANDROID
+    constexpr int lowest = 42;
+   #else
+    constexpr int lowest = 36;
+   #endif
+
+    if (! isSeparator && height < lowest)
+    {
+        width += (lowest - height) * 2;
+        height = lowest;
+    }
+}
+#endif
+
 juce::Font LookAndFeel::getPopupMenuFont()
 {
+#if JUCE_ANDROID
+    return font(18.0f);
+#else
     return font(15.0f);
+#endif
 }
 
 void LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float position, float, float, juce::Slider&)

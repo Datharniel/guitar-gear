@@ -48,9 +48,13 @@ adb shell input swipe $(at 0.5 0.95) $(at 0.5 0.45) 400; sleep 2; shot 6-fretmap
 tap 0.205 $page; shot 7-drums
 tap 0.45 $page; shot 8-tone3000
 tap 0.525 $page; shot 9-settings
-tap 0.25 0.45; shot 10-settings-tapped  # Audio settings
+tap 0.345 0.45; shot 10-audio-settings
 tap 0.97 0.90
 tap 0.365 $page; shot 11-presets
+adb shell input swipe $(at 0.75 0.9) $(at 0.75 0.3) 400; sleep 2; shot 12-presets-scrolled
+tap 0.265 0.90 6; shot 13-file-picker   # Add a file...
+adb shell dumpsys window displays | grep -oE 'mCurrentFocus=.*' | head -1
+adb shell input keyevent KEYCODE_BACK; sleep 4
 running || failed "touching it"
 tap 0.12 $page
 
@@ -75,7 +79,7 @@ for round in 2 3 4 5; do
     running || failed "launch $round"
 done
 
-shot 12-last
+shot 14-last
 adb shell run-as "$package" true 2>/dev/null
 adb logcat -d -b crash > "$out/crash.txt"
 grep -q "$package" "$out/crash.txt" && failed "a crash in the log"

@@ -37,6 +37,9 @@ public:
                            bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText, const juce::Drawable* icon,
                            const juce::Colour* textColour) override;
     juce::Font getPopupMenuFont() override;
+#if JUCE_IOS || JUCE_ANDROID
+    void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardHeight, int& width, int& height) override; // room for a finger
+#endif
 
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float position, float startAngle, float endAngle,
                           juce::Slider& slider) override;
