@@ -78,15 +78,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1)"
-          image="system-images;android-35;google_apis;x86_64"
+          image="system-images;android-34;google_apis;x86_64"
           yes | "$tools/sdkmanager" --licenses > /dev/null || true
           "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           for model in pixel_8a pixel_8 pixel_7; do
             echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d "$model" --force && { echo "Phone: $model"; break; }
           done
+          emulator -accel-check || true
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          booted() { [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+          for i in $(seq 1 120); do booted && break; sleep 5; done
+          booted || { adb devices; df -h /; tail -60 emulator.log; exit 1; }
+          echo "Started after about $((i * 5)) s"
           sleep 15
           adb shell input keyevent 82
           scripts/android-emulator.sh DarkProwler.apk shots com.datharniel.darkprowler.test
