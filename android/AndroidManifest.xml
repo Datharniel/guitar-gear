@@ -29,14 +29,15 @@
         android:extractNativeLibs="true"
         android:hardwareAccelerated="false">
 
-        <!-- Android's plain activity: JUCE follows it from the application class. (Its own JuceActivity is for notifications.) -->
+        <!-- Android's plain activity: JUCE follows it from the application class. (Its own JuceActivity is for notifications.)
+             Every change of configuration is listed: for any other, Android makes a new activity, and JUCE then ends the app. -->
         <activity
             android:name="android.app.Activity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="userLandscape"
             android:hardwareAccelerated="true"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout|uiMode|density">
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode|colorMode|fontScale|fontWeightAdjustment|grammaticalGender|assetsPaths">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

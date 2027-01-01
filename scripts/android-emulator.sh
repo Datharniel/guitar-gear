@@ -10,6 +10,7 @@ shot() { adb exec-out screencap -p > "$out/$1.png"; }
 failed() {
     echo "--- FAILED: $1"
     shot failed
+    adb logcat -d -b events | grep -E "wm_(relaunch|destroy|finish)" | tail -8
     adb logcat -d -b crash | tail -80
     adb logcat -d | grep -iE "juce|prowler|oboe|AndroidRuntime" | tail -60
     exit 1
@@ -52,6 +53,18 @@ tap 0.97 0.90
 tap 0.365 $page; shot 11-presets
 running || failed "touching it"
 tap 0.12 $page
+
+# What a phone changes by itself while the app is open: none of it may close the app.
+change() { echo "Changing: $*"; adb shell "$@" > /dev/null; sleep 4; running || failed "$*"; }
+change cmd uimode night yes
+change cmd uimode night no
+change settings put system font_scale 1.15
+change settings put system font_scale 1.0
+change settings put secure theme_customization_overlay_packages "'{\"android.theme.customization.system_palette\":\"B40000\",\"android.theme.customization.accent_color\":\"B40000\",\"android.theme.customization.color_source\":\"preset\"}'"
+change wm density 480
+change wm density reset
+sleep 6
+adb logcat -d -b events | grep -E "wm_relaunch" | grep "$package" && failed "its activity was made again"
 
 for round in 2 3 4 5; do
     adb shell input keyevent KEYCODE_HOME; sleep 2
