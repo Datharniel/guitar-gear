@@ -6,7 +6,11 @@
 #include <memory>
 
 /** A phone or a tablet: one window the size of the screen, fingers instead of a mouse. */
-#define DSG_TOUCH_DEVICE (JUCE_IOS || JUCE_ANDROID)
+#if JUCE_IOS || JUCE_ANDROID
+ #define DSG_TOUCH_DEVICE 1
+#else
+ #define DSG_TOUCH_DEVICE 0
+#endif
 
 namespace dsg::platform
 {
