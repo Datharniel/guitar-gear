@@ -15,7 +15,7 @@ failed() {
     exit 1
 }
 running() { [ -n "$(adb shell pidof "$package" | tr -d '\r')" ]; }
-open() { adb shell am start -W -n "$package/com.rmsl.juce.JuceActivity" | grep -E 'Status|TotalTime'; }
+open() { adb shell am start -W -n "$package/android.app.Activity" | grep -E 'Status|TotalTime'; }
 
 adb install -g "$apk" || exit 1
 adb logcat -c

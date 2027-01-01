@@ -29,8 +29,9 @@
         android:extractNativeLibs="true"
         android:hardwareAccelerated="false">
 
+        <!-- Android's plain activity: JUCE follows it from the application class. (Its own JuceActivity is for notifications.) -->
         <activity
-            android:name="com.rmsl.juce.JuceActivity"
+            android:name="android.app.Activity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="userLandscape"

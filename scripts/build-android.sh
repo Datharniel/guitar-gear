@@ -39,11 +39,10 @@ for abi in "$@"; do
         -o "$out/apk/lib/$abi/libjuce_jni.so" "$(find "$out/$abi" -name libjuce_jni.so | head -1)"
 done
 
-# JUCE's Java side: the application, the activity and what loads the library.
+# JUCE's Java side: the application, which loads the library.
 java_sources=(
     external/JUCE/modules/juce_core/native/javacore/init
-    external/JUCE/modules/juce_core/native/javacore/app
-    external/JUCE/modules/juce_gui_basics/native/javaopt/app/com/rmsl/juce/JuceActivity.java)
+    external/JUCE/modules/juce_core/native/javacore/app)
 rm -rf "$out/classes"
 mkdir -p "$out/classes"
 javac -nowarn -Xlint:none -encoding UTF-8 --release 8 -classpath "$platform" -d "$out/classes" $(find "${java_sources[@]}" -name '*.java')
