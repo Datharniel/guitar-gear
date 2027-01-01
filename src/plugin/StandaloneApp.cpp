@@ -12,6 +12,8 @@
 // - The title bar has a maximise button, which switches full screen.
 // - iPad: the input is muted only while the built-in microphone and speaker would howl together, the
 //   system's voice processing is off, the screen stays on, and everything is saved when the app goes to the background.
+// - Android: it moves to an audio interface when one is plugged in (AndroidAudio), is muted for the same reason as
+//   the iPad, and lets the audio go while it is in the background.
 // - Settings live in ~/Library/Application Support/DarkProwler/, a path without
 //   an apostrophe, next to the user library.
 
@@ -30,16 +32,19 @@
 #include "DsgIdentity.h"
 #include "engine/SupportFolder.h"
 
+#include "plugin/Platform.h"
+
 #if JUCE_IOS
  #include "plugin/IpadAudioRoute.h"
- #include "plugin/Platform.h"
+#elif JUCE_ANDROID
+ #include "plugin/AndroidAudio.h"
 #endif
 
 namespace dsg
 {
 
 class StandaloneApp final : public juce::JUCEApplication
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     , private juce::Timer
 #endif
 {
@@ -83,7 +88,7 @@ public:
             juce::Array<juce::StandalonePluginHolder::PluginInOuts>(),
             true);                                              // open every MIDI input automatically
 
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
         juce::Desktop::setScreenSaverEnabled(false); // hands are on the guitar, not on the screen
         platform::audioSettingsFactory() = [this]() -> std::unique_ptr<juce::Component>
         {
@@ -109,9 +114,13 @@ public:
                                                                     std::move(holder));
         mainWindow->setTitleBarButtonsRequired(juce::DocumentWindow::allButtons, false); // maximise = full screen
         mainWindow->setVisible(true);
+
+#if JUCE_ANDROID
+        juce::Desktop::getInstance().setKioskModeComponent(mainWindow.get(), false); // the whole screen, without the system's bars
+#endif
     }
 
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     /** To the background: the system may end the app there without another word. */
     void suspended() override
     {
@@ -122,12 +131,33 @@ public:
         }
 
         appProperties.saveIfNeeded();
+
+#if JUCE_ANDROID
+        // Android gives no microphone to an app in the background, so there is nothing to play.
+        if (audio != nullptr)
+            mainWindow->getDeviceManager().closeAudioDevice();
+
+        inBackground = true;
+#endif
     }
+
+#if JUCE_ANDROID
+    void resumed() override
+    {
+        inBackground = false;
+
+        if (audio != nullptr)
+            audio->reopen();
+    }
+
+    /** Back closes nothing: the app waits where it was, with the Home button. */
+    bool backButtonPressed() override { return true; }
+#endif
 #endif
 
     void shutdown() override
     {
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
         stopTimer();
         platform::audioSettingsFactory() = nullptr;
 #endif
@@ -178,6 +208,23 @@ private:
     }
 
     unsigned long lastRoute = 0;
+#elif JUCE_ANDROID
+    void timerCallback() override
+    {
+        // JUCE opens the audio once the microphone is allowed, or refused.
+        if (mainWindow == nullptr || inBackground || ! juce::RuntimePermissions::isGranted(juce::RuntimePermissions::recordAudio))
+            return;
+
+        if (audio == nullptr)
+            audio = std::make_unique<AndroidAudio>(mainWindow->getDeviceManager());
+
+        // "Unmute Input" on JUCE's bar still works until something is plugged in or out.
+        if (audio->update())
+            mainWindow->pluginHolder->getMuteInputValue().setValue(audio->wouldFeedBack());
+    }
+
+    std::unique_ptr<AndroidAudio> audio; // uses the window's device manager
+    bool inBackground = false;
 #endif
 
     juce::ApplicationProperties appProperties;
@@ -188,7 +235,12 @@ private:
 } // namespace dsg
 
 // Declared by JUCE's standalone wrapper; declared again here for -Wmissing-prototypes.
+// On Android JUCE's Java code finds it by name in the library.
+#if JUCE_ANDROID
+extern "C" __attribute__((visibility("default"))) juce::JUCEApplicationBase* juce_CreateApplication();
+#else
 juce::JUCEApplicationBase* juce_CreateApplication();
+#endif
 
 juce::JUCEApplicationBase* juce_CreateApplication()
 {

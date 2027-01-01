@@ -23,6 +23,7 @@ ParameterKnob::ParameterKnob(PluginProcessor& processor, const juce::String& par
         slider.setDoubleClickReturnValue(true, parameter->convertFrom0to1(parameter->getDefaultValue()));
 
     slider.onValueChange = [this] { updateValueText(); };
+    slider.setViewportIgnoreDragFlag(true); // by touch: turning it does not scroll the page
     addAndMakeVisible(slider);
     updateValueText();
 }

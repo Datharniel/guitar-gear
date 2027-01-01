@@ -333,6 +333,7 @@ void PedalComponent::mouseDown(const juce::MouseEvent& e)
 {
     const auto hit = findPart(e.position);
     auto* parameter = parameterFor(hit);
+    setViewportIgnoreDragFlag(hit.part != Part::none); // by touch, dragging a knob does not scroll the board; the pedal itself does
 
     if (! e.mods.isPopupMenu() && (hit.part == Part::stomp || hit.part == Part::button || hit.part == Part::displayStep))
     {

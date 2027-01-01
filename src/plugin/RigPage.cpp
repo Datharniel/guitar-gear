@@ -536,12 +536,18 @@ void CabSection::refresh()
 
 void CabSection::paint(juce::Graphics& g)
 {
-    drawStageIn(g, getLocalBounds().toFloat(), (float) cabinet.getBottom() - 40.0f, 5);
+    drawStageIn(g, getLocalBounds().toFloat(), (float) getHeight() - 50.0f, 5);
 }
 
 void CabSection::resized()
 {
-    cabinet.setBounds(getLocalBounds().withTrimmedTop(20).withTrimmedBottom(10).reduced(8, 0));
+    const auto area = getLocalBounds().withTrimmedTop(20).withTrimmedBottom(10).reduced(8, 0);
+
+    // The control box needs this much; on a lower stage (a phone) the cab and its box shrink together.
+    constexpr int lowest = 350;
+    const float scale = std::min(1.0f, (float) area.getHeight() / (float) lowest);
+    cabinet.setTransform(juce::AffineTransform::scale(scale).translated((float) area.getX(), (float) area.getY()));
+    cabinet.setBounds(0, 0, juce::roundToInt((float) area.getWidth() / scale), juce::roundToInt((float) area.getHeight() / scale));
     drawer.place();
 }
 

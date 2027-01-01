@@ -1,0 +1,137 @@
+# Android build: the app for phones and tablets (arm64), and a run of it in an emulator (x86_64).
+# On pushes to an Android branch and by hand (Actions > Android build > Run workflow).
+#
+# The test APK and the emulator's screenshots go to the branch "android-test", which only ever holds the last ones, so
+# the APK can be downloaded on a phone. It is signed with the public test key (docs/ANDROID.md).
+# The TONE3000 publishable key (secret T3K_PUBLISHABLE_KEY) enables the TONE3000 page, as in the other builds.
+
+name: Android build
+
+on:
+  push:
+    branches: ['claude/android-**']
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+
+    steps:
+      - name: Check out (with the pinned submodules)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: TONE3000 key (only if the secret exists)
+        shell: bash
+        env:
+          T3K_KEY: ${{ secrets.T3K_PUBLISHABLE_KEY }}
+        run: |
+          if [ -n "$T3K_KEY" ]; then echo "T3K_PUBLISHABLE_KEY=$T3K_KEY" > .env; echo "Key set."; else echo "No key: TONE3000 disabled in this build."; fi
+
+      - name: Linux packages for JUCE's build helper
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ninja-build libfreetype-dev libfontconfig1-dev
+
+      - name: Build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          scripts/build-android.sh ${{ matrix.abi }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk-${{ matrix.abi }}
+          path: build-android/DarkProwler.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: apk-x86_64
+
+      - name: Open it in an emulator
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1)"
+          image="system-images;android-35;google_apis;x86_64"
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          for model in pixel_8a pixel_8 pixel_7; do
+            echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d "$model" --force && { echo "Phone: $model"; break; }
+          done
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          sleep 15
+          adb shell input keyevent 82
+          scripts/android-emulator.sh DarkProwler.apk shots com.datharniel.darkprowler.test
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots
+          if-no-files-found: ignore
+
+  test-branch:
+    needs: [build, emulator]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: apk-arm64-v8a
+          path: out
+
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: android-screenshots
+          path: out/screenshots
+
+      - name: Put them on the android-test branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          mv DarkProwler.apk DarkProwler-test.apk
+          cat > README.md <<END
+          # Dark Prowler for Android: test build
+
+          [Download the APK](https://github.com/$GITHUB_REPOSITORY/raw/android-test/DarkProwler-test.apk) (arm64, Android 8 or later).
+
+          Built from [${GITHUB_SHA::7}](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA), the complete source (GNU AGPLv3). Emulator check: ${{ needs.emulator.result }}.
+          END
+          git init -q -b android-test
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git commit -q -m "Test build of ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" android-test

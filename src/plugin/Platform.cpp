@@ -1,11 +1,13 @@
 #include "plugin/Platform.h"
 
+#include <juce_audio_utils/juce_audio_utils.h>
+
 namespace dsg::platform
 {
 
 juce::String menuGesture()
 {
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     return "Touch and hold";
 #else
     return "Right-click";
@@ -14,7 +16,7 @@ juce::String menuGesture()
 
 juce::String pickerPattern(const juce::String& pattern)
 {
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     juce::ignoreUnused(pattern);
     return "*";
 #else
@@ -24,14 +26,19 @@ juce::String pickerPattern(const juce::String& pattern)
 
 juce::File pickedFile(const juce::FileChooser& chooser)
 {
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     const auto url = chooser.getURLResult();
 
     if (url.isEmpty())
         return {};
 
     // Outside the app only the URL has permission to read it: copy it in. (The slot loader keeps its own copy.)
-    const auto name = juce::File::createLegalFileName(url.isLocalFile() ? url.getLocalFile().getFileName() : url.getFileName());
+   #if JUCE_ANDROID
+    const auto shownName = url.isLocalFile() ? url.getLocalFile().getFileName() : juce::AndroidDocument::fromDocument(url).getInfo().getName();
+   #else
+    const auto shownName = url.isLocalFile() ? url.getLocalFile().getFileName() : url.getFileName();
+   #endif
+    const auto name = juce::File::createLegalFileName(shownName);
     const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Picked");
     const auto copy = folder.getChildFile(name);
 
@@ -56,9 +63,27 @@ void showFolder(const juce::File& folder)
 #if JUCE_IOS
     folder.createDirectory();
     juce::Process::openDocument("shareddocuments://" + folder.getFullPathName().replace(" ", "%20"), {}); // the Files app, at that folder
+#elif JUCE_ANDROID
+    juce::ignoreUnused(folder);
 #else
     folder.revealToUser();
 #endif
+}
+
+void pairBluetoothMidi()
+{
+    if (juce::RuntimePermissions::isRequired(juce::RuntimePermissions::bluetoothMidi)
+        && ! juce::RuntimePermissions::isGranted(juce::RuntimePermissions::bluetoothMidi))
+    {
+        juce::RuntimePermissions::request(juce::RuntimePermissions::bluetoothMidi, [](bool granted)
+        {
+            if (granted)
+                juce::BluetoothMidiDevicePairingDialogue::open();
+        });
+        return;
+    }
+
+    juce::BluetoothMidiDevicePairingDialogue::open();
 }
 
 std::function<std::unique_ptr<juce::Component>()>& audioSettingsFactory()

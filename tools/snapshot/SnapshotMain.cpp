@@ -340,6 +340,14 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
             ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" || name == "newpedals" ? Section::pre : name == "post" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
         }
 
+        // DSG_SNAPSHOT_HEIGHT=607 lays it out as on a phone (see PluginEditor::setLayoutHeight).
+        if (const auto* height = std::getenv("DSG_SNAPSHOT_HEIGHT"))
+        {
+            ours->setLayoutHeight(std::atoi(height));
+            ours->setConstrainer(nullptr);
+            ours->setSize(dsg::PluginEditor::baseWidth, std::atoi(height));
+        }
+
         // Let the editor read the parameters, as its timer would.
         for (int i = 0; i < 3; ++i)
             ours->refreshNow();

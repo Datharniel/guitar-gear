@@ -32,6 +32,9 @@ public:
     static constexpr int baseWidth = 1280;
     static constexpr int baseHeight = 820;
 
+    /** On a phone or tablet the drawing takes the screen's shape: as wide as always, this low at least. */
+    static constexpr int lowestHeight = 560;
+
     enum class Page
     {
         rig,
@@ -50,6 +53,9 @@ public:
 
     /** For snapshots: read the processor once, as the timer would. */
     void refreshNow();
+
+    /** The height the interface is laid out at (the width is always baseWidth). Android: follows the screen's shape. */
+    void setLayoutHeight(int height);
 
     /** For snapshots: draw with this theme from now on. */
     void setTheme(const juce::String& themeName);
@@ -80,10 +86,14 @@ private:
     void rebuild();
     void applyScale(float scale);
 
+    /** Where the drawing goes: everything, less what a phone's camera cuts out. */
+    juce::Rectangle<int> usableArea() const;
+
     PluginProcessor& pluginProcessor;
     ui::InterfaceSettings settings;
     std::unique_ptr<ui::LookAndFeel> lookAndFeel;
     std::unique_ptr<Content> content;
+    int layoutHeight = baseHeight;
     Page page = Page::rig;
     ChainStrip::Section section = ChainStrip::Section::amp;
     bool settingSize = false;

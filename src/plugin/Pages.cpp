@@ -80,6 +80,7 @@ PresetsPage::PresetsPage(PluginProcessor& processorToUse)
 {
     list.setModel(this);
     list.setRowHeight(40);
+    list.setViewportIgnoreDragFlag(true); // by touch: it scrolls itself, not the page
     list.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); // paint() mills a pocket for it
     load.onClick = [this] { loadSelected(); };
     saveAs.onClick = [this]
@@ -94,7 +95,11 @@ PresetsPage::PresetsPage(PluginProcessor& processorToUse)
             refresh();
         });
     };
+#if JUCE_ANDROID
+    folder.onClick = [this] { addPresetFile(); }; // no app shows another's folder there
+#else
     folder.onClick = [this] { platform::showFolder(processor.getRig().getLibrary().getFolder()); };
+#endif
     clearMonitor.onClick = [this] { monitor.clear(); };
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &load, &saveAs, &folder, &midi, &monitor, &clearMonitor })
@@ -102,6 +107,31 @@ PresetsPage::PresetsPage(PluginProcessor& processorToUse)
 
     refresh();
 }
+
+#if JUCE_ANDROID
+void PresetsPage::addPresetFile()
+{
+    chooser = std::make_unique<juce::FileChooser>("Add a preset (.dsgpreset)", juce::File(), "*");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [safe = juce::Component::SafePointer<PresetsPage>(this)](const juce::FileChooser& picked)
+    {
+        const auto file = platform::pickedFile(picked);
+
+        if (safe == nullptr || ! file.existsAsFile())
+            return;
+
+        auto& library = safe->processor.getRig().getLibrary();
+
+        if (! library.load(file).preset)
+            safe->message = file.getFileName() + " is not a Dark Prowler preset.";
+        else
+            safe->message = file.copyFileTo(library.getFolder().getNonexistentChildFile(file.getFileNameWithoutExtension(), ".dsgpreset"))
+                                ? juce::String() : juce::String("Could not copy the preset.");
+
+        safe->refresh();
+    });
+}
+#endif
 
 void PresetsPage::refresh()
 {
@@ -310,7 +340,7 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
     tap.setTooltip("Tap tempo: click on the beat. Sets the tempo, and the time of delays set to Free. Right-click: MIDI Learn");
     tap.onClick = [this] { processor.tapTempo(); };
 
-    bluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
+    bluetooth.onClick = [] { platform::pairBluetoothMidi(); };
     bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
@@ -320,7 +350,7 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
 
     addChildComponent(bluetooth);
 
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     size.setVisible(false); // the screen decides
 #endif
     audioSettings.onClick = [this]

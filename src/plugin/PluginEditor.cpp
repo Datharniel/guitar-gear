@@ -5,6 +5,7 @@
 #include "plugin/HeaderBar.h"
 #include "plugin/Pages.h"
 #include "plugin/Parameters.h"
+#include "plugin/Platform.h"
 #include "plugin/PluginProcessor.h"
 #include "plugin/FoldBar.h"
 #include "plugin/Rig.h"
@@ -159,7 +160,18 @@ public:
 
         applyFolds();
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &presets, &tone3000, &settings, &drums, &fretMap, &tunerDisplay, &learnBanner })
+        // These scroll where they do not fit (a phone); anywhere else each fills its view exactly.
+        for (auto* view : { &presetsView, &settingsView, &fretMapView })
+        {
+            view->setScrollBarsShown(true, false);
+            view->setScrollBarThickness(6);
+        }
+
+        presetsView.setViewedComponent(&presets, false);
+        settingsView.setViewedComponent(&settings, false);
+        fretMapView.setViewedComponent(&fretMap, false);
+
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &presetsView, &tone3000, &settingsView, &drums, &fretMapView, &tunerDisplay, &learnBanner })
             addChildComponent(c);
 
         auto& r = processor.getRig();
@@ -198,11 +210,11 @@ public:
             tabs[i].setToggleState(tabPages[i] == shown, juce::dontSendNotification);
 
         rig.setVisible(shown == Page::rig);
-        presets.setVisible(shown == Page::presets);
+        presetsView.setVisible(shown == Page::presets);
         tone3000.setVisible(shown == Page::tone3000);
-        settings.setVisible(shown == Page::settings);
+        settingsView.setVisible(shown == Page::settings);
         drums.setVisible(shown == Page::drums);
-        fretMap.setVisible(shown == Page::fretMap);
+        fretMapView.setVisible(shown == Page::fretMap);
 
         if (shown == Page::presets)
             presets.refresh();
@@ -211,6 +223,10 @@ public:
             tone3000.pageShown();
 
         current = shown;
+
+        if (isLow())
+            applyFolds(); // the scenes come and go with the rig
+
         updateFoldedStrips();
     }
 
@@ -293,6 +309,13 @@ public:
 
     void resized() override
     {
+        if (isLow() != wasLow) // another shape: the scene bar shows on other pages
+        {
+            wasLow = isLow();
+            applyFolds(); // lays out again
+            return;
+        }
+
         auto area = getLocalBounds();
         header.setBounds(area.removeFromTop(headerHeight));
         learnBanner.setBounds(header.getBounds().reduced(240, 22));
@@ -317,7 +340,11 @@ public:
 
         area.removeFromTop(4);
 
-        if (scenesFolded)
+        if (scenesAway())
+        {
+            area.removeFromTop(2);
+        }
+        else if (scenesFolded)
         {
             scenesStrip.setBounds(area.removeFromTop(FoldedStrip::height).reduced(margin, 0));
             area.removeFromTop(8);
@@ -332,8 +359,14 @@ public:
         }
         const auto pageArea = area.reduced(margin, 0).withTrimmedBottom(margin);
 
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presets, &tone3000, &settings, &drums, &fretMap })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &presetsView, &tone3000, &settingsView, &drums, &fretMapView })
             c->setBounds(pageArea);
+
+        for (auto [view, page] : std::initializer_list<std::pair<juce::Viewport*, juce::Component*>> { { &presetsView, &presets }, { &settingsView, &settings }, { &fretMapView, &fretMap } })
+        {
+            const bool scrolls = pageArea.getHeight() < lowestPage;
+            page->setSize(pageArea.getWidth() - (scrolls ? 10 : 0), scrolls ? lowestPage : pageArea.getHeight());
+        }
 
         tunerDisplay.setBounds(getLocalBounds().withTrimmedTop(headerHeight)); // over everything but the header (its Tuner button closes it too)
 
@@ -342,6 +375,11 @@ public:
     }
 
 private:
+    /** A phone's shape: pages other than the rig get the scene bar's room too. */
+    bool isLow() const { return getHeight() < 700; }
+    bool scenesAway() const { return isLow() && current != Page::rig; }
+    static constexpr int lowestPage = 608; // the pages on a computer
+
     juce::Rectangle<int> tabArea() const { return { margin + 4, headerHeight + 8, 672, tabsHeight - 16 }; }
 
     void setFolded(bool& flag, bool folded)
@@ -366,9 +404,9 @@ private:
             c->setVisible(! pagesFolded);
 
         pagesStrip.setVisible(pagesFolded);
-        scenes.setVisible(! scenesFolded);
-        scenesFold.setVisible(! scenesFolded);
-        scenesStrip.setVisible(scenesFolded);
+        scenes.setVisible(! scenesFolded && ! scenesAway());
+        scenesFold.setVisible(! scenesFolded && ! scenesAway());
+        scenesStrip.setVisible(scenesFolded && ! scenesAway());
         resized();
         repaint();
         updateFoldedStrips();
@@ -426,7 +464,9 @@ private:
     TunerDisplay tunerDisplay;
     juce::TextButton learnBanner;
     std::unique_ptr<SetupWizard> wizard;
+    juce::Viewport presetsView, settingsView, fretMapView; // after the pages they show
     Page current = Page::rig;
+    bool wasLow = false;
     int lastVersion = -1;
     int frame = 0;
 };
@@ -448,7 +488,7 @@ PluginEditor::PluginEditor(PluginProcessor& processorToUse)
                                   (int) (baseWidth * ui::InterfaceSettings::maximumScale), (int) (baseHeight * ui::InterfaceSettings::maximumScale));
         constrainer.setFixedAspectRatio((double) baseWidth / (double) baseHeight);
         setConstrainer(&constrainer);
-        setResizable(true, true);
+        setResizable(true, ! DSG_TOUCH_DEVICE); // a corner to drag only makes sense in a window
     }
 
     applyScale(initialScale);
@@ -505,9 +545,21 @@ void PluginEditor::rebuild()
         });
     };
     content->getSettings().onScaleChange = [this](float scale) { applyScale(scale); };
+    content->setSize(baseWidth, layoutHeight);
     addAndMakeVisible(*content);
     content->show(page);
     content->showSection(section);
+}
+
+void PluginEditor::setLayoutHeight(int height)
+{
+    height = juce::jlimit(lowestHeight, baseHeight, height);
+
+    if (height != layoutHeight)
+    {
+        layoutHeight = height;
+        resized();
+    }
 }
 
 void PluginEditor::setTheme(const juce::String& themeName)
@@ -566,7 +618,7 @@ void PluginEditor::timerCallback()
 
 bool PluginEditor::isFullScreen() const
 {
-#if JUCE_IOS
+#if DSG_TOUCH_DEVICE
     return true; // the screen, or the AUv3's host, sets the size
 #else
     if (! juce::JUCEApplicationBase::isStandaloneApp())
@@ -591,12 +643,40 @@ void PluginEditor::paint(juce::Graphics& g)
     g.fillAll(ui::currentTheme().background);
 }
 
+juce::Rectangle<int> PluginEditor::usableArea() const
+{
+#if JUCE_ANDROID
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        return display->safeAreaInsets.subtractedFrom(getLocalBounds());
+#endif
+
+    return getLocalBounds();
+}
+
 void PluginEditor::resized()
 {
+    const auto area = usableArea();
+
+   #if JUCE_ANDROID
+    // The drawing takes the screen's shape, from a long phone to the computer's proportions.
+    if (! area.isEmpty())
+    {
+        const int height = juce::jlimit(lowestHeight, baseHeight, juce::roundToInt((float) baseWidth * (float) area.getHeight() / (float) area.getWidth()));
+
+        if (height != layoutHeight)
+        {
+            layoutHeight = height;
+
+            if (content != nullptr)
+                content->setSize(baseWidth, layoutHeight);
+        }
+    }
+   #endif
+
     // Scale the drawing to fit, centred (in full screen the window's shape is the screen's).
-    const float scale = std::min((float) getWidth() / (float) baseWidth, (float) getHeight() / (float) baseHeight);
-    const float x = ((float) getWidth() - (float) baseWidth * scale) * 0.5f;
-    const float y = ((float) getHeight() - (float) baseHeight * scale) * 0.5f;
+    const float scale = std::min((float) area.getWidth() / (float) baseWidth, (float) area.getHeight() / (float) layoutHeight);
+    const float x = (float) area.getX() + ((float) area.getWidth() - (float) baseWidth * scale) * 0.5f;
+    const float y = (float) area.getY() + ((float) area.getHeight() - (float) layoutHeight * scale) * 0.5f;
 
     if (! settingSize && ! isFullScreen())
         settings.scale = juce::jlimit(ui::InterfaceSettings::minimumScale, ui::InterfaceSettings::maximumScale, scale);
@@ -604,7 +684,7 @@ void PluginEditor::resized()
     if (content != nullptr)
     {
         content->setTransform(juce::AffineTransform::scale(scale).translated(x, y));
-        content->setBounds(0, 0, baseWidth, baseHeight);
+        content->setBounds(0, 0, baseWidth, layoutHeight);
     }
 }
 

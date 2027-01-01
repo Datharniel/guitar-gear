@@ -53,7 +53,15 @@ else()
     set(DSG_MACOS ${APPLE})
 endif()
 
-if(DSG_IPAD)
+# Android (scripts/build-android.sh, docs/ANDROID.md): JUCE's CMake support says nothing of it, but it works for an
+# app built as the library that JUCE's Java code loads. The script packs it.
+set(DSG_ANDROID ${ANDROID})
+
+if(DSG_ANDROID)
+    add_compile_options(-fsigned-char)   # as on every other platform
+endif()
+
+if(DSG_IPAD OR DSG_ANDROID)
     set(DSG_BUILD_TESTS OFF)   # they run on Linux, macOS and Windows
 endif()
 
@@ -252,7 +260,7 @@ endif()
 
 # Linux: JUCE's own HTTP client has no HTTPS, so TONE3000 and the drum kit downloads go through libcurl
 # (libcurl4 at run time). macOS and Windows use the system's networking.
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT DSG_ANDROID)
     find_package(CURL REQUIRED)
     target_link_libraries(dsg_shared INTERFACE CURL::libcurl)
     set(DSG_USE_CURL 1)
@@ -273,6 +281,9 @@ target_compile_definitions(dsg_shared INTERFACE
 # On the iPad: the app, and the AUv3 it carries for hosts such as AUM and GarageBand.
 if(DSG_IPAD)
     set(DSG_FORMATS AUv3 Standalone)
+    set(DSG_COPY_AFTER_BUILD FALSE)
+elseif(DSG_ANDROID)
+    set(DSG_FORMATS Standalone)
     set(DSG_COPY_AFTER_BUILD FALSE)
 elseif(APPLE)
     set(DSG_FORMATS VST3 AU Standalone)
@@ -343,6 +354,9 @@ target_sources(DarkProwler_Standalone PRIVATE src/plugin/StandaloneApp.cpp)
 
 if(DSG_IPAD)
     target_sources(DarkProwler_Standalone PRIVATE src/plugin/IpadAudioRoute.mm)
+elseif(DSG_ANDROID)
+    target_sources(DarkProwler_Standalone PRIVATE src/plugin/AndroidAudio.cpp)
+    set_target_properties(DarkProwler_Standalone PROPERTIES OUTPUT_NAME juce_jni)   # the name JUCE's Java code loads
 endif()
 
 target_include_directories(DarkProwler_Standalone PRIVATE
@@ -385,8 +399,8 @@ endif()
 # ------------------------------------------------------------------------------
 # Tools
 # ------------------------------------------------------------------------------
-if(DSG_IPAD)
-    return()   # the tools and the tests are command-line programs: not for the iPad
+if(DSG_IPAD OR DSG_ANDROID)
+    return()   # the tools and the tests are command-line programs
 endif()
 
 add_executable(dsg_snapshot tools/snapshot/SnapshotMain.cpp)

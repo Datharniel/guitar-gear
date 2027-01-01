@@ -258,11 +258,11 @@ bool DrumKitDownloader::unpack(const juce::File& zip, const juce::File& into)
         return false;
     }
 
-#if JUCE_IOS
-    // An iPad app cannot start other programs, so JUCE's ZipFile it is: zips under 4 GB only (no Zip64).
+#if JUCE_IOS || JUCE_ANDROID
+    // No unzip program to start here, so JUCE's ZipFile it is: zips under 4 GB only (no Zip64).
     if (zip.getSize() >= (juce::int64) 0xffffffff)
     {
-        fail("This kit is too large to unpack on an iPad (over 4 GB).");
+        fail("This kit is too large to unpack on a phone or tablet (over 4 GB).");
         return false;
     }
 

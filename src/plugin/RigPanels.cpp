@@ -860,7 +860,7 @@ MidiPanel::MidiPanel(PluginProcessor& processorToUse)
     expressionPedal.setTooltip("Learn your expression pedal: click Learn, then move the pedal. Each scene chooses what it controls (right-click a scene).");
     expressionPedal.onClick = [this] { showMidiLearnMenu(processor, { MidiTarget::Kind::expression, 0, {} }, &expressionPedal); };
 
-    pairBluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
+    pairBluetooth.onClick = [] { platform::pairBluetoothMidi(); };
     pairBluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
                              && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 

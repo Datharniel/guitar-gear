@@ -942,6 +942,9 @@ void DrumsPage::showKitMenu()
 #else
     const char* showFolder = "Show the drum kits folder";
 #endif
+#if JUCE_ANDROID
+    juce::ignoreUnused(showFolder); // no app shows another's folder there
+#else
     menu.addItem(showFolder, []
     {
         const auto folder = drumKitsFolder();
@@ -952,6 +955,7 @@ void DrumsPage::showKitMenu()
         folder.startAsProcess();
 #endif
     });
+#endif
     // Recorded kits to download from their official page (too large for the installers).
     auto& downloader = processor.getDrumKitDownloader();
     const auto download = downloader.getStatus();

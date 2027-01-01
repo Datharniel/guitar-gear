@@ -43,6 +43,10 @@ private:
     static constexpr const char* folderLabel = "Show in Explorer";
 #elif JUCE_IOS
     static constexpr const char* folderLabel = "Show in Files";
+#elif JUCE_ANDROID
+    static constexpr const char* folderLabel = "Add a file...";
+    void addPresetFile();
+    std::unique_ptr<juce::FileChooser> chooser;
 #else
     static constexpr const char* folderLabel = "Show folder";
 #endif
