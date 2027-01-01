@@ -74,6 +74,9 @@ struct Model
     static Model fromVar(const juce::var& v);
 };
 
+/** Which model of a tone a preset means: by id, or by name (A2 before A1, as Client::listModels gives them); -1 if gone. */
+int indexOfModel(const juce::Array<Model>& models, int modelId, const juce::String& modelName);
+
 struct Page
 {
     juce::Array<Tone> tones;

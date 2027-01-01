@@ -83,6 +83,21 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         processor.getRig().selectScene(2);
     }
 
+    // January 2027's pedals, and Hush with its new knobs, switched on.
+    if (page.startsWith("pre2027") || page.startsWith("post2027"))
+    {
+        dsg::BoardLayout layout;
+        layout.place(dsg::PedalType::dropTune, dsg::PedalZone::pre, 0);
+        layout.place(dsg::PedalType::gate, dsg::PedalZone::pre, 1);
+        layout.place(dsg::PedalType::overdrive, dsg::PedalZone::pre, 2);
+        layout.place(dsg::PedalType::doubler, dsg::PedalZone::post, 0);
+        layout.place(dsg::PedalType::reverb, dsg::PedalZone::post, 1);
+        processor.getRig().setBoardLayout(layout);
+
+        for (const char* id : { "slink_on", "xgate_on", "shadow_on" })
+            processor.getParameters().getParameter(id)->setValueNotifyingHost(1.0f);
+    }
+
     // The milestone 14 pedals before the amp, switched on (Old Tom goes after the cab).
     if (page.startsWith("newpedals"))
     {
@@ -337,7 +352,7 @@ int renderEditor(const juce::File& output, float scale, const juce::String& page
         else
         {
             ours->showPage(Page::rig);
-            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" || name == "newpedals" ? Section::pre : name == "post" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
+            ours->showRigSection(name == "pre" || name == "pedals" || name == "copycat" || name == "newpedals" || name == "pre2027" ? Section::pre : name == "post" || name == "post2027" || name == "looper" ? Section::post : name == "cab" ? Section::cab : Section::amp);
         }
 
         // Let the editor read the parameters, as its timer would.
@@ -443,7 +458,7 @@ int main(int argc, char** argv)
     // editor | amp | cab | pre | post | pedals | presets | tone3000 | settings | tuner | tunerlcd | copycat | looper | drums | fretmap (and
     // fretmapscales, fretmaparps, fretmapname, fretmappractice), each with an optional "-light".
     if (args.size() >= 2 && juce::StringArray { "editor", "amp", "cab", "pre", "post", "pedals", "presets", "tone3000", "settings", "tuner", "tunerlcd", "copycat", "looper", "drums", "fretmap", "fretmapscales",
-                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9", "fretmap13", "fretmapmajor", "newpedals" }
+                                                     "fretmaparps", "fretmapname", "fretmappractice", "fretmapbass", "fretmap9", "fretmap13", "fretmapmajor", "newpedals", "pre2027", "post2027" }
                                 .contains(args[0].upToFirstOccurrenceOf("-", false, false)))
         return renderEditor(juce::File::getCurrentWorkingDirectory().getChildFile(args[1]),
                             args.size() >= 3 ? args[2].getFloatValue() : 1.0f, args[0], args.size() >= 4 ? args[3] : juce::String());

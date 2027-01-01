@@ -212,6 +212,7 @@ private:
 
     /** Points slots with TONE3000 ids at the model in this computer's library (or at a path that downloads it). */
     void resolveSlotFiles();
+    std::optional<juce::File> findInLibrary(const SlotFile& slot) const; // a TONE3000 slot's model, if it was downloaded
     juce::File slotFileInEngine(SlotKind kind, int slot) const; // loading: the file coming in
     void syncSlotFile(SlotKind kind, int slot);                  // the preset's slot follows the engine's file
     Recovery& recoveryFor(SlotKind kind, int slot)

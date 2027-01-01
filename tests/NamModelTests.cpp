@@ -3,8 +3,12 @@
 #include "dsp/NamModel.h"
 #include "dsp/NamWeightCheck.h"
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+
+#include <iostream>
 
 namespace
 {
@@ -309,4 +313,129 @@ TEST_CASE("Bad files give a clear error and no model", "[nam]")
         REQUIRE(result.model == nullptr);
         REQUIRE(result.error.contains("ConvNet"));
     }
+}
+
+//==============================================================================
+namespace
+{
+/** Level of everything that isn't a harmonic of `note`, against the harmonics, in dB (50 Hz to 16 kHz). */
+double falseNotesDb(const std::vector<float>& x, double note)
+{
+    constexpr int order = 15, size = 1 << order;
+    REQUIRE(x.size() >= (size_t) size + 24000);
+    juce::dsp::FFT fft(order);
+    std::vector<float> data((size_t) size * 2, 0.0f);
+
+    for (int i = 0; i < size; ++i)
+    {
+        const double p = 2.0 * juce::MathConstants<double>::pi * i / size;
+        data[(size_t) i] = x[(size_t) i + 24000] * (float) (0.35875 - 0.48829 * std::cos(p) + 0.14128 * std::cos(2.0 * p) - 0.01168 * std::cos(3.0 * p));
+    }
+
+    fft.performFrequencyOnlyForwardTransform(data.data());
+    double harmonics = 0.0, others = 0.0;
+
+    for (int k = 0; k < size / 2; ++k)
+    {
+        const double hz = k * 48000.0 / size;
+
+        if (hz < 50.0 || hz > 16000.0)
+            continue;
+
+        const double distance = std::abs(hz - note * std::round(hz / note));
+        (distance < 10.0 ? harmonics : others) += (double) data[(size_t) k] * data[(size_t) k];
+    }
+
+    return 10.0 * std::log10(others / harmonics);
+}
+
+std::vector<float> highNote(double note)
+{
+    std::vector<float> x(64000);
+
+    for (size_t i = 0; i < x.size(); ++i)
+        x[i] = 0.35f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * note * (double) i / 48000.0);
+
+    return x;
+}
+
+juce::File starterAmp(const char* name)
+{
+    return juce::File(DSG_TEST_DATA_DIR).getParentDirectory().getSiblingFile("assets").getChildFile("starter/amps").getChildFile(name);
+}
+} // namespace
+
+TEST_CASE("Oversampling: a high-gain amp loses its false notes and keeps its sound", "[nam][oversampling]")
+{
+    const auto amp = starterAmp("Peavey 5150 - Block Letter.nam");
+    const auto note = highNote(1319.1);
+    double before = 0.0;
+    const auto guitar = exampleAudio48k();
+    std::vector<float> plain;
+
+    for (const int factor : { 1, 2, 4 })
+    {
+        auto loaded = dsg::NamModel::load(amp, 48000.0, 128, factor);
+        REQUIRE(loaded.model != nullptr);
+        REQUIRE(loaded.model->getInfo().oversampling == factor);
+        const double level = falseNotesDb(render(*loaded.model, note, { 128 }), 1319.1);
+        std::cout << "  5150 at " << factor << "x: false notes " << level << " dB, latency " << loaded.model->getLatencySamples() << " samples\n";
+
+        // The same guitar: as loud as without it.
+        auto again = dsg::NamModel::load(amp, 48000.0, 128, factor);
+        const auto out = render(*again.model, guitar, { 128 });
+        double sum = 0.0;
+
+        for (const float x : out)
+            sum += (double) x * x;
+
+        const double rms = 10.0 * std::log10(sum / (double) out.size());
+        static double plainRms = 0.0;
+
+        if (factor == 1)
+        {
+            before = level;
+            plainRms = rms;
+            REQUIRE(loaded.model->getLatencySamples() == 0);
+        }
+        else
+        {
+            CHECK(level < before - (factor == 2 ? 8.0 : 20.0));
+            CHECK(std::abs(rms - plainRms) < 0.5);
+            CHECK(loaded.model->getLatencySamples() < 12);
+        }
+    }
+}
+
+TEST_CASE("Oversampling: any block size gives the same sound, at other rates too", "[nam][oversampling]")
+{
+    const auto input = exampleAudio48k();
+
+    for (const double rate : { 48000.0, 44100.0, 96000.0 })
+    {
+        auto a = dsg::NamModel::load(exampleModel("A2.nam"), rate, 512, 2);
+        auto b = dsg::NamModel::load(exampleModel("A2.nam"), rate, 512, 2);
+        REQUIRE(a.model != nullptr);
+        REQUIRE(b.model != nullptr);
+        const auto one = render(*a.model, input, { 512 });
+        const auto two = render(*b.model, input, { 64, 1, 333, 512, 17 });
+        float largest = 0.0f;
+
+        for (size_t i = 0; i < one.size(); ++i)
+            largest = std::max(largest, std::abs(one[i] - two[i]));
+
+        INFO(rate);
+        CHECK(largest < (rate == 48000.0 ? 1.0e-5f : 1.0e-3f));
+    }
+}
+
+TEST_CASE("Oversampling: a capture with an LSTM plays as usual", "[nam][oversampling]")
+{
+    const auto input = exampleAudio48k();
+    auto plain = dsg::NamModel::load(exampleModel("lstm.nam"), 48000.0, 128, 1);
+    auto asked = dsg::NamModel::load(exampleModel("lstm.nam"), 48000.0, 128, 4);
+    REQUIRE(asked.model != nullptr);
+    CHECK(asked.model->getInfo().oversampling == 1);
+    CHECK(asked.model->getLatencySamples() == 0);
+    CHECK(render(*plain.model, input, { 128 }) == render(*asked.model, input, { 128 }));
 }

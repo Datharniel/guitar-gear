@@ -19,6 +19,8 @@ Dark Prowler is a personal project. This file keeps the licence notices of every
 | Signalsmith Stretch | 1.4.0 (`88061fd`) | MIT, © 2022 Geraint Luff / Signalsmith Audio Ltd. Header-only; used for the shimmer reverb | https://github.com/Signalsmith-Audio/signalsmith-stretch |
 | Signalsmith Linear | 0.6.6 (`7bb1c8f`) | MIT, © 2025 Signalsmith Audio. Header-only (FFT for Stretch) | https://github.com/Signalsmith-Audio/linear |
 | libogg and libvorbis (inside JUCE; they read FretMap's guitar recordings) | as shipped with JUCE 9.0.5 | BSD-3-Clause, © 2002-2020 Xiph.org Foundation. Text below | https://xiph.org |
+| NAM A2 Engine (`simd` engine and NAM Core adapter) | 2.1.0 (`3f774b0`) | MIT, © 2026 TONE3000. Unmodified; plays A2 captures | https://github.com/tone-3000/nam-a2-engine |
+| TONE3000 plugin: its pitch shifter and Spread | commit `ce03844` | MIT, © 2026 TONE3000. Modified, in dark-common: the Slink and Shadow pedals (`src/dark/pedals/DropTune.cpp`, `Doubler.cpp`; notice in its `NOTICE.md`) | https://github.com/tone-3000/tone3000-plugin |
 | TONE3000 API Integration Guide, JUCE example (`tone-3000/t3k-api`, commit `cc37a11`) | — | MIT, © 2026 TONE3000. `src/t3k/` adapts its OAuth, loopback, HTTP, client and Keychain code | https://github.com/tone-3000/t3k-api |
 
 ## Used only for building and testing
@@ -53,7 +55,7 @@ Powered by TONE3000 (https://www.tone3000.com). Every tone from TONE3000 has its
 
 ## Licence texts
 
-The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`, `external/signalsmith-stretch/LICENSE.txt`, `external/signalsmith-linear/LICENSE.txt`).
+The full licence texts are in each dependency's folder under `external/` (for example `external/JUCE/LICENSE.md`, `external/Catch2/LICENSE.txt`, `external/NeuralAmpModelerCore/LICENSE`, `external/NeuralAmpModelerCore/Dependencies/eigen/COPYING.MPL2`, `external/signalsmith-stretch/LICENSE.txt`, `external/signalsmith-linear/LICENSE.txt`, `external/nam-a2-engine/LICENSE`, `external/dark-common/NOTICE.md`).
 
 ### libogg and libvorbis
 

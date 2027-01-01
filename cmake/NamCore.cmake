@@ -36,6 +36,26 @@ add_library(nam_core STATIC
     "${NAM_ROOT}/NAM/wavenet/model.cpp"
     "${NAM_ROOT}/NAM/wavenet/slimmable.cpp")
 
+# A2 captures run on TONE3000's engine (external/nam-a2-engine, MIT): the same output, several times faster. See
+# src/dsp/A2Engine.cpp for why model.cpp is compiled with that name changed.
+set(NAM_A2_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/external/nam-a2-engine")
+
+if(NOT EXISTS "${NAM_A2_ENGINE_ROOT}/engines/simd/a2full/nam_a2full.c")
+    message(FATAL_ERROR "nam-a2-engine is missing. Run: git submodule update --init --recursive")
+endif()
+
+target_sources(nam_core PRIVATE
+    "${NAM_A2_ENGINE_ROOT}/engines/simd/a2lite/nam_a2lite.c"
+    "${NAM_A2_ENGINE_ROOT}/engines/simd/a2full/nam_a2full.c"
+    "${NAM_A2_ENGINE_ROOT}/adapters/nam-core/a2_engine_dsp.cpp"
+    src/dsp/A2Engine.cpp)
+target_include_directories(nam_core SYSTEM PRIVATE
+    "${NAM_A2_ENGINE_ROOT}/adapters/nam-core"
+    "${NAM_A2_ENGINE_ROOT}/engines/simd/a2lite"
+    "${NAM_A2_ENGINE_ROOT}/engines/simd/a2full")
+set_source_files_properties("${NAM_ROOT}/NAM/wavenet/model.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "create_a2_fast_config=create_a2_engine_config")
+
 target_compile_features(nam_core PUBLIC cxx_std_20)
 set_target_properties(nam_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON

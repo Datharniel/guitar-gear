@@ -15,6 +15,9 @@ juce::String describe(const NamModel& model)
     if (info.loudnessDb.has_value())
         text << ", loudness " << juce::String(*info.loudnessDb, 1) << " dB";
 
+    if (info.oversampling > 1)
+        text << ", oversampled " << juce::String(info.oversampling) << "x";
+
     if (model.isResampling())
         text << ", resampled (+" << model.getLatencySamples() << " samples)";
 
@@ -182,7 +185,8 @@ void SlotLoader::load(const Request& request, double sampleRate, int maxBlockSiz
 
     if (request.kind == SlotKind::amp || request.kind == SlotKind::pedal)
     {
-        auto result = NamModel::load(request.file, sampleRate, maxBlockSize);
+        auto result = NamModel::load(request.file, sampleRate, maxBlockSize,
+                                     request.kind == SlotKind::amp ? ampOversampling.load(std::memory_order_relaxed) : 1);
 
         if (result.model == nullptr)
         {

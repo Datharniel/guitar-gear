@@ -57,13 +57,17 @@ juce::var slotToVar(const SlotFile& slot)
     if (slot.look.isNotEmpty())
         object->setProperty("look", slot.look);
 
+    if (slot.modelName.isNotEmpty())
+        object->setProperty("modelName", slot.modelName);
+
     return juce::var(object.release());
 }
 
 SlotFile slotFromVar(const juce::var& v)
 {
     return { resolvePortablePath(v.getProperty("path", {}).toString()), v.getProperty("toneId", {}).toString(),
-             v.getProperty("modelId", {}).toString(), v.getProperty("look", {}).toString() };
+             v.getProperty("modelId", {}).toString(), v.getProperty("look", {}).toString(),
+             v.getProperty("modelName", {}).toString() };
 }
 
 std::map<juce::String, float> sceneValues(float gate, float threshold, float amp, float bass, float middle,
@@ -512,12 +516,20 @@ void PresetLibrary::installFactoryPresets()
     folder.createDirectory();
     const auto marker = folder.getChildFile(".factory-presets");
 
-    if (marker.loadFileAsString().trim().getIntValue() >= factoryPresetsVersion)
+    const int installedVersion = marker.loadFileAsString().trim().getIntValue();
+
+    if (installedVersion >= factoryPresetsVersion)
         return;
+
+    rescan();
 
     for (const auto& preset : factoryPresets())
     {
         const auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
+
+        // One the player deleted stays deleted.
+        if (! file.exists() && installedVersion >= factoryPresetSince(preset.number))
+            continue;
 
         // A Starter Rig nobody changed moves on with the versions: 0.1's empty one got the starter tones, and
         // 0.2's six scenes get Funk and Swells. One the player changed is theirs and stays.
@@ -532,8 +544,15 @@ void PresetLibrary::installFactoryPresets()
 
         if (! file.exists() || untouchedStarter())
         {
+            // Program Change picks presets by number: one the player already uses stays theirs.
+            auto installed = preset;
+
+            if (! file.exists() && indexOfNumber(preset.number) >= 0)
+                installed.number = nextNumber();
+
             juce::String error;
-            save(preset, file, error);
+            save(installed, file, error);
+            rescan();
         }
     }
 

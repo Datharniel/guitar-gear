@@ -45,10 +45,12 @@ enum class PedalType : int
     analogDelay,
     envelopeFilter,
     optoFilter,
-    attackDecay
+    attackDecay,
+    dropTune, // January 2027
+    doubler
 };
 
-inline constexpr int numPedalTypes = 27;
+inline constexpr int numPedalTypes = 29;
 
 /** Before the amp (mono) or after the cab (stereo): dark-common's two board zones. */
 using PedalZone = dark::BoardZone;
@@ -98,11 +100,15 @@ inline constexpr int looperVersionHint = 5;
 /** Version hint of the milestone 14 pedals, their copies and the controls added to older pedals then. */
 inline constexpr int milestone14VersionHint = 7;
 
-/** Version hint of the controls added in 0.3.2 (Old Tom's Sync, Stalk's Loop). The newest hint in use. */
-inline constexpr int newestVersionHint = 8;
+/** Version hint of the controls added in 0.3.2 (Old Tom's Sync, Stalk's Loop). */
+inline constexpr int version032Hint = 8;
+
+/** Version hint of January 2027's pedals (Slink, Shadow), Hush's Hold and Range and the amp's oversampling. The newest in use. */
+inline constexpr int newestVersionHint = 9;
 
 // dark-common's copies of the pedals' controls carry these hints (Savanna's Infinite, Old Tom's Sync, Stalk's Loop).
 static_assert(milestone14VersionHint == dark::pedals::prowlerMilestone14Hint, "dark-common's pedal hints must match");
+static_assert(version032Hint == dark::pedals::prowler032Hint, "dark-common's pedal hints must match");
 static_assert(newestVersionHint == dark::pedals::prowlerNewestHint, "dark-common's pedal hints must match");
 
 /**

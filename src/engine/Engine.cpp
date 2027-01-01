@@ -231,7 +231,7 @@ void Engine::applyInstall(SlotLoader::Install& install) noexcept
 
 void Engine::process(float* samples, int numSamples, const Settings& settings) noexcept
 {
-    process(samples, nullptr, numSamples, settings);
+    process(samples, nullptr, numSamples, settings); // null: the sides are added up below (PedalContext::monoOutput)
 
     // Mono out: the average of both sides of the stereo pedals.
     const float* right = rightScratch.data();
@@ -244,7 +244,9 @@ void Engine::process(float* left, float* right, int numSamples, const Settings& 
 {
     jassert(numSamples <= maxBlock);
 
-    if (right == nullptr)
+    const bool monoOutput = right == nullptr;
+
+    if (monoOutput)
         right = rightScratch.data();
 
     while (auto install = loader.popInstall())
@@ -262,6 +264,7 @@ void Engine::process(float* left, float* right, int numSamples, const Settings& 
     PedalContext context;
     context.cleanInput = cleanInput.data();
     context.tempoBpm = settings.tempoBpm;
+    context.monoOutput = monoOutput;
 
     gate.setSettings(settings.gate);
     gate.process(left, left, numSamples);
@@ -357,6 +360,24 @@ void Engine::requestLoad(SlotKind kind, int slot, const juce::File& file)
     status.pendingFile = file;
     status.error = {};
     status.state = SlotStatus::State::loading;
+}
+
+void Engine::setAmpOversampling(int factor)
+{
+    if (factor == ampOversampling)
+        return;
+
+    ampOversampling = factor;
+    loader.setAmpOversampling(factor);
+
+    for (int slot = 0; slot < numSlots; ++slot)
+    {
+        const auto status = getSlotStatus(SlotKind::amp, slot);
+        const auto file = status.state == SlotStatus::State::loading ? status.pendingFile : status.file;
+
+        if (status.state != SlotStatus::State::missing && file.existsAsFile())
+            requestLoad(SlotKind::amp, slot, file);
+    }
 }
 
 bool Engine::update()

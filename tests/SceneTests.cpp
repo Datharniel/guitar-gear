@@ -882,6 +882,19 @@ TEST_CASE("TONE3000 models: the preset keeps their ids, and finds them again in 
     REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).file == *stored);
     REQUIRE_FALSE(r.isModified());
 
+    // The tone's id and the model's name (the A2 factory presets): the same.
+    saved->amps[0] = { {}, "4242", {}, {}, "Standard" };
+    r.loadPreset(*saved, {});
+    waitForLoads(rig);
+    REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).file == *stored);
+    REQUIRE_FALSE(r.isModified());
+
+    // A name that tone does not have is missing, not another model of it.
+    saved->amps[0].modelName = "Lead";
+    r.loadPreset(*saved, {});
+    waitForLoads(rig);
+    REQUIRE(rig.processor.getEngine().getSlotStatus(dsg::SlotKind::amp, 0).state == dsg::Engine::SlotStatus::State::missing);
+
     // Ids of a model this computer does not have: the slot shows as missing (and downloads when signed in).
     saved->amps[0] = { {}, "777777", "888888", {} };
     r.loadPreset(*saved, {});

@@ -597,6 +597,35 @@ void drawPedalIcon(juce::Graphics& g, juce::Rectangle<float> a, PedalIcon icon, 
             }
             break;
 
+        case PedalIcon::slink:
+            // A cat going down low: the long back falls from the tail to the head, near the ground.
+            stroke(curve(a, 40, [](float t)
+            {
+                return juce::Point<float> { 0.2f + 0.56f * t, 0.38f + 0.24f * t + 0.07f * std::sin(t * 2.0f * pi) };
+            }), 1.3f);
+            stroke(line(a, { 0.2f, 0.38f }, { 0.07f, 0.06f }, -0.12f), 0.8f); // tail up
+            stroke(arc(a, { 0.84f, 0.7f }, 0.1f, 0.1f, 0.0f, 2.0f * pi), 0.9f, true);
+            stroke(line(a, { 0.79f, 0.61f }, { 0.77f, 0.48f }), 0.6f);
+            stroke(line(a, { 0.89f, 0.61f }, { 0.92f, 0.48f }), 0.6f);
+            stroke(line(a, { 0.26f, 0.46f }, { 0.2f, 0.88f }, 0.05f), 0.8f);
+            stroke(line(a, { 0.66f, 0.66f }, { 0.58f, 0.88f }, -0.05f), 0.8f);
+            stroke(line(a, { 0.05f, 0.95f }, { 0.95f, 0.95f }), 0.45f);
+            break;
+
+        case PedalIcon::shadow:
+            // A sitting cat, and the same cat a step behind it, thinner.
+            for (int k = 1; k >= 0; --k)
+            {
+                const float x = 0.34f * (float) k, brushScale = k == 0 ? 0.95f : 0.45f;
+                stroke(arc(a, { 0.32f + x, 0.28f }, 0.13f, 0.12f, 0.0f, 2.0f * pi), brushScale, true);
+                stroke(line(a, { 0.23f + x, 0.2f }, { 0.21f + x, 0.03f }), brushScale * 0.8f);
+                stroke(line(a, { 0.41f + x, 0.2f }, { 0.43f + x, 0.03f }), brushScale * 0.8f);
+                stroke(line(a, { 0.24f + x, 0.4f }, { 0.16f + x, 0.92f }, 0.06f), brushScale);
+                stroke(line(a, { 0.4f + x, 0.4f }, { 0.48f + x, 0.92f }, -0.06f), brushScale);
+                stroke(line(a, { 0.16f + x, 0.93f }, { 0.48f + x, 0.93f }), brushScale);
+            }
+            break;
+
         case PedalIcon::tiptoe:
             for (int k = 0; k < 3; ++k)
             {

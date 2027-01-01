@@ -4,6 +4,8 @@
 #include "engine/Preset.h"
 #include "plugin/Parameters.h"
 
+#include "t3k/Types.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -334,7 +336,7 @@ TEST_CASE("Preset library lists, numbers and saves presets", "[preset]")
 TEST_CASE("Factory presets: complete, numbered, portable, and installed once without overwriting", "[preset]")
 {
     const auto presets = dsg::factoryPresets();
-    REQUIRE(presets.size() == 8);
+    REQUIRE(presets.size() == 11);
     std::set<int> numbers;
 
     for (const auto& preset : presets)
@@ -366,14 +368,79 @@ TEST_CASE("Factory presets: complete, numbered, portable, and installed once wit
     const juce::TemporaryFile folder;
     dsg::PresetLibrary library(folder.getFile());
     library.installFactoryPresets();
-    REQUIRE(library.size() == 8);
+    REQUIRE(library.size() == 11);
 
     // A preset the user deleted stays deleted; one they changed is not overwritten.
     library.fileAt(1).deleteFile();
     library.installFactoryPresets();
     library.rescan();
-    REQUIRE(library.size() == 7);
+    REQUIRE(library.size() == 10);
     folder.getFile().deleteRecursively();
+}
+
+TEST_CASE("Factory presets: an update adds only the new ones, and never takes a number the player uses", "[preset]")
+{
+    // A library from before the A2 presets: the player deleted Blues and saved a preset of their own as number 9.
+    const juce::TemporaryFile folder;
+    dsg::PresetLibrary library(folder.getFile());
+    library.installFactoryPresets();
+
+    for (const auto* name : { "A2 High Gain", "A2 Rock", "A2 Cleans", "Blues" })
+        REQUIRE(folder.getFile().getChildFile(juce::String(name) + dsg::Preset::fileExtension).deleteFile());
+
+    folder.getFile().getChildFile(".factory-presets").replaceWithText("3");
+    auto mine = dsg::Preset::starterRig();
+    mine.name = "Mine";
+    mine.number = 9;
+    juce::String error;
+    REQUIRE(library.save(mine, folder.getFile().getChildFile("Mine" + juce::String(dsg::Preset::fileExtension)), error));
+
+    library.installFactoryPresets();
+    library.rescan();
+    REQUIRE(library.size() == 11); // 7 older ones, Mine and the three new ones
+    REQUIRE_FALSE(folder.getFile().getChildFile("Blues" + juce::String(dsg::Preset::fileExtension)).exists());
+    REQUIRE(library.nameAt(library.indexOfNumber(9)) == "Mine");
+
+    std::set<int> numbers;
+
+    for (int i = 0; i < library.size(); ++i)
+        REQUIRE(numbers.insert(library.load(library.fileAt(i)).preset->number).second);
+
+    folder.getFile().deleteRecursively();
+}
+
+TEST_CASE("Factory presets on A2 captures name their models, and the name survives a save and load", "[preset][t3k]")
+{
+    int named = 0;
+
+    for (const auto& preset : dsg::factoryPresets())
+    {
+        const auto loaded = dsg::Preset::fromJson(preset.toJson());
+        REQUIRE(loaded.preset.has_value());
+
+        for (size_t i = 0; i < preset.amps.size(); ++i)
+        {
+            const auto& slot = preset.amps[i];
+            REQUIRE(loaded.preset->amps[i].modelName == slot.modelName);
+
+            if (slot.toneId.isNotEmpty())
+                REQUIRE((slot.modelId.isNotEmpty() || slot.modelName.isNotEmpty())); // or it could never download
+
+            named += slot.modelName.isNotEmpty() ? 1 : 0;
+        }
+    }
+
+    REQUIRE(named == 12);
+
+    // By id when there is one; by name, the A2 model first, when there isn't.
+    juce::Array<dsg::t3k::Model> models;
+    models.add({ 11, 5, "Crunch", {}, {}, "2", {} });
+    models.add({ 12, 5, "Lead", {}, {}, "2", {} });
+    models.add({ 21, 5, "Lead", {}, {}, "1", {} });
+    REQUIRE(dsg::t3k::indexOfModel(models, 21, "Crunch") == 2);
+    REQUIRE(dsg::t3k::indexOfModel(models, 0, " Lead ") == 1);
+    REQUIRE(dsg::t3k::indexOfModel(models, 0, "Clean") == -1);
+    REQUIRE(dsg::t3k::indexOfModel(models, 99, "Lead") == -1);
 }
 
 //==============================================================================

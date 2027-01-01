@@ -67,8 +67,8 @@ public:
 private:
     PluginProcessor& processor;
     juce::TextButton dark { "Dark" }, light { "Light" };
-    juce::ComboBox size, inputChannel;
-    juce::AudioProcessorValueTreeState::ComboBoxAttachment inputChannelAttachment;
+    juce::ComboBox size, inputChannel, oversampling;
+    juce::AudioProcessorValueTreeState::ComboBoxAttachment inputChannelAttachment, oversamplingAttachment;
     juce::ToggleButton calibrate { "Input calibration" }, tunerMute { "Mute while tuning" }, followHost { "Follow host tempo" };
     juce::AudioProcessorValueTreeState::ButtonAttachment calibrateAttachment, tunerMuteAttachment, followHostAttachment;
     ParameterKnob interfaceLevel, tunerReference, tempo;

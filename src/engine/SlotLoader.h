@@ -74,6 +74,9 @@ public:
     /** Message thread. Requests wait until a session rate is known. */
     void setSessionFormat(double sampleRate, int maxBlockSize);
 
+    /** Any thread. Amp captures loaded from now on are oversampled this many times (1, 2 or 4). */
+    void setAmpOversampling(int factor) noexcept { ampOversampling.store(factor, std::memory_order_relaxed); }
+
     /** Message thread. A newer request for the same slot replaces a pending one. */
     std::uint64_t request(SlotKind kind, int slot, const juce::File& file);
 
@@ -124,6 +127,7 @@ private:
 
     std::atomic<double> sessionRate { 0.0 };
     std::atomic<int> sessionBlock { 0 };
+    std::atomic<int> ampOversampling { 1 };
     std::atomic<int> busy { 0 };
     juce::WaitableEvent wakeUp;
 };

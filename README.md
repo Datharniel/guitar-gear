@@ -2,7 +2,7 @@
 
 By **Daniel Andrade** ([Datharniel](https://github.com/Datharniel)). Free and open source: see [Credits and licences](#credits-and-licences).
 
-A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 27 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows and Linux.
+A guitar amp simulator plugin: NAM amp captures and cabinet IRs (from [TONE3000](https://www.tone3000.com) or your own files), a pedalboard of 29 pedals, eight scenes per preset, and any MIDI foot controller. VST3, AU and a Standalone app on macOS; VST3 and Standalone on Windows and Linux.
 
 ![The Rig page: the Starter Rig's Peavey 5150 capture on stage, the signal chain above it](docs/screenshots/01-rig-amp.jpg)
 
@@ -200,6 +200,7 @@ Browse, sign in and download. See [TONE3000](#tone3000).
 
 - **Appearance:** Dark or Light theme; window size from 75% to 200%.
 - **Input:** the guitar's input channel.
+- **Amp oversampling:** Off, 2x or 4x. High-gain captures add false notes (aliasing) to high notes and bends; oversampling removes most of them (the starter 5150 at the 24th fret of the high E: 12 dB less at 2x, over 40 dB less at 4x). 2x doubles the amp's CPU and 4x multiplies it by four, so start with 2x; clean amps don't need it. Saved with the project, not with presets; Copycat and captures with an LSTM play as usual.
 - **Input calibration:** set *Interface level* to your interface's input level at 0 dBFS, in dBu (see its manual), so captures react like the real amp.
 - **Tuner and tempo:** A4 reference, *Mute while tuning*, *Follow host tempo*, and the **Tempo** knob.
 - **Metronome:** on/off (always off when the plugin opens), Level, and Accent (a higher click every 2 to 7 beats). The light flashes on every click. In the header, beside the tuner: a screen with the tempo and a dot for each beat of the bar, **Click** (on/off) and **TAP**. Change the tempo on the screen: drag up or down (Shift: fine), scroll, or double-click and type it. While it follows REAPER's tempo the screen says HOST. Right-click the screen for level, accent and *Follow host tempo*.
@@ -216,6 +217,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 **Up to three of each pedal.** Two overdrives in a row, a delay before the amp and another after the cab, two Copycats with different captures: each copy has its own settings in every scene.
 - **+** in the chain lists the pedals not on the board first; the next copy of one already there (*Purr Drive 2*, *Purr Drive 3*) is under *Another copy of a pedal on the board*.
+- Slink, Shadow and Tail Chaser: one of each.
 - Right-click a pedal > **Duplicate** puts the next copy right after it, with the same settings (and the same capture or room, for Copycat and Alley). Change it from there.
 - In REAPER the copies have their own parameters (*Overdrive 2 Drive*, ...), at the end of the list. Tap tempo sets every delay on *Free*.
 
@@ -227,7 +229,7 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Claw | Distortion | Gain, Tone, Level | |
 | Hairball | Fuzz | Fuzz, Tone, Level | |
 | Prowl Wah | Wah | Position, Q, Mode, Sensitivity | Expression or Auto (follows your picking) |
-| Hush | Gate | Threshold, Release | listens to the clean guitar, wherever it sits |
+| Hush | Gate | Threshold, Release, Hold, Range | listens to the clean guitar, wherever it sits; Hold: how long it stays open after you stop (up it for staccato gaps); Range: how far down it closes (100 dB is silence, 20 to 40 dB only tames the hum) |
 | Pride Chorus | Chorus | Rate, Depth, Mix | |
 | Rosette | Phaser | Rate, Depth, Feedback, Stages | |
 | Whisker | Flanger | Rate, Depth, Feedback, Manual | |
@@ -242,6 +244,8 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 | Yowl | Pitch shifter (whammy) | Position, Interval, Mix | heel down = your guitar; toe down = the interval (+2 octaves to −2 octaves) |
 | Copycat | NAM capture | Gain, Level | runs a NAM capture of a pedal; its screen shows the capture |
 | Alley | Space | Mix, Level | the room your guitar plays in: a room IR (stereo, up to 8 s); trails |
+| Slink | Drop tune | Semitones (0 to −12), Mix | the whole guitar tuned down, chords included; put it first, on the clean guitar. Pick attacks come 2 to 6 ms late; at −12 chords get a little grainy |
+| Shadow | Stereo doubler | Time (1 to 30 ms), Wander, Lows, Left | one guitar becomes two: one side is a copy a little late that drifts like a second take; below Lows both sides stay the same; Left puts the copy on the left. After the cab, in stereo (on a mono output it does nothing) |
 | Tail Chaser | Looper | Level | up to 60 s; one per board; see below |
 | Sphinx | Transparent overdrive (after the Klon Centaur) | Gain, Treble, Output | one Gain knob turns the drive up and the clean down (some clean always stays); a clean boost at the bottom |
 | Old Tom | Analog delay (after the Deluxe Memory Man) | Delay (30 to 550 ms), Feedback, Blend, Depth, Rate, Square, Sync | repeats darker the longer the delay; Feedback runs away at the top; Rate: Chorus, Medium or Vibrato; Square jumps between two delay times; Sync snaps the delay to the note value nearest the Delay knob at the tempo (a sixteenth to a dotted quarter); trails |
@@ -271,9 +275,11 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 - **Alley:**
   - Click its screen: load a room IR (`.wav`, `.aif`, `.flac`), find a *space* on TONE3000, or clear it.
   - Or drop a file on the pedal.
-- **Yowl and Litter** are made for single notes. On chords, Yowl warbles like a hardware whammy, and Litter fades out. Yowl's shifted sound trails your playing by a few milliseconds (about 6 ms on high notes, up to 25 ms on a low E1), as hardware whammies do.
+- **Yowl and Litter** are made for single notes. On chords, Yowl warbles like a hardware whammy, and Litter fades out; to tune chords down, use Slink. Yowl's shifted sound trails your playing by a few milliseconds (about 6 ms on high notes, up to 25 ms on a low E1), as hardware whammies do.
 - **Latency:**
   - Overdrive, Distortion and Fuzz are oversampled and add about 3 samples each, only when a scene of the preset uses them.
+  - Slink adds 2 ms, only when a scene of the preset uses it.
+  - Amp oversampling (Settings) adds 3 to 4 samples.
   - Everything else, Alley included, adds none at 48 kHz.
   - The header shows the total.
 
@@ -308,12 +314,17 @@ The plugin installs these into the preset folder the first time it opens. It nev
 | 5 | Blues | Clean Blues, Edge, Lead, Dumble, Slapback, Trem Clean | Fender '65 Deluxe Reverb, plain and with a Klon (payday), 1976 Deluxe Reverb with the Dumble ODS mod (dahmanmusic); 1966 Deluxe Reverb 1x12 (guayabo2225), Matchless 2x12 |
 | 6 | Funk Machine | Quack (Meow), Chewy (Snarl, Boost and Down), Thump, Phase Funk, Sphinx Crunch, Dirty Funk, Wah Lead, Slap Clean (Old Tom) | the starter tones |
 | 7 | Dream Machine | Swell Pad (Stalk), Backwards (Savanna Reverse), Flerb, Old Tom, Poly Clouds (Stalk Poly, Shimmer), Violin Fuzz, Pulse (Stalk Loop, Echo), Sphinx Lead | the starter tones |
+| 8 | A2 High Gain | Recto Rhythm, 5150 Chug, Satan, Down a Tone and Down Two Tones (Slink), Wide Rhythm (Shadow), Lead, Glass Clean | Mesa Dual Rectifier Rev F with an OD808 (AmalgamAudio), Peavey 5150 with a Maxon into a Mesa 4x12 (jpisoutoftune), Randall Satan 50 (olaenglund), Roland JC-120 (TONE3000) |
+| 9 | A2 Rock | 800 Crunch, 2203 Lead, AC30 Chime, Super Edge, Half Step Down (Slink), Two Guitars (Shadow), Surf Trem, Solo Echo | Marshall JCM800 with a 1960 V30 (flaviospanker), 1975 Marshall JMP 2203, 1964 Vox AC30 Top Boost and 1965 Fender Super Reverb (AmalgamAudio) |
+| 10 | A2 Cleans | Boutique, Deluxe Spring, Super Country, Jazz Chorus, Pushed (Sphinx), Wide Clean (Shadow), Trem Ballad, Ambient | Two-Rock SSS (AmalgamAudio), Fender '65 Deluxe Reverb reissue (gindabestari), 1977 Fender Super Reverb and Roland JC-120 (TONE3000) |
+
+The three A2 presets use some of TONE3000's most downloaded A2 captures (1 January 2027). Each is a whole rig, cab and microphones included, so the cab is off in their scenes. Their numbers move up if a preset of yours already uses one.
 
 Factory presets keep their tones as TONE3000 ids, not as file paths, so they work on any computer:
 - a tone already in your TONE3000 library plays at once;
 - any other tone shows as *Missing* and downloads by itself once you are signed in to TONE3000 (TONE3000 page > *Connect...*).
 
-The scenes are levelled to within about 1 dB of each other, with leads about 1.5 dB above. Set the overall level with Output.
+The scenes are levelled to within about 1 dB of each other, with leads about 1.5 dB above (in the A2 presets, among the scenes of the same amp). Set the overall level with Output.
 
 ## TONE3000
 
@@ -390,7 +401,7 @@ The project saves the whole rig: the preset, the scene, every knob and the files
 |---|---|
 | No sound | **Guitar on** in Settings (the right input?); the input meter moves?; the **Tuner** is not on (it mutes); the track is armed with monitoring; the amp slot has a capture; Output is not at minimum |
 | Sound only on one side, or the guitar in both input channels | Settings > Input > Guitar on: Input 1 or Input 2, not both |
-| Crackles or dropouts | Raise the buffer (128 to 256); the CPU in the header; each NAM capture costs a few percent, and A2 or "lite" captures cost less |
+| Crackles or dropouts | Raise the buffer (128 to 256); the CPU in the header; each NAM capture costs a few percent, and A2 or "lite" captures cost much less; Settings > *Amp oversampling* off or 2x |
 | A slot says *Missing* | The file moved or was deleted. Load it again, or sign in to TONE3000 so it downloads again |
 | *Could not load* on a slot | The file is not a NAM capture (`.nam`) or an IR (`.wav`, `.aif`, `.flac`); the message says why |
 | Footswitch does nothing | The MIDI monitor (Presets page): nothing there? In REAPER, see the MIDI send steps above; in VST3, use Control Change, not Program Change |
@@ -468,7 +479,7 @@ Dark Prowler is made by Daniel Andrade (Datharniel), Copyright © 2026. It is fr
 
 You may use, share and change it for free. Whoever shares a build, even for money, must also offer its complete source code under the same licence. To use the code in a closed-source or commercial product instead, ask for a commercial licence (see [NOTICE.md](NOTICE.md)).
 
-Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, Signalsmith Stretch and Linear, and the Inter and Metal Mania typefaces. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
+Built with JUCE (AGPLv3), NeuralAmpModelerCore, Eigen, nlohmann/json, AudioDSPTools, TONE3000's NAM A2 Engine and parts of its plugin (Slink, Shadow), Signalsmith Stretch and Linear, and the Inter and Metal Mania typefaces. See [THIRD_PARTY.md](THIRD_PARTY.md) for every licence and what it requires.
 
 Giving a build to anyone is distribution. Because of JUCE's AGPLv3, whoever gets a build may ask for its complete source code.
 

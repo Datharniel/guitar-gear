@@ -221,6 +221,7 @@ private:
 
     void timerCallback() override { updateFromEngine(); }
     Engine::Settings readSettings() const noexcept;
+    void updateAmpOversampling(); // message thread: the setting, when it changed
     float value(int index) const noexcept;
     void setFromAudioThread(int index, float normalised) noexcept;
     void switchSceneFromAudioThread(int scene) noexcept;

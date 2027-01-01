@@ -245,6 +245,7 @@ void PresetsPage::resized()
 SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& theme, float scale)
     : processor(processorToUse),
       inputChannelAttachment(processorToUse.getParameters(), params::id::inputChannel, inputChannel),
+      oversamplingAttachment(processorToUse.getParameters(), params::id::ampOversampling, oversampling),
       calibrateAttachment(processorToUse.getParameters(), params::id::calibrationOn, calibrate),
       tunerMuteAttachment(processorToUse.getParameters(), params::id::tunerMute, tunerMute),
       followHostAttachment(processorToUse.getParameters(), params::id::tempoFollowsHost, followHost),
@@ -291,6 +292,14 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
         inputChannel.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
     }
 
+    oversampling.addItemList(params::oversamplingChoices, 1);
+
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(processor.getParameters().getParameter(params::id::ampOversampling)))
+        oversampling.setSelectedItemIndex(choice->getIndex(), juce::dontSendNotification);
+
+    oversampling.setTooltip("Cleaner high gain: removes the false notes distortion adds to high notes and bends. 2x doubles the amp's CPU, 4x "
+                            "multiplies it by four. Clean amps don't need it. Saved with the project, not with presets");
+
     // The choice items must exist before the attachment shows the value.
     metronomeAccent.addItemList(params::metronomeAccents, 1);
 
@@ -312,7 +321,7 @@ SettingsPage::SettingsPage(PluginProcessor& processorToUse, const juce::String& 
     bluetooth.onClick = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
     bluetooth.setVisible(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone && juce::BluetoothMidiDevicePairingDialogue::isAvailable());
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &calibrate, &tunerMute, &followHost, &interfaceLevel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &size, &inputChannel, &oversampling, &calibrate, &tunerMute, &followHost, &interfaceLevel,
                                                                         &tunerReference, &tempo, &tap, &metronome,
                                                                         &metronomeLevel, &metronomeAccent, &beatLight })
         addAndMakeVisible(c);
@@ -394,8 +403,9 @@ void SettingsPage::paint(juce::Graphics& g)
 
     left.removeFromTop(16);
     auto input = left.removeFromTop(220);
-    drawCard(g, input, "Input");
+    drawCard(g, input, "Input and amp");
     sectionLabel(g, input.reduced(18, 0).withTrimmedTop(48).withHeight(20), "Guitar on");
+    sectionLabel(g, input.reduced(18, 0).withTrimmedTop(48).withHeight(20).withTrimmedLeft(260), "Amp oversampling");
 
     left.removeFromTop(16);
     drawCard(g, left, "Tuner and tempo");
@@ -432,7 +442,7 @@ void SettingsPage::paint(juce::Graphics& g)
     body.removeFromTop(licenceHeight + 8);
 
     drawParagraph(g, body,
-                  "Built with JUCE, NeuralAmpModelerCore (with Eigen, nlohmann/json and AudioDSPTools), Signalsmith Stretch and Linear, "
+                  "Built with JUCE, NeuralAmpModelerCore (with Eigen, nlohmann/json and AudioDSPTools), TONE3000's NAM A2 Engine and parts of its plugin (in Slink and Shadow), Signalsmith Stretch and Linear, "
                   "and the Inter and Metal Mania fonts. Starter amps: NAM captures by Tim R, Phillipe P and Helga B (NAM_models); "
                   "starter cabs: IRs by Adventure Kid. FretMap's guitar: University of Iowa Electronic Music Studios, edited by Nicholaus P. Brosowsky (CC BY 3.0). Powered by TONE3000: each TONE3000 tone belongs to its creator, "
                   "and its licence is shown with it.",
@@ -454,7 +464,9 @@ void SettingsPage::resized()
 
     left.removeFromTop(16);
     auto input = left.removeFromTop(220).reduced(18, 0).withTrimmedTop(74);
-    inputChannel.setBounds(input.removeFromTop(34).removeFromLeft(220));
+    auto inputRow = input.removeFromTop(34);
+    inputChannel.setBounds(inputRow.removeFromLeft(220));
+    oversampling.setBounds(inputRow.withTrimmedLeft(40).removeFromLeft(140));
     input.removeFromTop(12);
     auto calibrationRow = input.removeFromTop(110);
     calibrate.setBounds(calibrationRow.removeFromLeft(200).withSizeKeepingCentre(200, 28));

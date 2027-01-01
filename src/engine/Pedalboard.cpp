@@ -13,11 +13,11 @@ BoardLayout BoardLayout::allPedals()
 {
     BoardLayout layout;
 
-    for (auto type : { PedalType::wah, PedalType::envelopeFilter, PedalType::optoFilter, PedalType::attackDecay, PedalType::capture, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
+    for (auto type : { PedalType::dropTune, PedalType::wah, PedalType::envelopeFilter, PedalType::optoFilter, PedalType::attackDecay, PedalType::capture, PedalType::pitchShifter, PedalType::octaver, PedalType::compressor, PedalType::fuzz, PedalType::distortion,
                        PedalType::overdrive, PedalType::transparentDrive, PedalType::boost, PedalType::gate })
         layout.place(type, PedalZone::pre, numPedalUnits);
 
-    for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::chorus, PedalType::phaser,
+    for (auto type : { PedalType::volume, PedalType::graphicEq, PedalType::doubler, PedalType::chorus, PedalType::phaser,
                        PedalType::flanger, PedalType::vibrato, PedalType::tremolo, PedalType::tapeDelay, PedalType::analogDelay,
                        PedalType::digitalDelay, PedalType::reverb, PedalType::space, PedalType::looper })
         layout.place(type, PedalZone::post, numPedalUnits);

@@ -132,11 +132,11 @@ void Service::download(const Tone& tone, const Model& model, std::function<void(
     });
 }
 
-void Service::recover(int toneId, int modelId, std::function<void(Result<Fetched>)> done)
+void Service::recover(int toneId, int modelId, const juce::String& modelName, std::function<void(Result<Fetched>)> done)
 {
-    run<Result<Fetched>>([this, toneId, modelId]() -> Result<Fetched>
+    run<Result<Fetched>>([this, toneId, modelId, modelName]() -> Result<Fetched>
     {
-        if (const auto existing = library.findModel(toneId, modelId))
+        if (const auto existing = modelId > 0 ? library.findModel(toneId, modelId) : library.findModel(toneId, modelName))
         {
             if (auto entry = library.find(*existing))
             {
@@ -144,7 +144,7 @@ void Service::recover(int toneId, int modelId, std::function<void(Result<Fetched
                 tone.id = toneId;
                 tone.title = entry->toneTitle;
                 Model model;
-                model.id = modelId;
+                model.id = entry->modelId;
                 model.name = entry->modelName;
                 return Result<Fetched>::success({ tone, model, *existing });
             }
@@ -163,9 +163,8 @@ void Service::recover(int toneId, int modelId, std::function<void(Result<Fetched
         if (! models.ok())
             return Result<Fetched>::failure(models.error);
 
-        for (const auto& model : *models.value)
-            if (model.id == modelId)
-                return downloadNow(*tone.value, model);
+        if (const int index = indexOfModel(*models.value, modelId, modelName); index >= 0)
+            return downloadNow(*tone.value, models.value->getReference(index));
 
         return Result<Fetched>::failure({ 404, "The model is no longer in \"" + tone.value->title + "\"." });
     },

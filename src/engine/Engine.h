@@ -110,6 +110,12 @@ public:
     /** Loads a file into a slot in the background. An empty file clears the slot. */
     void requestLoad(SlotKind kind, int slot, const juce::File& file);
 
+    /**
+        Oversamples the amp captures 2 or 4 times (1: off), against the false notes high gain adds (see NamModel).
+        Message thread. A change loads the amp slots again in the background; each keeps playing until then.
+    */
+    void setAmpOversampling(int factor);
+
     /** Applies finished loads and handles failures. Returns true if any slot status changed. */
     bool update();
 
@@ -145,6 +151,7 @@ private:
 
     double sampleRate = 0.0;
     int maxBlock = 0;
+    int ampOversampling = 1;
 
     mutable std::mutex statusMutex;
     std::array<SlotStatus, numSlots> ampStatus, cabStatus, pedalStatus, spaceStatus; // pedal, space: one slot per copy

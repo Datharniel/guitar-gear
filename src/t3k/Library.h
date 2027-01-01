@@ -4,6 +4,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
 #include <optional>
 
 namespace dsg::t3k
@@ -47,9 +48,13 @@ public:
     /** The downloaded file of a model, if it is still on disk. */
     std::optional<juce::File> findModel(int toneId, int modelId) const;
 
+    /** The same by the model's name in its tone, for presets that know no id. */
+    std::optional<juce::File> findModel(int toneId, const juce::String& modelName) const;
+
     static juce::String sanitise(const juce::String& name);
 
 private:
+    std::optional<juce::File> findModelWhere(int toneId, const std::function<bool(const juce::var&)>& matches) const;
     juce::File folderFor(int toneId) const;
 
     juce::File root;
