@@ -53,9 +53,27 @@ tap 0.97 0.90
 tap 0.365 $page; shot 11-presets
 adb shell input swipe $(at 0.75 0.9) $(at 0.75 0.3) 400; sleep 2
 adb shell input swipe $(at 0.75 0.9) $(at 0.75 0.3) 400; sleep 2; shot 12-presets-scrolled
-tap 0.265 0.90 6; shot 13-file-picker   # Add a file...
+# Add a file...: pick one in Android's own file picker. This one is no preset, and the page has to say so by name.
+echo "not a preset" > "$out/Picked by hand.dsgpreset"
+adb push "$out/Picked by hand.dsgpreset" "/sdcard/Download/Picked by hand.dsgpreset" > /dev/null
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download > /dev/null
+tap 0.332 0.90 6; shot 13-file-picker
 adb shell dumpsys window displays | grep -oE 'mCurrentFocus=.*' | head -1
-adb shell input keyevent KEYCODE_BACK; sleep 4
+place() { # the middle of the first thing on the screen with this text
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb exec-out cat /sdcard/ui.xml | python3 -c "
+import re, sys
+m = re.search(r'text=\"[^\"]*' + re.escape(sys.argv[1]) + r'[^\"]*\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', sys.stdin.read())
+print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else None" "$1"
+}
+at_file="$(place 'Picked by hand')"
+if [ -n "$at_file" ] && [ "$at_file" != None ]; then
+    adb shell input tap $at_file; sleep 5; shot 13b-file-picked
+    echo "Picked the file at $at_file"
+else
+    echo "The file is not on the picker's first page"
+    adb shell input keyevent KEYCODE_BACK; sleep 4
+fi
 running || failed "touching it"
 tap 0.12 $page
 
