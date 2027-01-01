@@ -82,6 +82,8 @@ jobs:
           yes | "$tools/sdkmanager" --licenses > /dev/null || true
           "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd" # avdmanager and the emulator do not agree by themselves
+          mkdir -p "$ANDROID_AVD_HOME"
           for model in pixel_8a pixel_8 pixel_7; do
             echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d "$model" --force && { echo "Phone: $model"; break; }
           done
