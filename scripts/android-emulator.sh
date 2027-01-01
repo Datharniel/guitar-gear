@@ -51,6 +51,7 @@ tap 0.525 $page; shot 9-settings
 tap 0.345 0.45; shot 10-audio-settings
 tap 0.97 0.90
 tap 0.365 $page; shot 11-presets
+adb shell input swipe $(at 0.75 0.9) $(at 0.75 0.3) 400; sleep 2
 adb shell input swipe $(at 0.75 0.9) $(at 0.75 0.3) 400; sleep 2; shot 12-presets-scrolled
 tap 0.265 0.90 6; shot 13-file-picker   # Add a file...
 adb shell dumpsys window displays | grep -oE 'mCurrentFocus=.*' | head -1

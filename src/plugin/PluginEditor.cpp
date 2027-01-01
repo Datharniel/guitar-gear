@@ -506,6 +506,10 @@ PluginEditor::~PluginEditor()
 
     content.reset();
     setLookAndFeel(nullptr);
+
+   #if DSG_TOUCH_DEVICE
+    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
+   #endif
 }
 
 void PluginEditor::rebuild()
@@ -515,6 +519,12 @@ void PluginEditor::rebuild()
     ui::setCurrentTheme(settings.theme == "Light" ? ui::Theme::light() : ui::Theme::dark());
     auto newLook = std::make_unique<ui::LookAndFeel>(ui::currentTheme());
     setLookAndFeel(newLook.get());
+
+   #if DSG_TOUCH_DEVICE
+    // Menus and boxes outside the editor too: with a finger they need this look's larger items.
+    juce::LookAndFeel::setDefaultLookAndFeel(newLook.get());
+   #endif
+
     lookAndFeel = std::move(newLook);
 
     content = std::make_unique<Content>(pluginProcessor, settings);
