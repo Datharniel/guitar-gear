@@ -76,7 +76,7 @@ More in [docs/LINUX.md](docs/LINUX.md).
 
 1. **Standalone:** open the app, then Options > Audio/MIDI Settings. Choose your audio interface, 48 kHz, and a buffer of 128 samples (64 if your computer keeps up). The audio input is never muted at launch: the guitar is the input.
 2. **Settings > Input > Guitar on:** the input your guitar is plugged into (Input 1, Input 2 or both).
-3. Play: the **Starter Rig** opens with four amps and their cabs already loaded (the [starter tones](#starter-tones)), and eight scenes: Distortion, Clean, Ambient Clean, Crunch, Chime, Lead, Funk and Swells. No account and no download needed. Two more presets play on the same tones: **Funk Machine** and **Dream Machine**.
+3. Play: the **Starter Rig** opens with four amps and their cabs already loaded (the [starter tones](#starter-tones)), and eight scenes: Distortion, Clean, Ambient Clean, Crunch, Chime, Lead, Funk and Swells. No account and no download needed. The other presets download their amps once you sign in to TONE3000 (free).
 4. Set **Input** in the header so the input meter peaks around the middle. Set **Output** for your listening level.
 5. For more amps, load your own `.nam` captures and IR `.wav` files into the slots, or find thousands on the TONE3000 page (free account). If the Starter Rig's amps were removed, a short setup asks for an amp.
 
@@ -302,29 +302,33 @@ Before the amp the pedals are mono; after the cab they are stereo. Any pedal can
 
 ### Factory presets
 
-The plugin installs these into the preset folder the first time it opens. It never overwrites a preset of yours with the same name, and a factory preset you delete stays deleted. (One exception: a Starter Rig you never changed moves on with the versions. 0.1's empty one got the starter tones, and 0.2's six scenes get Funk and Swells. Change anything in it, or learn a footswitch in it, and it is yours and stays as it is.)
+The plugin installs these into the preset folder the first time it opens, and it never changes a preset of yours:
+
+- A factory preset you never changed moves on with the versions: 1.2.0 replaces presets 1 to 7 of earlier versions with the A2 ones below.
+- One you changed (a knob, a tone, a name, a footswitch learned in it) is yours and stays as it is. The new one goes beside it, as for example *Classic Rock A2*, with the next free number.
+- One you deleted stays deleted.
 
 | # | Preset | Scenes | Tones (TONE3000, by their creators) |
 |---|---|---|---|
 | 0 | Starter Rig | Distortion, Clean, Ambient Clean, Crunch, Chime, Lead, Funk (Meow), Swells (Stalk, Old Tom) | the [starter tones](#starter-tones) (no TONE3000 needed) |
-| 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient, Crunch, Atmos Lead | EVH 5150 50W Stealth (petrc), 1971 Fender Twin Reverb (dahmanmusic), Mesa Dual Rectifier 2025 (Deathblossomaudio); Mesa Oversized 4x12 V30 (jpisoutoftune), Mesa OS 4x12 (scottcorgan), Matchless 2x12 (wendycabs) |
-| 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | the same |
-| 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | Marshall Plexi Super Lead 1959 (diogodamin), 1971 Fender Twin Reverb, Vox AC30HW (bhindman); Marshall 1960TV 4x12 Greenback (OutmodedElectronics), Matchless 2x12 |
-| 4 | Hard Rock | Rhythm, Lead, Clean, Plexi, Wah Solo (expression pedal on the wah), Big Rhythm | Marshall JCM800 2203 with an OD808 boost (scottcorgan), 1971 Fender Twin Reverb, Marshall Plexi; Marshall 1960TV Greenback, Matchless 2x12 |
-| 5 | Blues | Clean Blues, Edge, Lead, Dumble, Slapback, Trem Clean | Fender '65 Deluxe Reverb, plain and with a Klon (payday), 1976 Deluxe Reverb with the Dumble ODS mod (dahmanmusic); 1966 Deluxe Reverb 1x12 (guayabo2225), Matchless 2x12 |
-| 6 | Funk Machine | Quack (Meow), Chewy (Snarl, Boost and Down), Thump, Phase Funk, Sphinx Crunch, Dirty Funk, Wah Lead, Slap Clean (Old Tom) | the starter tones |
-| 7 | Dream Machine | Swell Pad (Stalk), Backwards (Savanna Reverse), Flerb, Old Tom, Poly Clouds (Stalk Poly, Shimmer), Violin Fuzz, Pulse (Stalk Loop, Echo), Sphinx Lead | the starter tones |
+| 1 | Modern Metal 8-String | Rhythm, Chug, Lead, Clean, Ambient Clean, Heavy Ambient (Shadow), Crunch, Atmos Lead | EVH 5150 Stealth, red and blue channels (jpisoutoftune), 90s Mesa Dual Rectifier with an 808 (Mad Hatter Amp Lab), Roland JC-120 (TONE3000) |
+| 2 | Modern Metal 6-String | the same, voiced for a 6-string in drop tunings | Peavey 5150 Block Letter, boosted, Friedman BE-100 and Two-Rock SSS (AmalgamAudio), EVH 5150 Stealth, green channel with an SD-1 (jpisoutoftune) |
+| 3 | Classic Rock | Crunch, Lead, Clean, Jangle, Rhythm Boost, Solo Echo | 1967 Marshall JTM-100, 1975 Marshall JMP 2203 and 1964 Vox AC30 Top Boost (AmalgamAudio), 1977 Fender Super Reverb (TONE3000) |
+| 4 | Hard Rock | Rhythm, Lead, Clean, Jubilee, Wah Solo (expression pedal on the wah), Big Rhythm (Shadow) | Marshall JCM800 with a 1960 V30 (flaviospanker), Friedman BE-100 and 1987 Marshall Silver Jubilee (AmalgamAudio), Fender '65 Deluxe Reverb reissue (gindabestari) |
+| 5 | Blues | Clean Blues, Edge, Lead (Sphinx), Two-Rock, Slapback, Trem Clean | 1957 Fender Tweed Bassman, 1965 Fender Super Reverb and Two-Rock SSS (AmalgamAudio), Fender '65 Deluxe Reverb reissue (gindabestari) |
+| 6 | Funk Machine | Quack (Meow), Chewy (Snarl, Boost and Down), Thump, Phase Funk, Sphinx Crunch, Dirty Funk, Wah Lead, Slap Clean (Old Tom) | 1977 Fender Super Reverb and Roland JC-120 (TONE3000), 1964 Vox AC30 Top Boost and 1967 Marshall JTM-100 (AmalgamAudio) |
+| 7 | Dream Machine | Swell Pad (Stalk), Backwards (Savanna Reverse), Flerb, Old Tom, Poly Clouds (Stalk Poly, Shimmer), Violin Fuzz, Pulse (Stalk Loop, Echo), Sphinx Lead | Two-Rock SSS and 1987 Marshall Silver Jubilee (AmalgamAudio), Roland JC-120 (TONE3000), 1994 Matchless C-30 (SIGNAL THEORY AUDIO) |
 | 8 | A2 High Gain | Recto Rhythm, 5150 Chug, Satan, Down a Tone and Down Two Tones (Slink), Wide Rhythm (Shadow), Lead, Glass Clean | Mesa Dual Rectifier Rev F with an OD808 (AmalgamAudio), Peavey 5150 with a Maxon into a Mesa 4x12 (jpisoutoftune), Randall Satan 50 (olaenglund), Roland JC-120 (TONE3000) |
 | 9 | A2 Rock | 800 Crunch, 2203 Lead, AC30 Chime, Super Edge, Half Step Down (Slink), Two Guitars (Shadow), Surf Trem, Solo Echo | Marshall JCM800 with a 1960 V30 (flaviospanker), 1975 Marshall JMP 2203, 1964 Vox AC30 Top Boost and 1965 Fender Super Reverb (AmalgamAudio) |
 | 10 | A2 Cleans | Boutique, Deluxe Spring, Super Country, Jazz Chorus, Pushed (Sphinx), Wide Clean (Shadow), Trem Ballad, Ambient | Two-Rock SSS (AmalgamAudio), Fender '65 Deluxe Reverb reissue (gindabestari), 1977 Fender Super Reverb and Roland JC-120 (TONE3000) |
 
-The three A2 presets use some of TONE3000's most downloaded A2 captures (1 January 2027). Each is a whole rig, cab and microphones included, so the cab is off in their scenes. Their numbers move up if a preset of yours already uses one.
+Presets 1 to 10 use some of TONE3000's most downloaded A2 captures (1 January 2027). Each is a whole rig, cab and microphones included, so the cab is off in their scenes (its high and low cuts still work). A preset's number moves up if one of yours already uses it.
 
-Factory presets keep their tones as TONE3000 ids, not as file paths, so they work on any computer:
+Factory presets name their TONE3000 tones and models, and hold no file paths, so they work on any computer:
 - a tone already in your TONE3000 library plays at once;
 - any other tone shows as *Missing* and downloads by itself once you are signed in to TONE3000 (TONE3000 page > *Connect...*).
 
-The scenes are levelled to within about 1 dB of each other, with leads about 1.5 dB above (in the A2 presets, among the scenes of the same amp). Set the overall level with Output.
+The scenes of one amp are levelled to within about 1 dB of each other, with leads about 1.5 dB above. Different amps are matched by the loudness in their captures. Set the overall level with Output.
 
 ## TONE3000
 

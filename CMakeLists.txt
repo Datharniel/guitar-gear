@@ -168,6 +168,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp
+    src/engine/RetiredFactoryPresets.cpp
     src/engine/FretMapSession.cpp
     src/engine/FretTheory.cpp
     src/engine/GearLook.cpp

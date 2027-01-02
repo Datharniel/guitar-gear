@@ -28,7 +28,7 @@ In the standalone app, Options > Audio/MIDI Settings picks the audio interface (
 Presets, settings and downloaded tones live in `~/.config/DarkProwler`. `uninstall.sh` leaves that folder alone.
 
 - **TONE3000**: open the TONE3000 page and sign in with your own free TONE3000 account to browse and download amps, cabs, pedals and spaces. Signing in opens your web browser.
-- **Factory presets** are in the preset list from the first launch. The Starter Rig, Funk Machine and Dream Machine play on the starter tones that come with the plugin. The others use TONE3000 tones: sign in first, and their amps and cabs download by themselves the first time you load each preset.
+- **Factory presets** are in the preset list from the first launch. The Starter Rig plays on the starter tones that come with the plugin. The others use TONE3000 tones: sign in first, and their amps download by themselves the first time you load each preset.
 - **Presets from a friend**: copy the `.dsgpreset` files into `~/.config/DarkProwler/Presets`.
 
 ## Requirements

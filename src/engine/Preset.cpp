@@ -10,6 +10,9 @@
 
 #include "plugin/Parameters.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace dsg
 {
 
@@ -108,10 +111,11 @@ bool isFirstStarterRig(const PresetParseResult& loaded)
 }
 
 /**
-    True for a Starter Rig still exactly as an earlier version wrote it (`reference`): same files, board and
-    values, no footswitch mappings of its own. Values the file does not have (pedals added since) do not count.
+    True for a factory preset still exactly as an earlier version wrote it (`reference`): same tones, board and
+    values, no footswitch mappings of its own. Values the file does not have (pedals added since) do not count,
+    and neither does where a TONE3000 tone's file is on this computer.
 */
-bool isUntouchedStarterRig(const PresetParseResult& loaded, const Preset& reference)
+bool isUntouched(const PresetParseResult& loaded, const Preset& reference)
 {
     if (! loaded.preset || loaded.preset->name != reference.name)
         return false;
@@ -126,7 +130,23 @@ bool isUntouchedStarterRig(const PresetParseResult& loaded, const Preset& refere
         return true;
     };
 
-    if (! p.midiMappings.empty() || p.amps != reference.amps || p.cabs != reference.cabs || p.capture != reference.capture
+    const auto sameSlots = [](const std::array<SlotFile, Preset::numSlots>& saved, const std::array<SlotFile, Preset::numSlots>& expected)
+    {
+        for (size_t i = 0; i < saved.size(); ++i)
+        {
+            auto slot = saved[i];
+
+            if (expected[i].toneId.isNotEmpty())
+                slot.path = expected[i].path;
+
+            if (! (slot == expected[i]))
+                return false;
+        }
+
+        return true;
+    };
+
+    if (! p.midiMappings.empty() || ! sameSlots(p.amps, reference.amps) || ! sameSlots(p.cabs, reference.cabs) || p.capture != reference.capture
         || p.space != reference.space || ! (BoardLayout::fromVar(p.pedalboard) == BoardLayout::fromVar(reference.pedalboard))
         || ! sameValues(p.values, reference.values))
         return false;
@@ -523,37 +543,63 @@ void PresetLibrary::installFactoryPresets()
 
     rescan();
 
+    // What an earlier version installed under this name, if it has changed since: one the player never touched moves
+    // on with the versions. One they changed (a knob, a tone, a footswitch learned in it) is theirs and stays.
+    const auto retired = retiredFactoryPresets();
+    const auto isUntouchedOldOne = [&retired](const PresetParseResult& loaded, const juce::String& name)
+    {
+        // 0.1's empty Starter Rig gets the starter tones, and 0.2's six scenes get Funk and Swells.
+        if (name == "Starter Rig")
+            return isFirstStarterRig(loaded) || isUntouched(loaded, Preset::starterRig(2));
+
+        return std::any_of(retired.begin(), retired.end(), [&](const Preset& old) { return old.name == name && isUntouched(loaded, old); });
+    };
+    const auto wasRetired = [&retired, installedVersion](const juce::String& name) // since this library last got its presets
+    {
+        return installedVersion > 0 && installedVersion < 4
+               && std::any_of(retired.begin(), retired.end(), [&](const Preset& old) { return old.name == name; });
+    };
+
     for (const auto& preset : factoryPresets())
     {
-        const auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
+        auto file = folder.getChildFile(juce::File::createLegalFileName(preset.name) + Preset::fileExtension);
+        auto installed = preset;
 
-        // One the player deleted stays deleted.
-        if (! file.exists() && installedVersion >= factoryPresetSince(preset.number))
-            continue;
-
-        // A Starter Rig nobody changed moves on with the versions: 0.1's empty one got the starter tones, and
-        // 0.2's six scenes get Funk and Swells. One the player changed is theirs and stays.
-        const auto untouchedStarter = [this, &file, &preset]
+        if (file.exists())
         {
-            if (preset.name != "Starter Rig")
-                return false;
-
             const auto loaded = load(file);
-            return isFirstStarterRig(loaded) || isUntouchedStarterRig(loaded, Preset::starterRig(2));
-        };
 
-        if (! file.exists() || untouchedStarter())
-        {
-            // Program Change picks presets by number: one the player already uses stays theirs.
-            auto installed = preset;
-
-            if (! file.exists() && indexOfNumber(preset.number) >= 0)
+            if (isUntouchedOldOne(loaded, preset.name))
+            {
+                installed.number = loaded.preset->number; // where the player's Program Changes expect it
+            }
+            else if (wasRetired(preset.name))
+            {
+                // Theirs stays as it is; the new one goes beside it, under its own name and number.
+                installed.name = preset.name + " A2";
                 installed.number = nextNumber();
+                file = folder.getChildFile(juce::File::createLegalFileName(installed.name) + Preset::fileExtension);
 
-            juce::String error;
-            save(installed, file, error);
-            rescan();
+                if (file.exists())
+                    continue;
+            }
+            else
+            {
+                continue;
+            }
         }
+        else if (installedVersion >= factoryPresetSince(preset.number))
+        {
+            continue; // one the player deleted stays deleted
+        }
+        else if (indexOfNumber(preset.number) >= 0)
+        {
+            installed.number = nextNumber(); // Program Change picks presets by number: one the player already uses stays theirs
+        }
+
+        juce::String error;
+        save(installed, file, error);
+        rescan();
     }
 
     marker.replaceWithText(juce::String(factoryPresetsVersion));

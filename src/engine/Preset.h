@@ -133,7 +133,8 @@ public:
     /**
         Writes the factory presets (FactoryPresets.h) that are not in the folder yet, once per
         factory version (a hidden marker file remembers it): a preset deleted on purpose stays
-        deleted, and a preset of the same name is never overwritten.
+        deleted. One an earlier version installed and nobody changed is replaced by the new one of its
+        name; any other preset of the same name is never overwritten.
     */
     void installFactoryPresets();
 
