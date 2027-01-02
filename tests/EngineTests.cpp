@@ -279,6 +279,69 @@ TEST_CASE("Engine loads amps and cabs in the background", "[engine]")
     REQUIRE(dsg::test::rmsDb(audio, 4800) > -40.0f);
 }
 
+TEST_CASE("Amp oversampling: changing it while playing loads the amps again, without a click or a gap", "[engine][amp][oversampling]")
+{
+    dsg::Engine engine;
+    engine.prepare(48000.0, 128);
+    engine.requestLoad(dsg::SlotKind::amp, 0, exampleModel("A2.nam"));
+    engine.requestLoad(dsg::SlotKind::pedal, 0, exampleModel("A2.nam"));
+    const auto loaded = [&engine]
+    {
+        return engine.getSlotStatus(dsg::SlotKind::amp, 0).state == Status::loaded
+            && engine.getSlotStatus(dsg::SlotKind::pedal, 0).state == Status::loaded;
+    };
+    REQUIRE(pump(engine, loaded));
+    const int plainLatency = engine.getLatencySamples();
+    REQUIRE_FALSE(engine.getSlotStatus(dsg::SlotKind::amp, 0).detail.contains("oversampled"));
+
+    dsg::Engine::Settings settings;
+    std::vector<float> tone(48000 * 4);
+
+    for (size_t i = 0; i < tone.size(); ++i)
+        tone[i] = 0.05f * (float) std::sin(2.0 * juce::MathConstants<double>::pi * 110.0 * (double) i / 48000.0);
+
+    size_t position = 0;
+    const auto play = [&](size_t until)
+    {
+        for (; position + 128 <= until; position += 128)
+        {
+            engine.process(tone.data() + position, 128, settings);
+            engine.update();
+            juce::Thread::sleep(position % 1280 == 0 ? 1 : 0);
+        }
+    };
+
+    play(48000);
+    engine.setAmpOversampling(2);
+
+    while (position + 128 <= 48000 * 3 && ! (loaded() && engine.getSlotStatus(dsg::SlotKind::amp, 0).detail.contains("oversampled 2x")))
+        play(position + 128);
+
+    REQUIRE(engine.getSlotStatus(dsg::SlotKind::amp, 0).detail.contains("oversampled 2x"));
+    REQUIRE_FALSE(engine.getSlotStatus(dsg::SlotKind::pedal, 0).detail.contains("oversampled")); // amps only
+    play(tone.size());
+
+    CHECK(engine.getLatencySamples() > plainLatency);
+    CHECK(engine.getLatencySamples() < plainLatency + 12);
+
+    const float steady = maxStep(tone, 24000, 47000);
+    CHECK(maxStep(tone, 47000, tone.size()) < 1.5f * steady);
+
+    // No hole either: every 10 ms is about as loud as before.
+    const auto level = [&tone](size_t from)
+    {
+        double sum = 0.0;
+
+        for (size_t i = from; i < from + 480; ++i)
+            sum += (double) tone[i] * tone[i];
+
+        return std::sqrt(sum / 480.0);
+    };
+
+    for (size_t from = 47000; from + 480 < tone.size(); from += 480)
+        REQUIRE(level(from) > 0.6 * level(40000));
+}
+
 TEST_CASE("Amp power switch: off passes the guitar straight to the cab, with no click either way", "[engine][amp]")
 {
     dsg::Engine engine;

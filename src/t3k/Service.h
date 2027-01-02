@@ -57,7 +57,7 @@ public:
         the model again and downloads it. A 403/404 error means the tone became
         private or was deleted (offer Load Tone for a replacement).
     */
-    void recover(int toneId, int modelId, std::function<void(Result<Fetched>)> done);
+    void recover(int toneId, int modelId, const juce::String& modelName, std::function<void(Result<Fetched>)> done);
 
     /** The "uses TONE3000" notice was shown once (saved in the library folder). */
     bool hasSeenIntroduction() const;

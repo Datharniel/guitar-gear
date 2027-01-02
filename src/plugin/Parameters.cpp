@@ -227,7 +227,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 addPedal({ pedal.type, copy });
 
     // Controls added to pedals after their release, oldest additions first (0.3.2: Old Tom's Sync, Stalk's Loop).
-    for (int hint = milestone14VersionHint; hint <= newestVersionHint; ++hint)
+    const auto addLaterControls = [&layout](int hint)
     {
         for (int u = 0; u < numPedalUnits; ++u)
         {
@@ -241,7 +241,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 if (pedal.parameters[k].versionHint == hint && pedal.versionHint < hint)
                     layout.add(pedalParameter(unitInfo(unit), (int) k, hint));
         }
-    }
+    };
+
+    for (int hint = milestone14VersionHint; hint <= version032Hint; ++hint)
+        addLaterControls(hint);
+
+    // January 2027: Slink and Shadow, then Hush's Hold and Range, then the amp's oversampling.
+    for (const auto& pedal : pedalCatalog())
+        if (pedal.versionHint == newestVersionHint)
+            addPedal(pedal.type);
+
+    addLaterControls(newestVersionHint);
+
+    // Changing it loads the captures again, so hosts can't automate it.
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id::ampOversampling, newestVersionHint }, "Amp Oversampling",
+                                                            oversamplingChoices, 0,
+                                                            juce::AudioParameterChoiceAttributes().withAutomatable(false)));
 
     return layout;
 }

@@ -9,6 +9,8 @@
 #include "NAM/slimmable.h"
 #include "json.hpp"
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -30,19 +32,105 @@ std::mutex& resamplerSetupMutex()
 
 constexpr double minimumMemorySeconds = 0.1;
 constexpr double maximumMemorySeconds = 0.5;
+
+/** Whether oversampling works on a capture and does anything: not for an LSTM (anywhere in it) or a linear one. */
+bool canOversample(const nlohmann::json& model)
+{
+    const std::function<bool(const nlohmann::json&)> hasLstm = [&hasLstm](const nlohmann::json& node)
+    {
+        if (node.is_object())
+        {
+            if (const auto it = node.find("architecture"); it != node.end() && it->is_string() && it->get<std::string>() == "LSTM")
+                return true;
+
+            for (const auto& [key, child] : node.items())
+                if (key != "weights" && hasLstm(child))
+                    return true;
+        }
+        else if (node.is_array() && ! node.empty() && ! node.front().is_number())
+        {
+            for (const auto& child : node)
+                if (hasLstm(child))
+                    return true;
+        }
+
+        return false;
+    };
+
+    return model["architecture"].get<std::string>() != "Linear" && ! hasLstm(model);
+}
 } // namespace
+
+//==============================================================================
+/** The captures taking turns at N times the rate (see the class comment), between JUCE's half-band filters. */
+class NamModel::Oversampler
+{
+public:
+    /** `others`: the N - 1 copies of the capture besides the first. */
+    explicit Oversampler(std::vector<std::unique_ptr<nam::DSP>> others)
+        : copies(std::move(others)),
+          filters(1, copies.size() == 1 ? 1 : 2, juce::dsp::Oversampling<double>::filterHalfBandPolyphaseIIR, true, false)
+    {
+    }
+
+    int factor() const noexcept { return (int) copies.size() + 1; }
+
+    void prepare(double rate, int maximumFrames)
+    {
+        for (auto& copy : copies)
+            copy->Reset(rate, maximumFrames);
+
+        filters.reset();
+        filters.initProcessing((size_t) maximumFrames);
+        in.assign((size_t) maximumFrames, 0.0);
+        out.assign((size_t) maximumFrames, 0.0);
+    }
+
+    /** In samples at the capture's rate. */
+    double latency() const { return filters.getLatencyInSamples(); }
+
+    void process(nam::DSP& first, const double* input, double* output, int numFrames)
+    {
+        const double* const inputs[] { input };
+        const auto raised = filters.processSamplesUp(juce::dsp::AudioBlock<const double>(inputs, 1, (size_t) numFrames));
+        double* samples = raised.getChannelPointer(0);
+        const int n = factor();
+
+        for (int turn = 0; turn < n; ++turn)
+        {
+            for (int i = 0; i < numFrames; ++i)
+                in[(size_t) i] = samples[i * n + turn];
+
+            double* modelIn = in.data();
+            double* modelOut = out.data();
+            (turn == 0 ? first : *copies[(size_t) turn - 1]).process(&modelIn, &modelOut, numFrames);
+
+            for (int i = 0; i < numFrames; ++i)
+                samples[i * n + turn] = out[(size_t) i];
+        }
+
+        double* const outputs[] { output };
+        juce::dsp::AudioBlock<double> lowered(outputs, 1, (size_t) numFrames);
+        filters.processSamplesDown(lowered);
+    }
+
+private:
+    std::vector<std::unique_ptr<nam::DSP>> copies;
+    juce::dsp::Oversampling<double> filters;
+    std::vector<double> in, out;
+};
 
 //==============================================================================
 class NamModel::Resampler
 {
 public:
-    Resampler(nam::DSP& modelToWrap, double modelRate, double hostRate, int maxHostBlock)
+    Resampler(NamModel& owner, double modelRate, double hostRate, int maxHostBlock)
         : container(modelRate),
-          model(modelToWrap)
+          model(owner)
     {
         // Stored once: a lambda capturing only `this` fits std::function's small buffer,
         // so the copies made by ProcessBlock never allocate.
-        processModel = [this](double** in, double** out, int numFrames) { model.process(in, out, numFrames); };
+        processModel = [this](double** in, double** out, int numFrames) { model.runModel(in, out, numFrames); };
 
         const std::lock_guard<std::mutex> lock(resamplerSetupMutex());
         container.Reset(hostRate, maxHostBlock);
@@ -57,14 +145,15 @@ public:
 
 private:
     ::dsp::ResamplingContainer<double, 1, 12> container;
-    nam::DSP& model;
+    NamModel& model;
     std::function<void(double**, double**, int)> processModel;
 };
 
 //==============================================================================
+NamModel::NamModel() = default;
 NamModel::~NamModel() = default;
 
-NamModel::LoadResult NamModel::load(const juce::File& fileToLoad, double hostRate, int maxHostBlock)
+NamModel::LoadResult NamModel::load(const juce::File& fileToLoad, double hostRate, int maxHostBlock, int oversampling)
 {
     LoadResult result;
 
@@ -141,6 +230,18 @@ NamModel::LoadResult NamModel::load(const juce::File& fileToLoad, double hostRat
 
         loaded->info.slimmable = dynamic_cast<nam::SlimmableModel*>(dspModel.get()) != nullptr;
         loaded->model = std::move(dspModel);
+
+        if (const int factor = oversampling >= 4 ? 4 : oversampling >= 2 ? 2 : 1; factor > 1 && canOversample(json))
+        {
+            std::vector<std::unique_ptr<nam::DSP>> copies;
+
+            for (int i = 1; i < factor; ++i)
+                copies.push_back(nam::get_dsp(json, data));
+
+            loaded->oversampler = std::make_unique<Oversampler>(std::move(copies));
+            loaded->info.oversampling = factor;
+        }
+
         loaded->prepare(hostRate, maxHostBlock);
 
         result.model = std::move(loaded);
@@ -170,14 +271,24 @@ void NamModel::prepare(double hostRate, int maxHostBlock)
         // The resampler hands the model at most ceil(chunk * modelRate / hostRate) samples; add a margin.
         const int innerMaximum = (int) std::ceil((double) chunkSize * modelRate / hostRate) + 2;
         model->Reset(modelRate, innerMaximum);
-        resampler = std::make_unique<Resampler>(*model, modelRate, hostRate, chunkSize);
+
+        if (oversampler != nullptr)
+            oversampler->prepare(modelRate, innerMaximum);
+
+        resampler = std::make_unique<Resampler>(*this, modelRate, hostRate, chunkSize);
         latencySamples = resampler->getLatency();
     }
     else
     {
         model->Reset(hostRate, chunkSize);
         latencySamples = 0;
+
+        if (oversampler != nullptr)
+            oversampler->prepare(hostRate, chunkSize);
     }
+
+    if (oversampler != nullptr)
+        latencySamples += (int) std::lround(oversampler->latency() * (needsResampling ? hostRate / modelRate : 1.0));
 
     const double memorySeconds = juce::jlimit(minimumMemorySeconds, maximumMemorySeconds,
                                               (double) model->GetPrewarmSamples() / modelRate);
@@ -185,6 +296,14 @@ void NamModel::prepare(double hostRate, int maxHostBlock)
 
     inputChunk.assign((size_t) chunkSize, 0.0);
     outputChunk.assign((size_t) chunkSize, 0.0);
+}
+
+void NamModel::runModel(double** input, double** output, int numFrames)
+{
+    if (oversampler != nullptr)
+        oversampler->process(*model, input[0], output[0], numFrames);
+    else
+        model->process(input, output, numFrames);
 }
 
 bool NamModel::process(const float* input, float* output, int numSamples) noexcept
@@ -206,7 +325,7 @@ bool NamModel::process(const float* input, float* output, int numSamples) noexce
             if (resampler != nullptr)
                 resampler->process(&in, &out, count);
             else
-                model->process(&in, &out, count);
+                runModel(&in, &out, count);
 
             for (int i = 0; i < count; ++i)
             {
@@ -243,7 +362,7 @@ void NamModel::processSilence(int numSamples) noexcept
             if (resampler != nullptr)
                 resampler->process(&in, &out, count);
             else
-                model->process(&in, &out, count);
+                runModel(&in, &out, count);
         }
     }
     catch (...)

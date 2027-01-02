@@ -47,6 +47,8 @@ Style styleFor(PedalType type)
         case PedalType::envelopeFilter: return { 0xff121113, 0xffff5aa8, PedalIcon::fangs, 0.55f, "Snarl" };
         case PedalType::optoFilter: return { 0xfff7c6da, 0xff1a1416, PedalIcon::meow, 0.45f, "Meow" };
         case PedalType::attackDecay: return { 0xff2b2230, 0xffd9a99b, PedalIcon::eyes, 0.6f, "Stalk" }; // night, rose-gold print
+        case PedalType::dropTune: return { 0xff7a2f6b, 0xfff6e3ee, PedalIcon::slink, 0.55f, "Slink" }; // a dark orchid
+        case PedalType::doubler: return { 0xffb9b3bd, 0xff2a1824, PedalIcon::shadow, 0.45f, "Shadow" }; // silver, plum print
     }
 
     return { 0xff333333, 0xffffffff, PedalIcon::catHead, 0.5f, "" };
@@ -82,7 +84,7 @@ juce::String shortLabel(juce::String name)
     if (name.endsWith(" Hz"))
         return name.upToFirstOccurrenceOf(" ", false, false);
 
-    return name.replace("Sensitivity", "Sens").replace("Pre-Delay", "Pre-Dly").replace("Saturation", "Sat").replace("Feedback", "Fdbk");
+    return name.replace("Sensitivity", "Sens").replace("Pre-Delay", "Pre-Dly").replace("Saturation", "Sat").replace("Semitones", "Semis").replace("Threshold", "Thresh").replace("Feedback", "Fdbk");
 }
 
 /** A choice as a pedal's small screen shows it: capitals, the long words shortened. */

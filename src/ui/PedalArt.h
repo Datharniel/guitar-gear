@@ -41,7 +41,9 @@ enum class PedalIcon
     pocketWatch, // Old Tom (analog delay)
     fangs,    // Snarl (envelope filter)
     meow,     // Meow (opto envelope filter)
-    eyes      // Stalk (attack and decay swells)
+    eyes,     // Stalk (attack and decay swells)
+    slink,    // Slink (drop tune)
+    shadow    // Shadow (stereo doubler)
 };
 
 struct PedalFinish

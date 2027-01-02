@@ -17,6 +17,7 @@ struct SlotFile
     juce::String path;
     juce::String toneId, modelId; // TONE3000 identifiers (milestone 5), empty for files from disk
     juce::String look;            // how the gear is drawn ("4x12", "head", "combo 2x12"), chosen by the player; empty = guessed
+    juce::String modelName {};     // instead of modelId in a factory preset: the model's name in its TONE3000 tone
 
     bool isEmpty() const { return path.isEmpty(); }
     bool operator==(const SlotFile&) const = default;
@@ -132,7 +133,8 @@ public:
     /**
         Writes the factory presets (FactoryPresets.h) that are not in the folder yet, once per
         factory version (a hidden marker file remembers it): a preset deleted on purpose stays
-        deleted, and a preset of the same name is never overwritten.
+        deleted. One an earlier version installed and nobody changed is replaced by the new one of its
+        name; any other preset of the same name is never overwritten.
     */
     void installFactoryPresets();
 

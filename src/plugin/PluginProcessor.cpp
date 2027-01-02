@@ -222,6 +222,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int maximumExpectedSample
     // Everything the audio thread needs is allocated here.
     currentSampleRate = sampleRate;
     preparedBlockSize = juce::jmax(16, maximumExpectedSamplesPerBlock);
+    updateAmpOversampling();
     engine.prepare(sampleRate, preparedBlockSize);
     limiter.prepare(sampleRate);
     metronome.prepare(sampleRate);
@@ -744,6 +745,7 @@ void PluginProcessor::updateFromEngine()
         if (held != heldDrumKits.end())
             heldDrumKits.erase(held);
     }
+    updateAmpOversampling();
     bool changed = engine.update();
 
     // MIDI-driven parameter changes: make them real so the host and the UI see them.
@@ -843,6 +845,11 @@ void PluginProcessor::toggleDrums()
     parameter->beginChangeGesture();
     parameter->setValueNotifyingHost(parameter->getValue() > 0.5f ? 0.0f : 1.0f);
     parameter->endChangeGesture();
+}
+
+void PluginProcessor::updateAmpOversampling()
+{
+    engine.setAmpOversampling(1 << juce::jlimit(0, 2, juce::roundToInt(parameters.getRawParameterValue(params::id::ampOversampling)->load())));
 }
 
 void PluginProcessor::updateLatency()
@@ -952,6 +959,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     // So are the drums (they would start playing over the first thing the player does).
     if (auto* drumSwitch = parameters.getParameter(params::id::drumsOn))
         drumSwitch->setValueNotifyingHost(0.0f);
+    updateAmpOversampling(); // before the slots load
     engine.restoreSlots(slots.isValid() ? slots : juce::ValueTree(Engine::slotsTreeType));
     rig->recoverMissingModels(); // TONE3000 models of the project that are no longer on disk
     bumpStatusVersion();

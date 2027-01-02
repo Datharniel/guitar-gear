@@ -31,6 +31,7 @@ inline constexpr const char* ampMiddle = "amp_middle";
 inline constexpr const char* ampTreble = "amp_treble";
 inline constexpr const char* ampLevel = "amp_level";
 inline constexpr const char* ampNormalise = "amp_normalise";
+inline constexpr const char* ampOversampling = "amp_oversampling"; // January 2027: rig scope
 inline constexpr const char* ampOn = "amp_on"; // milestone 10: the amp's power switch (bypass), per scene
 
 // Cab
@@ -67,6 +68,9 @@ inline constexpr const char* drumsLevel = "drum_level";
 
 /** Version hint for the drum machine's parameters (milestone 11). */
 inline constexpr int drumsVersionHint = 6;
+
+/** Oversampling of the amp captures: 1x, 2x or 4x (the factor is 1 << index). */
+inline const juce::StringArray oversamplingChoices { "Off", "2x", "4x" };
 
 /** Metronome accent choices: none, or every 2 to 7 beats. */
 inline const juce::StringArray metronomeAccents { "None", "Every 2", "Every 3", "Every 4", "Every 5", "Every 6", "Every 7" };

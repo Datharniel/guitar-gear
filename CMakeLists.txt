@@ -21,7 +21,7 @@ set(DSG_COMPANY_NAME      "Datharniel")
 set(DSG_BUNDLE_ID         "com.datharniel.darkprowler")
 set(DSG_MANUFACTURER_CODE "Snad")   # 4 chars, at least one upper-case letter
 set(DSG_PLUGIN_CODE       "Dsgg")   # 4 chars, exactly one upper-case letter
-set(DSG_VERSION           "1.1.0")
+set(DSG_VERSION           "1.2.0")
 
 project(DarkProwler VERSION ${DSG_VERSION} LANGUAGES C CXX)   # JUCE 9 requires C
 
@@ -168,6 +168,7 @@ target_sources(dsg_shared INTERFACE
     src/engine/DrumLibrary.cpp
     src/engine/Engine.cpp
     src/engine/FactoryPresets.cpp
+    src/engine/RetiredFactoryPresets.cpp
     src/engine/FretMapSession.cpp
     src/engine/FretTheory.cpp
     src/engine/GearLook.cpp

@@ -924,6 +924,12 @@ Rig::Recovery Rig::getRecovery(SlotKind kind, int slot) const
     return kind == SlotKind::amp ? ampRecovery[(size_t) slot] : kind == SlotKind::cab ? cabRecovery[(size_t) slot] : kind == SlotKind::pedal ? captureRecovery[(size_t) slot] : spaceRecovery[(size_t) slot];
 }
 
+std::optional<juce::File> Rig::findInLibrary(const SlotFile& slot) const
+{
+    const int toneId = slot.toneId.getIntValue(), modelId = slot.modelId.getIntValue();
+    return modelId > 0 ? tone3000Library.findModel(toneId, modelId) : tone3000Library.findModel(toneId, slot.modelName);
+}
+
 void Rig::resolveSlotFiles()
 {
     // Slots that name a TONE3000 model: its file in the library, wherever this computer keeps it.
@@ -936,13 +942,13 @@ void Rig::resolveSlotFiles()
             const int toneId = slot.toneId.getIntValue();
             const int modelId = slot.modelId.getIntValue();
 
-            if (toneId <= 0 || modelId <= 0)
+            if (toneId <= 0 || (modelId <= 0 && slot.modelName.isEmpty()))
                 continue;
 
             if (juce::File::isAbsolutePath(slot.path) && juce::File(slot.path).existsAsFile())
                 continue;
 
-            if (const auto local = tone3000Library.findModel(toneId, modelId))
+            if (const auto local = findInLibrary(slot))
             {
                 slot.path = local->getFullPathName();
                 continue;
@@ -951,7 +957,7 @@ void Rig::resolveSlotFiles()
             // Not here yet: a path in the library that does not exist, so the slot shows as missing and downloads.
             if (! juce::File::isAbsolutePath(slot.path))
                 slot.path = tone3000Library.getRoot().getChildFile(juce::String(toneId) + " (not downloaded yet)")
-                                .getChildFile(juce::String(modelId)).getFullPathName();
+                                .getChildFile(modelId > 0 ? juce::String(modelId) : t3k::Library::sanitise(slot.modelName)).getFullPathName();
         }
     }
 }
@@ -977,13 +983,13 @@ void Rig::recoverMissingModels()
             const int toneId = stored.toneId.getIntValue();
             const int modelId = stored.modelId.getIntValue();
 
-            if (status.state != Engine::SlotStatus::State::missing || toneId <= 0 || modelId <= 0)
+            if (status.state != Engine::SlotStatus::State::missing || toneId <= 0 || (modelId <= 0 && stored.modelName.isEmpty()))
                 continue;
 
             auto& recovery = recoveryFor(kind, i);
 
             // Moved inside the library (its folder was renamed): no download needed.
-            if (const auto local = tone3000Library.findModel(toneId, modelId))
+            if (const auto local = findInLibrary(stored))
             {
                 engine.requestLoad(kind, i, *local);
                 preset.slotFile((int) kind, i).path = local->getFullPathName(); // the same model: not a change to save
@@ -994,7 +1000,7 @@ void Rig::recoverMissingModels()
             std::weak_ptr<int> token(recoveryGeneration);
             const int expected = *recoveryGeneration;
 
-            getTone3000().recover(toneId, modelId, [this, token, expected, kind, i, toneId](t3k::Result<t3k::Service::Fetched> result)
+            getTone3000().recover(toneId, modelId, stored.modelName, [this, token, expected, kind, i, toneId](t3k::Result<t3k::Service::Fetched> result)
             {
                 if (const auto alive = token.lock(); alive == nullptr || *alive != expected)
                     return;

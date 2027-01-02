@@ -56,5 +56,7 @@ run 28-old-tom --pedal analogDelay --set oldtom_depth=5
 run 29-snarl --pedal envelopeFilter
 run 30-meow --pedal optoFilter
 run 31-stalk --pedal attackDecay --set stalk_attack=400
+run 32-slink --pedal dropTune --set slink_semitones=-2
+run 33-shadow --pedal doubler
 
 echo "Renders in $out"

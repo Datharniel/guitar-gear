@@ -137,4 +137,13 @@ Model Model::fromVar(const juce::var& v)
     return m;
 }
 
+int indexOfModel(const juce::Array<Model>& models, int modelId, const juce::String& modelName)
+{
+    for (int i = 0; i < models.size(); ++i)
+        if (modelId > 0 ? models.getReference(i).id == modelId : models.getReference(i).name.trim() == modelName.trim())
+            return i;
+
+    return -1;
+}
+
 } // namespace dsg::t3k

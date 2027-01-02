@@ -22,6 +22,10 @@ namespace dsg
       than the model was prepared for (NAM writes out of bounds or allocates
       otherwise), converts float to NAM's double samples, and resamples around
       the model when the session rate differs from the training rate.
+    - Oversampled 2 or 4 times (optional), the harmonics of a high-gain amp no longer fold back as false notes. A
+      capture only sounds right at its own rate, so N copies of it take turns, each on every Nth sample: the same
+      as one capture with its memory stretched N times. N times the CPU. LSTM captures can't be split like that
+      (they remember the sample before): they play as usual.
     - A model that outputs NaN or infinity is silenced and reported.
 */
 class NamModel
@@ -42,6 +46,7 @@ public:
         std::optional<double> inputLevelDbu; // for input calibration
         std::optional<double> outputLevelDbu;
         bool slimmable = false;
+        int oversampling = 1; // in use: 1, 2 or 4
     };
 
     struct LoadResult
@@ -51,7 +56,7 @@ public:
     };
 
     /** Reads, validates, builds and prepares a .nam file. Never throws. Background thread. */
-    static LoadResult load(const juce::File& file, double hostSampleRate, int maxHostBlockSize);
+    static LoadResult load(const juce::File& file, double hostSampleRate, int maxHostBlockSize, int oversampling = 1);
 
     ~NamModel();
 
@@ -71,7 +76,7 @@ public:
     /** Feeds silence to the model and discards the output, to clear its memory. Audio thread. */
     void processSilence(int numSamples) noexcept;
 
-    /** Latency added by resampling, in session samples. 0 when the rates match. */
+    /** Latency added by resampling and oversampling, in session samples. 0 when the rates match and there is no oversampling. */
     int getLatencySamples() const noexcept { return latencySamples; }
 
     /** How many session samples of silence clear the model's memory of past input. */
@@ -84,10 +89,15 @@ public:
 
 private:
     class Resampler;
+    class Oversampler;
 
-    NamModel() = default;
+    NamModel();
+
+    /** At the capture's own rate: straight through it, or oversampled. */
+    void runModel(double** input, double** output, int numFrames);
 
     std::unique_ptr<nam::DSP> model;
+    std::unique_ptr<Oversampler> oversampler; // null at 1x
     std::unique_ptr<Resampler> resampler;
     Info info;
     juce::File file;

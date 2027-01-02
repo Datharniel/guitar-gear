@@ -79,6 +79,8 @@ const std::array<PedalDescriptor, numPedalTypes>& catalogTable()
         shared(PedalType::envelopeFilter, "envelopeFilter", PedalZone::pre, milestone14VersionHint),
         shared(PedalType::optoFilter, "optoFilter", PedalZone::pre, milestone14VersionHint),
         shared(PedalType::attackDecay, "attackDecay", PedalZone::pre, milestone14VersionHint),
+        shared(PedalType::dropTune, "dropTune", PedalZone::pre, newestVersionHint, 1),
+        shared(PedalType::doubler, "doubler", PedalZone::post, newestVersionHint, 1),
     } };
 
     return table;
@@ -130,6 +132,8 @@ std::unique_ptr<Pedal> createPedal(PedalType type)
         case PedalType::envelopeFilter: return pedals::makeEnvelopeFilter();
         case PedalType::optoFilter: return pedals::makeOptoFilter();
         case PedalType::attackDecay: return pedals::makeAttackDecay();
+        case PedalType::dropTune: return pedals::makeDropTune();
+        case PedalType::doubler: return pedals::makeDoubler();
     }
 
     return nullptr;

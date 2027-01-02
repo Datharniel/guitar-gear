@@ -144,7 +144,7 @@ std::optional<Library::Entry> Library::find(const juce::File& file) const
     return entry.toneId > 0 ? std::optional<Entry>(entry) : std::nullopt;
 }
 
-std::optional<juce::File> Library::findModel(int toneId, int modelId) const
+std::optional<juce::File> Library::findModelWhere(int toneId, const std::function<bool(const juce::var&)>& matches) const
 {
     const auto folder = folderFor(toneId);
 
@@ -157,7 +157,7 @@ std::optional<juce::File> Library::findModel(int toneId, int modelId) const
     {
         for (const auto& m : *models)
         {
-            if ((int) m.getProperty("model_id", 0) == modelId)
+            if (matches(m))
             {
                 const auto file = folder.getChildFile(m.getProperty("file", "").toString());
 
@@ -168,6 +168,19 @@ std::optional<juce::File> Library::findModel(int toneId, int modelId) const
     }
 
     return std::nullopt;
+}
+
+std::optional<juce::File> Library::findModel(int toneId, int modelId) const
+{
+    return findModelWhere(toneId, [modelId](const juce::var& m) { return (int) m.getProperty("model_id", 0) == modelId; });
+}
+
+std::optional<juce::File> Library::findModel(int toneId, const juce::String& modelName) const
+{
+    return findModelWhere(toneId, [&modelName](const juce::var& m)
+    {
+        return m.getProperty("name", "").toString().trim() == modelName.trim() && m.getProperty("architecture", "").toString() != "1";
+    });
 }
 
 } // namespace dsg::t3k
